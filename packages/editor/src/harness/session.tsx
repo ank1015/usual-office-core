@@ -6,13 +6,11 @@ import type { Backend } from '@usual-office/core/backend';
 import { openWorkbook, type OpenWorkbookOptions, type Session } from '@usual-office/session';
 import { indexedDbBackend } from '@usual-office/session/indexeddb';
 
-import { currentAuthor } from '../index.ts';
-
 /** The app's database: the harnesses open what its pages made. */
 export const backend: Backend = indexedDbBackend({ name: 'usual-office-documents' });
 
 /** This page's person. */
-export const author = () => ({ id: 'harness', kind: 'person' as const, name: currentAuthor() });
+export const author = () => ({ id: 'harness', kind: 'person' as const, name: 'You' });
 
 /** `book` open while the component is shown; undefined until it is. */
 export function useOpened(

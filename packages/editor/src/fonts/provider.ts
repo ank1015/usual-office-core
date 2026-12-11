@@ -12,11 +12,11 @@ export function googleFonts(): FontProvider {
 const GOOGLE_FONTS: FontProvider = {
   provider: 'google-fonts',
   // The loader comes with the editors, not with the module a host starts with.
-  offer() {
+  offer(preferences) {
     let withdraw: (() => void) | undefined;
     let withdrawn = false;
     void import('./googleFonts.ts').then(({ offerGoogleFonts }) => {
-      if (!withdrawn) withdraw = offerGoogleFonts();
+      if (!withdrawn) withdraw = offerGoogleFonts(preferences);
     });
     return () => {
       withdrawn = true;

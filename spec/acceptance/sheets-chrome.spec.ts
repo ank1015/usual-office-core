@@ -11,7 +11,7 @@ async function newSpreadsheet(page: Page) {
 const grid = (page: Page) => page.getByRole('grid', { name: 'Sheet' });
 const toolbar = (page: Page) => page.getByRole('toolbar', { name: 'Formatting', exact: true });
 const backLink = (page: Page) =>
-  page.getByRole('link', { name: 'Back to the workspace', exact: true });
+  page.getByRole('button', { name: 'Back to the workspace', exact: true });
 const addSheet = (page: Page) => page.getByRole('button', { name: 'Add Document', exact: true });
 const tabs = (page: Page) => page.getByRole('tablist', { name: 'Documents', exact: true });
 const nameBox = (page: Page) => page.getByRole('textbox', { name: 'Name box', exact: true });

@@ -26,6 +26,8 @@ import {
   typeFormat,
 } from './numberOptions.ts';
 
+import { usePreferences } from '../../../host.tsx';
+import { readPreference, writePreference, type Preferences } from '../../../preferences.ts';
 const categoryIcons: Record<string, string> = {
   ...Object.fromEntries(NUMBER_FORMATS.map(({ name, icon }) => [name, icon])),
   Date: 'nf-short-date',
@@ -34,17 +36,14 @@ const categoryIcons: Record<string, string> = {
 };
 
 const SAMPLE = 1235.98;
-const CODES_KEY = 'usual-office:sheet-number-format-codes';
+// The custom codes made for a workbook: among the host's preferences, by workbook.
+const CODES_KEY = 'sheet-number-format-codes';
 
-function readCodes(storageKey: string): string[] {
-  try {
-    const codes: unknown = JSON.parse(localStorage.getItem(storageKey) ?? '[]');
-    if (Array.isArray(codes))
-      return codes.filter((code): code is string => typeof code === 'string');
-  } catch {
-    // Storage may be unavailable in a restricted browser session.
-  }
-  return [];
+function readCodes(preferences: Preferences, storageKey: string): string[] {
+  const codes = readPreference<unknown>(preferences, storageKey, []);
+  return Array.isArray(codes)
+    ? codes.filter((code): code is string => typeof code === 'string')
+    : [];
 }
 
 function initialCode(format: NumberFormat | undefined) {
@@ -61,7 +60,8 @@ function NumberPageForBook({ editor, storageKey }: { editor: Editor; storageKey:
   const format = activeFormat(editor).numberFormat;
   const value = activeCell(editor)?.value;
   const { row, col } = editor.selection.active;
-  const [codes, setCodes] = useState(() => readCodes(storageKey));
+  const preferences = usePreferences();
+  const [codes, setCodes] = useState(() => readCodes(preferences, storageKey));
   const apply = (numberFormat: NumberFormat | null) =>
     editor.apply(
       editor.ranges.map((range) => ({
@@ -74,11 +74,7 @@ function NumberPageForBook({ editor, storageKey }: { editor: Editor; storageKey:
 
   function remember(next: string[]) {
     setCodes(next);
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(next));
-    } catch {
-      // The codes stay available during this session.
-    }
+    writePreference(preferences, storageKey, next);
   }
 
   return (

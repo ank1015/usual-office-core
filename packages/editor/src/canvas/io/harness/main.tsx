@@ -28,6 +28,7 @@ import { type PasteHow, copyFrames, cutFrames, pasteFrames } from '../frameClipb
 import { clipboardImport } from '../importCommands.ts';
 import { parseInteractions } from '../../prototype/interactions.ts';
 import { PresentWindow, present } from '../../prototype/present.tsx';
+import { browserHistory } from './browserHistory.ts';
 import { PrototypePane } from '../../prototype/PrototypePane.tsx';
 import { ProtoOverlay } from '../../prototype/ProtoOverlay.tsx';
 import { AssetsTab } from '../../assets/AssetsTab.tsx';
@@ -250,7 +251,7 @@ const harness = {
   /** Shows the present window's player on the page, as the shell does for `?present`. */
   presentWindow(frame?: string, page?: string) {
     parts.set('present-window', ({ session: open }) => (
-      <PresentWindow session={open} frame={frame} page={page} />
+      <PresentWindow session={open} frame={frame} page={page} history={browserHistory()} />
     ));
     harness.show('present-window');
   },

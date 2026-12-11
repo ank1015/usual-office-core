@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { RibbonDialog } from '../../editor/ribbon/controls.tsx';
 import { Select } from '../../editor/ribbon/Select.tsx';
 import { showToast } from '../../editor/toast.tsx';
+import { preferencesOf } from '../../host.tsx';
 import type { CanvasSession } from '../session.ts';
 import { DIALOG } from '../ui/index.ts';
 import { exportSource, tabName } from './context.ts';
@@ -55,7 +56,7 @@ export function ExportDialog({
     const selected = session.view.selection.filter((id) => frames.some((f) => f.id === id));
     return new Set(selected.length ? selected : frames.filter((f) => !f.hidden).map((f) => f.id));
   });
-  const remembered = exportSettings();
+  const remembered = exportSettings(preferencesOf(session.editor));
   const [format, setFormat] = useState<ExportFormat>(chosen ?? remembered.format);
   const preset = (SCALE_PRESETS as readonly number[]).includes(remembered.scale);
   const [scaleChoice, setScaleChoice] = useState(preset ? String(remembered.scale) : 'custom');
@@ -89,7 +90,10 @@ export function ExportDialog({
   async function submit() {
     if (disabled) return;
     const ids = frames.filter((f) => ticked.has(f.id)).map((f) => f.id);
-    saveExportSettings(raster && scale !== null ? { format, scale } : { format });
+    saveExportSettings(
+      preferencesOf(session.editor),
+      raster && scale !== null ? { format, scale } : { format },
+    );
     if (format === 'pdf') {
       close();
       openCanvasPrint(

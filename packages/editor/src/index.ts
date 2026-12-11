@@ -17,6 +17,8 @@ export type {
   Going,
 } from './host.tsx';
 export { googleFonts } from './fonts/provider.ts';
+export { memoryPreferences, type Preferences } from './preferences.ts';
+export { localPreferences, type LocalPreferencesOptions } from './services/localPreferences.ts';
 export { importFile, type Imported } from './file/importFile.ts';
 export type { Selected, TextPlace } from './selection.ts';
 export {
@@ -38,6 +40,5 @@ export * as builtIns from './extensions/builtIns.ts';
 export { hrefOf, parseRoute, type Route } from './route.ts';
 export { EditorShellSkeleton, HomeShellSkeleton } from './ui/Skeleton.tsx';
 /** The name the person gave, that their changes and comments are made under. */
-export { currentAuthor } from './editor/comments/author.ts';
 /** Frees the object URLs of pictures; those of a workbook still shown are made again when drawn. */
 export { revokeImageUrls } from './image.ts';

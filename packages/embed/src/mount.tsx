@@ -1,11 +1,23 @@
 // `UsualOffice.mount`: one workbook's editor in an element of the page. The editor, React and the
 // engines load when the first editor mounts, not with the script.
 
-import type { WorkbookEditorHandle } from '@usual-office/editor';
+import type { Preferences, WorkbookEditorHandle } from '@usual-office/editor';
 
 import { addFonts, assetsBase, linkStyles } from './assets.ts';
 import type { EmbedEditor, EmbedEvents, EmbedOptions, Opened } from './options.ts';
 import { authorOf, useStorage } from './storage.ts';
+
+// The person's preferences (zoom, recent items, what Copy holds), shared by the page's editors:
+// kept on the device with the workbooks, or in the page's memory with them.
+let pagePreferences: Preferences | undefined;
+
+function preferencesFor(
+  storage: EmbedOptions['storage'],
+  editor: typeof import('@usual-office/editor'),
+) {
+  return (pagePreferences ??=
+    (storage ?? 'memory') === 'memory' ? editor.memoryPreferences() : editor.localPreferences());
+}
 
 /** The editor of `options.file` (or `book`, or a new document) in `element`, which it fills. */
 export function mount(element: HTMLElement, options: EmbedOptions = {}): EmbedEditor {
@@ -38,12 +50,14 @@ export function mount(element: HTMLElement, options: EmbedOptions = {}): EmbedEd
     const opened: Opened =
       options.book !== undefined
         ? { book: options.book, tab: '' }
-        : await editor.importFile(backend, await fileOf(options.file, options.name));
+        : await editor.importFile(backend, await fileOf(options.file, options.name), {
+            preferences: preferencesFor(options.storage, editor),
+          });
     if (destroyed) return opened;
     const session = await openWorkbook({
       backend,
       id: opened.book,
-      author: authorOf(options.author, editor.currentAuthor),
+      author: authorOf(options.author),
       lazy: true,
       batch: { wait: 150, max: 500 },
       ...(keep && { keep }),
@@ -58,6 +72,7 @@ export function mount(element: HTMLElement, options: EmbedOptions = {}): EmbedEd
     root.render(
       createElement(editor.WorkbookEditor, {
         session,
+        services: { preferences: preferencesFor(options.storage, editor) },
         ...(opened.tab && { tab: { id: opened.tab } }),
         ...(options.mode && { mode: options.mode }),
         ...(options.chrome && { chrome: options.chrome }),

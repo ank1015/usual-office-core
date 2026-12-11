@@ -1,18 +1,9 @@
-const key = 'usual-office-recent-symbols';
-export function recent(): string[] {
-  try {
-    return Array.from(localStorage.getItem(key) ?? '').slice(0, 16);
-  } catch {
-    return [];
-  }
-}
-export function rememberSymbol(glyph: string) {
-  try {
-    localStorage.setItem(
-      key,
-      [glyph, ...recent().filter((s) => s !== glyph)].slice(0, 16).join(''),
-    );
-  } catch {
-    /* Storage can be unavailable. */
-  }
+// The symbols last inserted (Insert › Symbol): one of the host's preferences.
+import { preferencesOf } from '../../host.tsx';
+import { recentList, type Preferences } from '../../preferences.ts';
+
+export const RECENT_SYMBOLS = recentList('recent-symbols', 16);
+
+export function rememberSymbol(glyph: string, preferences: Preferences = preferencesOf()) {
+  RECENT_SYMBOLS.remember(preferences, glyph);
 }

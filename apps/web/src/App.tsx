@@ -14,6 +14,7 @@ import {
   EditorShellSkeleton,
   googleFonts,
   hrefOf,
+  localPreferences,
   WorkbookEditor,
   type EditorServices,
 } from '@usual-office/editor';
@@ -21,7 +22,7 @@ import { HomeShellSkeleton } from '@usual-office/editor';
 import { openWorkbook, type Session } from '@usual-office/session';
 import { pageKeep } from '@usual-office/session/indexeddb';
 
-import { deviceAuthor } from './author.ts';
+import { deviceAuthor, keepAuthorName } from './author.ts';
 import { navigate, useRoute } from './route.ts';
 import type { StartOptions } from './start.tsx';
 
@@ -33,7 +34,9 @@ const open = (book: string, id?: string) =>
   navigate({ page: 'doc', book, ...(id !== undefined && { id }) });
 const href = (book: string) => hrefOf({ page: 'doc', book });
 // The app offers Google Fonts; a person can still turn their download off in File > Options.
-const services: EditorServices = { fonts: googleFonts() };
+// The person's preferences (zoom, recent items, what Copy holds) are kept in this browser.
+const preferences = localPreferences();
+const services: EditorServices = { fonts: googleFonts(), preferences };
 // Own changes made in a burst are committed together: at most this long after the first.
 const BATCH = { wait: 150, max: 500 };
 // Changes not yet accepted are kept by the page until they are, and recovered when it reopens.
@@ -62,6 +65,7 @@ export function App(options: StartOptions) {
           <Workspace
             backend={backend}
             author={deviceAuthor()}
+            preferences={preferences}
             blocked={blocked}
             open={open}
             href={href}
@@ -131,9 +135,14 @@ function OpenWorkbook({
         return;
       }
       opened = next;
-      stop = next.on('status', (status) => {
+      const stopStatus = next.on('status', (status) => {
         if (status === 'behind') told.current();
       });
+      const stopName = keepAuthorName(next);
+      stop = () => {
+        stopStatus();
+        stopName();
+      };
       setSession(next);
     })().catch(() => {
       if (live) navigate({ page: 'workspace' }, { replace: true });

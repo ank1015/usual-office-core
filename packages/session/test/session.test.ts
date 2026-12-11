@@ -320,3 +320,53 @@ test('a burst of edits with `batch` goes in one commit, after `wait` from the la
   expect(commits).toEqual([5]);
   expect(text(a)).toBe('Hello');
 });
+
+test('renaming the author names later changes and presence, keeps the ID, and tells the host', async () => {
+  const backend = await created();
+  const published: unknown[] = [];
+  await using a = await openWorkbook({
+    backend,
+    id: 'w1',
+    author: ana,
+    presence: { publish: (p) => published.push(p), subscribe: () => () => undefined },
+  });
+  const told: string[] = [];
+  a.on('author', (author) => told.push(author.name ?? ''));
+  a.presence.set({ tab: 'd1' });
+  a.setAuthorName('Ana Lima');
+  a.setAuthorName('Ana Lima');
+  expect(told).toEqual(['Ana Lima']);
+  expect(a.author).toEqual({ ...ana, name: 'Ana Lima' });
+  expect(published.at(-1)).toEqual({ tab: 'd1', author: { ...ana, name: 'Ana Lima' } });
+  expect(a.envelope().author).toEqual({ ...ana, name: 'Ana Lima' });
+});
+
+test('a tab an own change adds opens before the change is accepted', async () => {
+  const backend = await created();
+  await using a = await openWorkbook({
+    backend,
+    id: 'w1',
+    author: ana,
+    lazy: true,
+    batch: { wait: 1000, max: 5000 },
+  });
+  using blank = Document.create();
+  blank.apply({ type: 'setDoc', paragraphs: [{ id: 'p1', style: 'Normal', runs: [] }] });
+  a.edit(
+    {
+      ...a.envelope(),
+      parts: [
+        {
+          kind: 'book',
+          ops: [{ type: 'addTab', tab: { id: 'd2', kind: 'document', name: 'More' }, at: 2 }],
+        },
+      ],
+    },
+    { note: { created: [{ of: 'd2', json: blank.toJson() }] } },
+  );
+  expect(a.status).toBe('saving');
+  const opened = await a.open<Document>('d2');
+  expect(opened?.engine.toJson()).toContain('"p1"');
+  expect(a.status).toBe('saved');
+  opened?.close();
+});

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useEditor } from '../editor/editor.tsx';
+import { usePreferences } from '../host.tsx';
 import { openDialog, RibbonDialog } from '../editor/ribbon/controls.tsx';
 import { autoCorrectLabels, autoCorrectOptions, saveAutoCorrectOptions } from './autoCorrect.ts';
 
@@ -9,14 +10,15 @@ export function openAutoCorrectOptions() {
 
 function AutoCorrectDialog({ close }: { close: () => void }) {
   const { focusEditor } = useEditor();
-  const [options, setOptions] = useState(autoCorrectOptions);
+  const preferences = usePreferences();
+  const [options, setOptions] = useState(() => autoCorrectOptions(preferences));
   return (
     <RibbonDialog
       title="AutoCorrect"
       action="OK"
       close={close}
       submit={() => {
-        saveAutoCorrectOptions(options);
+        saveAutoCorrectOptions(options, preferences);
         close();
         focusEditor();
       }}

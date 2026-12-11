@@ -12,7 +12,6 @@ import {
 import { onTabsChanged } from '../workbook/tabOps.ts';
 import { VERSION_MS, type Version } from '../workbook/versions.ts';
 import { showToast } from '../editor/toast.tsx';
-import { currentAuthor } from '../editor/comments/author.ts';
 import { rangeText } from './ribbon/data/region.ts';
 import type { EditorInstance } from '../host.tsx';
 
@@ -234,7 +233,7 @@ export class SheetBook {
   /** Show Changes' entries for an edit's summary. */
   private entries(summary: Summary): HistoryEntry[] {
     const at = Date.now();
-    const author = currentAuthor();
+    const author = this.session.author.name?.trim() || 'You';
     const touched =
       summary.items.length === 1 && summary.touched.length === 1
         ? summary.touched[0]?.range

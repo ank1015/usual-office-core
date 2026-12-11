@@ -96,6 +96,11 @@
   }
 
   .editor .x-home {
+    border: 0;
+    padding: 0;
+    background: none;
+    color: inherit;
+    cursor: pointer;
     display: grid;
     flex: none;
     place-items: center;

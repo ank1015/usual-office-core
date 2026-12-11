@@ -3,6 +3,8 @@
 
 import type { Canvas, FrameEntry } from '@usual-office/core/canvas';
 
+import { definePreference } from '../../preferences.ts';
+
 import {
   type Interaction,
   type Position,
@@ -152,25 +154,11 @@ export const SCALING_LABELS: Record<Scaling, string> = {
   fill: 'Fill',
 };
 
-const SCALING_KEY = 'usual-office-canvas-proto-scaling';
-
-export function readScaling(): Scaling {
-  try {
-    const stored = localStorage.getItem(SCALING_KEY);
-    if ((SCALINGS as readonly string[]).includes(stored ?? '')) return stored as Scaling;
-  } catch {
-    // The default stands.
-  }
-  return 'fit';
-}
-
-export function saveScaling(scaling: Scaling) {
-  try {
-    localStorage.setItem(SCALING_KEY, scaling);
-  } catch {
-    // It holds for this player only.
-  }
-}
+/** The scaling last picked in the player: the person's, among the host's preferences. */
+export const SCALING = definePreference<Scaling>(
+  'canvas-proto-scaling',
+  (kept) => SCALINGS.find((s) => s === kept) ?? 'fit',
+);
 
 /** A screen's document size in design px, and the scale it is drawn at. */
 export type ScreenLayout = { width: number; height: number; scale: number };
@@ -221,18 +209,22 @@ export function screenBox(
 /** A screen of the flow as a browser history entry records it (CANVAS-PROTO-014). */
 export type Place = { frame: string; depth: number };
 
-export const historyState = (place: Place) => ({ uoProto: true, ...place });
+/**
+ * Where a present window keeps the screens it showed (CANVAS-PROTO-019), as its host gives it:
+ * each screen an entry of the page's history, say. The player over the editor keeps none.
+ */
+export type PlayerHistory = {
+  /** A screen was shown on top of the one before. */
+  push(place: Place): void;
+  /** The screen shown replaces the entry the history is at. */
+  replace(place: Place): void;
+  back(): void;
+  forward(): void;
+  /** Calls `went` with the screen a move in the history arrived at; answers how to stop. */
+  listen(went: (place: Place) => void): () => void;
+};
 
-export function readHistory(state: unknown): Place | undefined {
-  if (!state || typeof state !== 'object') return undefined;
-  const s = state as Record<string, unknown>;
-  if (s['uoProto'] !== true || typeof s['frame'] !== 'string') return undefined;
-  const depth = s['depth'];
-  if (typeof depth !== 'number' || !Number.isInteger(depth) || depth < 0) return undefined;
-  return { frame: s['frame'], depth };
-}
-
-/** How the player follows the browser to `target`: Back when it is the screen one below. */
+/** How the player follows its history to `target`: Back when it is the screen one below. */
 export function historyStep(stack: readonly Place[], target: Place): 'none' | 'back' | 'jump' {
   const top = stack.at(-1);
   if (top && top.depth === target.depth && top.frame === target.frame) return 'none';

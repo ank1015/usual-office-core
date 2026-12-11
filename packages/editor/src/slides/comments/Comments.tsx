@@ -5,7 +5,7 @@
 import type { CommentThread, Deck, ObjectView } from '@usual-office/core/slides';
 import { memo, useState, useSyncExternalStore } from 'react';
 
-import { currentAuthor } from '../../editor/comments/author.ts';
+import { useAuthorName } from '../../editor/comments/author.ts';
 import { Button, Group, MenuButton, openPane, RibbonTab } from '../../editor/ribbon/controls.tsx';
 import { Dropdown, MenuEntries, type MenuEntry, useDropdown } from '../../editor/ribbon/menu.tsx';
 import { run, selectedObjects } from '../commands.ts';
@@ -326,6 +326,7 @@ const newest = (list: CommentThread[]) =>
 
 function CommentsPane({ book, view }: Env) {
   useDeckVersion(book);
+  const name = useAuthorName();
   const slide = useView(view, (s) => s.slide);
   const state = usePaneState(view);
   const all = threads(book);
@@ -357,8 +358,8 @@ function CommentsPane({ book, view }: Env) {
       {draft && (
         <article className="sl-comment-card" data-draft="">
           <div className="sl-comment-head">
-            <Avatar name={currentName()} />
-            <span className="sl-comment-name">{currentName()}</span>
+            <Avatar name={name} />
+            <span className="sl-comment-name">{name}</span>
             <button
               type="button"
               className="sl-comment-more"
@@ -399,8 +400,6 @@ function CommentsPane({ book, view }: Env) {
     </div>
   );
 }
-
-const currentName = currentAuthor;
 
 /** The selected thread's mark on the slide: its object outlined, a speech bubble at its top
  * right (the slide's, for a slide comment). */

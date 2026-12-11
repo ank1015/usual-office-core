@@ -13,7 +13,7 @@ const tab = (p: Page, name: string) => tabs(p).getByRole('tab', { name, exact: t
 const item = (p: Page, name: string) => p.getByRole('menuitem', { name, exact: true });
 const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true });
 const title = (p: Page) => p.getByRole('textbox', { name: 'File name' });
-const home = (p: Page) => p.getByRole('link', { name: 'Back to the workspace' }).click();
+const home = (p: Page) => p.getByRole('button', { name: 'Back to the workspace' }).click();
 const bookUrl = (p: Page) => p.url().split('/').slice(0, -1).join('/');
 
 async function fileMenu(p: Page, ...path: string[]) {

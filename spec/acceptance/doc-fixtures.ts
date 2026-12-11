@@ -11,7 +11,7 @@ export async function newDocument(page: Page) {
   await expect(text(page)).toBeFocused({ timeout: 15_000 });
 }
 export async function addDocument(page: Page) {
-  await page.getByRole('link', { name: 'Back to the workspace' }).click();
+  await page.getByRole('button', { name: 'Back to the workspace' }).click();
   await page.getByRole('button', { name: 'New workbook', exact: true }).click();
   await expect(text(page)).toBeFocused();
 }

@@ -3,6 +3,9 @@
 // ignored. The dictionary loads on first use.
 import { useSyncExternalStore } from 'react';
 
+import { preferencesOf, usePreference } from '../../host.tsx';
+import { definePreference, type Preferences } from '../../preferences.ts';
+
 type Dictionary = typeof import('../../proofing/spelling.ts');
 
 export type Settings = {
@@ -27,32 +30,21 @@ type State = {
   version: number;
 };
 
-// Shared by every editor on the page, as the stored settings are: they are the person's. The
-// words ignored once are kept by text box, which is one deck's.
-const KEY = 'usual-office-slides-proofing';
-let state: State = { hidden: false, settings: DEFAULTS, version: 0 };
-try {
-  const saved = JSON.parse(globalThis.localStorage?.getItem(KEY) ?? 'null') as Partial<State>;
-  if (saved)
-    state = {
-      hidden: Boolean(saved.hidden),
-      settings: { ...DEFAULTS, ...saved.settings },
-      version: 0,
-    };
-} catch {
-  // The defaults.
-}
+// Whether errors are hidden, and the settings: the person's, among the host's preferences.
+type Kept = Pick<State, 'hidden' | 'settings'>;
+const KEPT = definePreference<Kept>('slides-proofing', (kept) => {
+  const saved = (kept && typeof kept === 'object' ? kept : {}) as Partial<Kept>;
+  return { hidden: Boolean(saved.hidden), settings: { ...DEFAULTS, ...saved.settings } };
+});
+// The dictionary, loaded once for the page, and a count of changes. The words ignored once are
+// kept by text box, which is one deck's.
+let shared: Pick<State, 'dictionary' | 'version'> = { version: 0 };
 const listeners = new Set<() => void>();
 /** Words ignored once, by text target. */
 const ignored = new Map<string, Set<string>>();
 
-function set(next: Partial<State>) {
-  state = { ...state, ...next, version: state.version + 1 };
-  try {
-    localStorage.setItem(KEY, JSON.stringify({ hidden: state.hidden, settings: state.settings }));
-  } catch {
-    // This session only.
-  }
+function set(next: Partial<Pick<State, 'dictionary'>>) {
+  shared = { ...shared, ...next, version: shared.version + 1 };
   for (const l of listeners) l();
 }
 
@@ -62,12 +54,18 @@ const subscribe = (l: () => void) => {
 };
 
 export function useProofing(): State {
-  return useSyncExternalStore(subscribe, () => state);
+  const kept = usePreference(KEPT);
+  return { ...kept, ...useSyncExternalStore(subscribe, () => shared) };
 }
 
-export const proofing = () => state;
-export const hideErrors = (hidden: boolean) => set({ hidden });
-export const setSettings = (settings: Settings) => set({ settings });
+export const proofing = (preferences: Preferences = preferencesOf()): State => ({
+  ...KEPT.get(preferences),
+  ...shared,
+});
+export const hideErrors = (hidden: boolean, preferences: Preferences = preferencesOf()) =>
+  KEPT.set(preferences, { ...KEPT.get(preferences), hidden });
+export const setSettings = (settings: Settings, preferences: Preferences = preferencesOf()) =>
+  KEPT.set(preferences, { ...KEPT.get(preferences), settings });
 
 let loading: Promise<void> | undefined;
 /** Loads the dictionary once; the store changes when it is in. */
@@ -91,7 +89,7 @@ const WORD = /[\p{L}\p{M}\d_]+(?:['’][\p{L}\p{M}]+)*/gu;
 
 /** The words marked in a text, by Editor Settings, at their UTF-16 offsets. */
 export function marks(text: string, target: string): { at: number; word: string }[] {
-  const { dictionary, settings } = state;
+  const { dictionary, settings } = proofing();
   if (!dictionary) return [];
   const skip = ignored.get(target) ?? new Set<string>();
   const clean = settings.addresses ? text.replace(ADDRESS, (m) => ' '.repeat(m.length)) : text;
@@ -122,5 +120,5 @@ export function marks(text: string, target: string): { at: number; word: string 
 
 /** A marked word's suggestions. */
 export function suggestionsFor(word: string): string[] {
-  return state.dictionary?.suggestions(word) ?? [];
+  return shared.dictionary?.suggestions(word) ?? [];
 }

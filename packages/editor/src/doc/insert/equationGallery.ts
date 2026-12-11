@@ -1,5 +1,7 @@
 // What Equation Tools offers, as Word's: structures by kind, symbols by group, and common
 // equations, each written in the linear format the pane's box reads (math.ts).
+import { preferencesOf } from '../../host.tsx';
+import { recentList, type Preferences } from '../../preferences.ts';
 
 export type StructureKind = { name: string; icon: string; items: readonly string[] };
 
@@ -40,24 +42,13 @@ export const COMMON_EQUATIONS: readonly [string, string][] = [
   ['Mass–energy', 'E=mc^2'],
 ];
 
-const RECENT_KEY = 'usual-office:recent-equations';
-const RECENT_KEPT = 8;
+/** The equations last inserted, newest first: one of the host's preferences. */
+export const RECENT_EQUATIONS = recentList('recent-equations', 8);
 
-/** The equations last inserted on this device, newest first. */
-export function recentEquations(): string[] {
-  try {
-    const kept: unknown = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]');
-    return Array.isArray(kept) ? kept.filter((v): v is string => typeof v === 'string') : [];
-  } catch {
-    return [];
-  }
+export function recentEquations(preferences: Preferences = preferencesOf()): readonly string[] {
+  return RECENT_EQUATIONS.get(preferences);
 }
 
-export function rememberEquation(linear: string) {
-  const next = [linear, ...recentEquations().filter((v) => v !== linear)].slice(0, RECENT_KEPT);
-  try {
-    localStorage.setItem(RECENT_KEY, JSON.stringify(next));
-  } catch {
-    // Storage full or blocked: Recent only stays as it was.
-  }
+export function rememberEquation(linear: string, preferences: Preferences = preferencesOf()) {
+  RECENT_EQUATIONS.remember(preferences, linear);
 }

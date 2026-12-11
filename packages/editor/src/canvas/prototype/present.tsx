@@ -6,7 +6,7 @@ import { lazy, Suspense } from 'react';
 
 import { openDialog } from '../../editor/ribbon/hosts.tsx';
 import type { CanvasSession } from '../session.ts';
-import { presentStart } from './playerRules.ts';
+import { presentStart, type PlayerHistory } from './playerRules.ts';
 
 const LazyPlayer = lazy(() => import('./Player.tsx').then((m) => ({ default: m.Player })));
 
@@ -27,16 +27,19 @@ export function present(session: CanvasSession, frame?: string): boolean {
 
 /**
  * The present window (`…?present&frame=<frame>` or `?present&page=<page>`): only the player,
- * live with the tab's edits. Shows nothing when neither names a frame to start on.
+ * live with the tab's edits, each screen an entry of the `history` its host gives (the page's,
+ * in a window of its own). Shows nothing when neither names a frame to start on.
  */
 export function PresentWindow({
   session,
   frame,
   page,
+  history,
 }: {
   session: CanvasSession;
   frame?: string | undefined;
   page?: string | undefined;
+  history: PlayerHistory;
 }) {
   const { canvas } = session;
   const start =
@@ -46,7 +49,7 @@ export function PresentWindow({
   if (!start) return null;
   return (
     <Suspense fallback={null}>
-      <LazyPlayer session={session} start={start} windowed />
+      <LazyPlayer session={session} start={start} history={history} />
     </Suspense>
   );
 }

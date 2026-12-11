@@ -1,43 +1,26 @@
-// The last export format and scale, kept per browser (CANVAS-IO-003). Adapted from doop
-// `src/lib/exportSettings.ts`.
+// The last export format and scale (CANVAS-IO-003): the person's, among the host's preferences.
+// Adapted from doop `src/lib/exportSettings.ts`.
 
+import { definePreference, type Preferences } from '../../preferences.ts';
 import { DEFAULT_SCALE, EXPORT_FORMATS, type ExportFormat, parseScale } from './exportNames.ts';
-
-const KEY = 'usual-office-canvas-export';
 
 export type ExportSettings = { format: ExportFormat; scale: number };
 const DEFAULTS: ExportSettings = { format: 'png', scale: DEFAULT_SCALE };
 
-/** A stored pick, each field falling back to its default on its own. */
-export function readExportSettings(raw: string | null): ExportSettings {
-  if (!raw) return DEFAULTS;
-  try {
-    const parsed = JSON.parse(raw) as Partial<Record<keyof ExportSettings, unknown>>;
-    const format = EXPORT_FORMATS.find((f) => f === parsed.format) ?? DEFAULTS.format;
-    return { format, scale: parseScale(parsed.scale) ?? DEFAULTS.scale };
-  } catch {
-    return DEFAULTS;
-  }
+/** A kept pick, each field falling back to its default on its own. */
+export function readExportSettings(kept: unknown): ExportSettings {
+  if (!kept || typeof kept !== 'object') return DEFAULTS;
+  const parsed = kept as Partial<Record<keyof ExportSettings, unknown>>;
+  const format = EXPORT_FORMATS.find((f) => f === parsed.format) ?? DEFAULTS.format;
+  return { format, scale: parseScale(parsed.scale) ?? DEFAULTS.scale };
 }
 
-// Shared by every editor on the page, as the stored settings are: they are the person's.
-let unsaved: ExportSettings | undefined;
+const SETTINGS = definePreference('canvas-export', readExportSettings);
 
-export function exportSettings(): ExportSettings {
-  if (unsaved) return unsaved;
-  try {
-    return readExportSettings(globalThis.localStorage?.getItem(KEY) ?? null);
-  } catch {
-    return DEFAULTS;
-  }
+export function exportSettings(preferences: Preferences): ExportSettings {
+  return SETTINGS.get(preferences);
 }
 
-export function saveExportSettings(patch: Partial<ExportSettings>) {
-  const next = { ...exportSettings(), ...patch };
-  try {
-    localStorage.setItem(KEY, JSON.stringify(next));
-    unsaved = undefined;
-  } catch {
-    unsaved = next;
-  }
+export function saveExportSettings(preferences: Preferences, patch: Partial<ExportSettings>) {
+  SETTINGS.set(preferences, { ...SETTINGS.get(preferences), ...patch });
 }

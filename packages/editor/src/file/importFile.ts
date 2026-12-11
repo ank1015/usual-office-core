@@ -3,6 +3,8 @@
 
 import type { Backend } from '@usual-office/core/backend';
 
+import type { Preferences } from '../preferences.ts';
+
 export type Imported = {
   /** The new workbook. */
   book: string;
@@ -17,11 +19,17 @@ export type Imported = {
 export async function importFile(
   backend: Backend,
   file?: File,
-  progress?: (stage: string) => void,
+  options: {
+    progress?: (stage: string) => void;
+    /** The preferences the host gives the editor that opens it, where a note of what the
+     * import left out is kept for it (DOCS-FILE-029). */
+    preferences?: Preferences;
+  } = {},
 ): Promise<Imported> {
   if (file) {
     const { importFromDevice } = await import('./readOfficeFile.ts');
-    const record = await importFromDevice(file, { backend }, progress);
+    const { progress, preferences } = options;
+    const record = await importFromDevice(file, { backend, preferences }, progress);
     return { book: record.book, tab: record.id };
   }
   const [{ Document, load }, { createWorkbook }] = await Promise.all([

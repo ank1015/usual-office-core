@@ -52,11 +52,26 @@ export async function importFromDevice(
   progress?.(excel ? 'Saving workbook…' : 'Saving document…');
   if (excel) {
     if (!into)
-      return importExcelWorkbook(backend, result.content, name, result.note, result.assets);
+      return importExcelWorkbook(
+        backend,
+        result.content,
+        name,
+        result.note,
+        result.assets,
+        to.preferences,
+      );
     const tab = await importSheets(into, result.content, result.note, result.assets);
     return { book: into.id, id: tab.id };
   }
-  if (!into) return createWorkbook(backend, result.content, name, result.note, result.assets);
+  if (!into)
+    return createWorkbook(
+      backend,
+      result.content,
+      name,
+      result.note,
+      result.assets,
+      to.preferences,
+    );
   const tab = await addDocument(into, result.content, name, result.note, result.assets);
   return { book: into.id, id: tab.id };
 }

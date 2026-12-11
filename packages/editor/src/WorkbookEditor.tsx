@@ -19,6 +19,8 @@ import type { Session } from '@usual-office/session';
 import { showAssets } from './image.ts';
 
 import {
+  givePreferences,
+  preferencesOf,
   DEFAULT_CHROME,
   EditorHostProvider,
   navigatorFor,
@@ -141,6 +143,8 @@ export function WorkbookEditor({
   const root = useRef<HTMLDivElement>(null);
   // This editor's own values (host.tsx `instanceOf`), kept as long as it is shown.
   const [instances] = useState(() => new Map<object, unknown>());
+  // The host's store of the person's preferences, which every part reads from the instance.
+  givePreferences(instances, services?.preferences);
   // The kind of tab shown, for the root's accent tokens.
   const [kind, showKind] = useState<EditorKind>();
   // Which editor a part with no editor of its own acts in (host.tsx `currentEditor`): this one
@@ -192,7 +196,7 @@ export function WorkbookEditor({
     [fonts, openLink, print, linkTo],
   );
   // Fonts load into the page's `document.fonts`: offered while an editor offering them is shown.
-  useEffect(() => fonts?.offer(), [fonts]);
+  useEffect(() => fonts?.offer(preferencesOf({ instances })), [fonts, instances]);
   // By value: a host may give a new object each render.
   const chromeKey = JSON.stringify(chrome ?? {});
   const shownChrome = useMemo(

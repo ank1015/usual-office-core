@@ -5,6 +5,8 @@ import type { WorkbookSummary } from '@usual-office/core/backend';
 import type { Tab } from '@usual-office/core/book';
 import type { Session } from '@usual-office/session';
 
+import { preferencesOf } from '../host.tsx';
+
 /** A named group of a workbook's documents (DOCS-BOOK-008). */
 export type DocGroup = { id: string; name: string };
 
@@ -60,39 +62,18 @@ export function bookKind(
 export const targetOf = (file: Pick<TabFile, 'id' | 'sheet'>): string =>
   file.sheet ? 'sheets' : file.id;
 
-// Notes an import left for its tabs, shown with the tab until dismissed (DOCS-FILE-029): kept on
-// the device, as the editor's other preferences are, by tab ID (unique across workbooks).
-const NOTES_KEY = 'usual-office.import-notes';
-let importNotes: Map<string, string> | undefined;
-
-function notes(): Map<string, string> {
-  if (importNotes) return importNotes;
-  try {
-    const kept = JSON.parse(localStorage.getItem(NOTES_KEY) ?? '{}') as Record<string, string>;
-    importNotes = new Map(Object.entries(kept));
-  } catch {
-    importNotes = new Map();
-  }
-  return importNotes;
-}
-
-function keepNotes(): void {
-  try {
-    localStorage.setItem(NOTES_KEY, JSON.stringify(Object.fromEntries(notes())));
-  } catch {
-    // Not kept: shown in this page only.
-  }
-}
+// Notes an import left for its tabs, shown with the tab until dismissed (DOCS-FILE-029): among
+// the host's preferences, by tab ID (unique across workbooks).
+const noteKey = (tab: string) => `import-note:${tab}`;
 
 /** Shows `note` with the tab until the person dismisses it. */
-export function noteImport(tab: string, note: string): void {
-  notes().set(tab, note);
-  keepNotes();
+export function noteImport(tab: string, note: string, preferences = preferencesOf()): void {
+  preferences.set(noteKey(tab), note);
 }
 
 /** Forgets a tab's import note: the person dismissed it. */
-export function dismissImportNote(tab: string): void {
-  if (notes().delete(tab)) keepNotes();
+export function dismissImportNote(tab: string, preferences = preferencesOf()): void {
+  preferences.set(noteKey(tab), undefined);
 }
 
 /** A book's tab as the editors show it. */
@@ -107,7 +88,7 @@ export function tabFile(
       : t.kind === 'canvas' || t.kind === 'html' || t.kind === 'slides'
         ? t.kind
         : undefined;
-  const note = notes().get(t.id);
+  const note = preferencesOf().get(noteKey(t.id));
   return {
     id: t.id,
     book: book.id,

@@ -10,6 +10,7 @@ import { Artwork } from './Artwork.tsx';
 import { FileList, type DocumentRow } from './FileList.tsx';
 import './workspace.css';
 import { iconUrl } from '../ui/assets.ts';
+import type { Preferences } from '../preferences.ts';
 
 // Shared by the page: which engines were fetched ahead, the same for every editor.
 let bookPrefetched = false;
@@ -55,6 +56,7 @@ function prefetchWorkbook(file: DocumentRow) {
 
 async function create(
   backend: Backend,
+  preferences: Preferences | undefined,
   open: (book: string, tab?: string) => void,
   source?: File,
   progress?: (stage: string) => void,
@@ -63,7 +65,7 @@ async function create(
   if (source) {
     await import('@usual-office/core').then((m) => m.load({ engines: ['book'] }));
     const { importFromDevice } = await import('../file/readOfficeFile.ts');
-    file = await importFromDevice(source, { backend }, progress);
+    file = await importFromDevice(source, { backend, preferences }, progress);
   } else {
     const [{ Document: LocalDocument, load }, { createWorkbook }] = await Promise.all([
       import('@usual-office/core'),
@@ -102,17 +104,20 @@ const rowTab = (t: TabSummary): DocumentRow['docs'][number] => ({
 /**
  * A home page of the backend's workbooks: search, new, import, and the list. `open` opens a
  * workbook (at a tab); `href` is the address a workbook's link goes to. A rename or download
- * opens the workbook as `author`.
+ * opens the workbook as `author`. `preferences` are those the host gives its editors, where an
+ * import keeps its note for the editor that opens it.
  */
 export function Workspace({
   backend,
   author,
+  preferences,
   blocked = false,
   open,
   href,
 }: {
   backend: Backend;
   author: Author;
+  preferences?: Preferences;
   blocked?: boolean;
   open: (book: string, tab?: string) => void;
   href: (book: string) => string;
@@ -172,7 +177,7 @@ export function Workspace({
             if (file) {
               setError('');
               setStage('Reading file…');
-              void create(backend, open, file, setStage)
+              void create(backend, preferences, open, file, setStage)
                 .catch(report)
                 .finally(() => setStage(''));
             }
@@ -192,7 +197,7 @@ export function Workspace({
                 if (creating) return;
                 setError('');
                 setCreating(true);
-                void create(backend, open)
+                void create(backend, preferences, open)
                   .catch(report)
                   .finally(() => setCreating(false));
               }}

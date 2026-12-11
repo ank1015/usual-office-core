@@ -19,10 +19,9 @@ import type { DocumentBook } from '../doc/DocumentBook.ts';
 import { DocumentTabs } from '../doc/DocumentTabs.tsx';
 import { useFocusView } from '../doc/focusView.ts';
 import { usePdfOpen } from '../file/pdfState.ts';
-import { useEditorHost } from '../host.tsx';
+import { useEditorHost, useNavigate, usePreferences } from '../host.tsx';
 import { Collaborators } from '../presence/marks.tsx';
 import { shownTabOf } from '../presence/presence.ts';
-import { hrefOf } from '../route.ts';
 import type { SheetFrame } from '../sheet/SheetChunk.tsx';
 import type { SlidesFrame } from '../slides/SlidesChunk.tsx';
 import type { SheetBook } from '../sheet/SheetBook.ts';
@@ -415,6 +414,7 @@ export function DocumentScreen(props: {
 }
 
 function ImportNotice({ file }: { file: FileRecord }) {
+  const preferences = usePreferences();
   const [importNote, setImportNote] = useState(file.importNote);
   if (!importNote) return null;
   return (
@@ -423,7 +423,7 @@ function ImportNotice({ file }: { file: FileRecord }) {
       <button
         aria-label="Dismiss import information"
         onClick={() => {
-          dismissImportNote(file.id);
+          dismissImportNote(file.id, preferences);
           setImportNote(undefined);
         }}
       >
@@ -474,16 +474,19 @@ const WorkbookHeader = memo(function WorkbookHeader({
   titleRef: RefObject<HTMLInputElement | null>;
 }) {
   const cancelRename = useRef(false);
+  const navigate = useNavigate();
   return (
     <header className="editor-header x-top-bar">
-      <a
+      {/* The host's way out of the workbook (`onClose`). */}
+      <button
+        type="button"
         className="x-home"
-        href={hrefOf({ page: 'workspace' })}
+        onClick={() => navigate({ page: 'workspace' })}
         aria-label="Back to the workspace"
         data-tip="Back to the workspace"
       >
         <img src={iconUrl} width="24" height="24" alt="Usual Office" />
-      </a>
+      </button>
       <input
         ref={titleRef}
         className="editor-title"

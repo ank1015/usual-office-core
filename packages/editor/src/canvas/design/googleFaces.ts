@@ -50,8 +50,10 @@ async function inline(family: string, rules: readonly CSSFontFaceRule[]): Promis
     rules.map(async (rule) => {
       const src = /url\(\s*["']?([^"')]+)["']?\s*\)/.exec(rule.style.getPropertyValue('src'))?.[1];
       if (!src) return '';
-      const url = new URL(src, rule.parentStyleSheet?.href ?? window.location.href);
-      if (url.origin !== window.location.origin) return '';
+      // Only the document's own origin's fonts: another's would need its permission.
+      const base = document.baseURI;
+      const url = new URL(src, rule.parentStyleSheet?.href ?? base);
+      if (url.origin !== new URL(base).origin) return '';
       const response = await fetch(url);
       if (!response.ok) return '';
       const mime = response.headers.get('content-type') ?? 'font/woff2';

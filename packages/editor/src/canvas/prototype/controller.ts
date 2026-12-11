@@ -1,6 +1,6 @@
 // The player's state and what it does (CANVAS-PROTO-012 to -019), kept outside React: the
 // history stack, the overlays, the navigation under way, and the screens' channels. `Player`
-// draws its state; screens' messages, keys and the browser's history come here.
+// draws its state; screens' messages, keys and its host's history come here.
 
 import type { CanvasSession } from '../session.ts';
 import { exportSource } from '../io/context.ts';
@@ -8,24 +8,22 @@ import { renderWithData } from '../io/frameImage.ts';
 import type { Interaction, Overlay, Transition } from './interactions.ts';
 import {
   type Place,
+  type PlayerHistory,
   type Rect,
   type Scaling,
   type ScreenLayout,
   type StageBox,
   checkInteraction,
   checkRect,
-  historyState,
   historyStep,
   overlayPlacement,
-  readHistory,
-  readScaling,
-  saveScaling,
+  SCALING,
   screenBox,
   screenLayout,
   transitionFrames,
 } from './playerRules.ts';
 import { PROTO_RUNTIME } from './protoRuntime.ts';
-import { openLink } from '../../host.tsx';
+import { openLink, preferencesOf } from '../../host.tsx';
 import { eventElement } from '../../shadow.ts';
 
 /** One screen: a visit of a frame. Going back mounts a fresh document, as a reload would. */
@@ -139,7 +137,8 @@ export function frameInfo(session: CanvasSession, frame: string) {
 export class PlayerController {
   readonly session: CanvasSession;
   readonly start: string;
-  readonly windowed: boolean;
+  /** The present window's history (CANVAS-PROTO-019); none over the editor. */
+  readonly history: PlayerHistory | undefined;
   onClose: (() => void) | undefined;
   #state: PlayerState;
   #listeners = new Set<() => void>();
@@ -152,17 +151,17 @@ export class PlayerController {
   constructor(
     session: CanvasSession,
     start: string,
-    options: { windowed?: boolean | undefined; onClose?: (() => void) | undefined } = {},
+    options: { history?: PlayerHistory | undefined; onClose?: (() => void) | undefined } = {},
   ) {
     this.session = session;
     this.start = start;
-    this.windowed = options.windowed ?? false;
+    this.history = options.history;
     this.onClose = options.onClose;
     this.#state = {
       stack: [this.#entry(start, 0)],
       overlays: [],
       move: null,
-      scaling: readScaling(),
+      scaling: SCALING.get(preferencesOf(session.editor)),
       viewport: null,
       scroll: { x: 0, y: 0 },
       commenting: false,
@@ -265,7 +264,7 @@ export class PlayerController {
   }
 
   setScaling(scaling: Scaling) {
-    saveScaling(scaling);
+    SCALING.set(preferencesOf(this.session.editor), scaling);
     this.#set({ scaling });
   }
 
@@ -408,7 +407,7 @@ export class PlayerController {
     const from = this.top;
     const to = this.#entry(frame, from.depth + 1, transition, duration);
     const move = this.#moveTo(from, to, transition, duration, false);
-    if (this.windowed) history.pushState(historyState({ frame, depth: to.depth }), '');
+    this.history?.push({ frame, depth: to.depth });
     this.#set({ stack: [...this.#state.stack, to].slice(-MAX_HISTORY), overlays: [], move });
   }
 
@@ -431,14 +430,14 @@ export class PlayerController {
 
   restart() {
     this.#finishMove();
-    if (this.windowed) history.pushState(historyState({ frame: this.start, depth: 0 }), '');
+    this.history?.push({ frame: this.start, depth: 0 });
     this.#set({ stack: [this.#entry(this.start, 0)], overlays: [], move: null });
   }
 
   /** The player's Back: the top overlay closes, else one screen back. */
   playerBack() {
     if (this.#state.overlays.length) this.closeOverlay();
-    else if (this.windowed && this.#state.stack.length > 1) history.back();
+    else if (this.history && this.#state.stack.length > 1) this.history.back();
     else this.back();
   }
 
@@ -479,7 +478,7 @@ export class PlayerController {
         if (press) this.#pressRevert = { kind: 'navigate', key: this.top.key };
         return;
       case 'back':
-        if (this.windowed && this.#state.stack.length > 1) history.back();
+        if (this.history && this.#state.stack.length > 1) this.history.back();
         else this.back();
         return;
       case 'overlay':
@@ -560,9 +559,9 @@ export class PlayerController {
     } else if (type === 'uo:proto-escape') void this.escape();
     else if (type === 'uo:proto-side') {
       if (message['direction'] === 'back') {
-        if (this.#state.overlays.length || !this.windowed) this.playerBack();
-        else history.back();
-      } else if (this.windowed) history.forward();
+        if (this.#state.overlays.length || !this.history) this.playerBack();
+        else this.history.back();
+      } else this.history?.forward();
     }
   }
 
@@ -630,9 +629,7 @@ export class PlayerController {
       event.preventDefault();
       this.playerBack();
     };
-    const onPop = (event: PopStateEvent) => {
-      const place = readHistory(event.state);
-      if (!place) return;
+    const went = (place: Place) => {
       const step = historyStep(
         this.#state.stack.map((e) => ({ frame: e.frame, depth: e.depth })),
         place,
@@ -644,16 +641,14 @@ export class PlayerController {
     addEventListener('keydown', onKey, true);
     addEventListener('mouseup', onMouse, true);
     addEventListener('message', this.onWindowMessage);
-    if (this.windowed) {
-      history.replaceState(historyState({ frame: this.start, depth: 0 }), '');
-      addEventListener('popstate', onPop);
-    }
+    this.history?.replace({ frame: this.start, depth: 0 });
+    const stopHistory = this.history?.listen(went);
     return () => {
       stopEdits();
       removeEventListener('keydown', onKey, true);
       removeEventListener('mouseup', onMouse, true);
       removeEventListener('message', this.onWindowMessage);
-      removeEventListener('popstate', onPop);
+      stopHistory?.();
       this.#finishMove();
       for (const link of this.#links.values()) link.port.close();
       this.#links.clear();

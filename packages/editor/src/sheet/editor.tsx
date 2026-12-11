@@ -44,7 +44,7 @@ import {
   type TableExpansion,
 } from './table/tableActions.ts';
 import { showProtectionToast } from './toast.tsx';
-import { useEditorInstance } from '../host.tsx';
+import { useEditorInstance, usePreferences } from '../host.tsx';
 import { canUndoAdded, undoAdded } from '../workbook/tabOps.ts';
 
 /** How many changes can be undone. */
@@ -671,21 +671,22 @@ export function useEditorState(
   }, [book]);
 
   const [zooms, setZooms] = useState<Record<string, number>>({});
+  const preferences = usePreferences();
   // A sheet opens at 100%, as in Excel for the web, whatever zoom its file keeps; that zoom is
   // saved again unless it is changed here.
-  const zoom = zooms[sheet] ?? readSheetZoom(workbookId, sheet, 1);
+  const zoom = zooms[sheet] ?? readSheetZoom(workbookId, sheet, 1, preferences);
   function setZoom(value: number) {
     const next = clampZoom(value);
     setZooms((previous) => ({ ...previous, [sheet]: next }));
-    saveSheetZoom(workbookId, sheet, next);
+    saveSheetZoom(workbookId, sheet, next, preferences);
   }
   function exportExcel() {
     const ops: Op[] = sheets.flatMap(({ id }) => {
       const imported = book.layout(id).view ?? { zoom: 100, gridlines: true };
       const level = Math.round(
-        (zooms[id] ?? readSheetZoom(workbookId, id, imported.zoom / 100)) * 100,
+        (zooms[id] ?? readSheetZoom(workbookId, id, imported.zoom / 100, preferences)) * 100,
       );
-      const { gridlines } = readViewOptions(workbookId, id, imported.gridlines);
+      const { gridlines } = readViewOptions(workbookId, id, imported.gridlines, preferences);
       return level === imported.zoom && gridlines === imported.gridlines
         ? []
         : [{ type: 'setWorksheetView', sheet: id, view: { zoom: level, gridlines } }];

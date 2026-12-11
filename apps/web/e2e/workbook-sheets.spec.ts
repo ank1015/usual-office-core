@@ -77,16 +77,19 @@ test('moving and grouping a sheet from a document keeps the stored grids and mix
   await dialog.getByRole('checkbox', { name: 'Sheet1' }).check();
   await dialog.getByRole('button', { name: 'OK' }).click();
   await expect(tab(page, 'Group 1: Document 1')).toBeVisible();
-  const rows = await records(page);
-  const grids = rows.filter((r) => r.kind === 'sheet').toSorted((a, b) => a.tab - b.tab);
-  expect(grids.map((r) => r.name)).toEqual(['Sheet1', 'Sheet2']);
-  expect(grids.every((r) => r.content === '')).toBe(true);
-  expect(grids[0]?.group?.id).toBe(rows.find((r) => r.name === 'Document 1')?.group?.id);
-  const snapshots = rows.filter((r) => r.kind === 'sheets');
-  expect(snapshots).toHaveLength(1);
-  expect(JSON.parse(snapshots[0]?.content ?? '').sheets.map((s: { id: string }) => s.id)).toEqual(
-    grids.map((g) => g.sheet),
-  );
+  // What is stored, once the change is committed and the grids folded.
+  await expect(async () => {
+    const rows = await records(page);
+    const grids = rows.filter((r) => r.kind === 'sheet').toSorted((a, b) => a.tab - b.tab);
+    expect(grids.map((r) => r.name)).toEqual(['Sheet1', 'Sheet2']);
+    expect(grids.every((r) => r.content === '')).toBe(true);
+    expect(grids[0]?.group?.id).toBe(rows.find((r) => r.name === 'Document 1')?.group?.id);
+    const snapshots = rows.filter((r) => r.kind === 'sheets');
+    expect(snapshots).toHaveLength(1);
+    expect(JSON.parse(snapshots[0]?.content ?? '').sheets.map((s: { id: string }) => s.id)).toEqual(
+      grids.map((g) => g.sheet),
+    );
+  }).toPass({ timeout: 3000 });
 });
 
 test('Create a Copy includes grids and Delete removes only the copied workbook', async ({

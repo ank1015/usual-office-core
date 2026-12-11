@@ -25,10 +25,9 @@ import {
   type ShownBatch,
 } from '@usual-office/session';
 
-import { currentAuthor } from '../../editor/comments/author.ts';
 import { showToast } from '../../editor/toast.tsx';
 import { canUndoAdded, undoAdded } from '../../workbook/tabOps.ts';
-import { CanvasSession, localAuthor, type LogEnvelope, type SessionOptions } from '../session.ts';
+import { CanvasSession, type LogEnvelope, type SessionOptions } from '../session.ts';
 import { foldedAssets } from './foldTab.ts';
 
 export type SaveStatus = 'saved' | 'saving' | 'failed';
@@ -174,7 +173,7 @@ export class CanvasBook {
     const session = new CanvasSession(canvas, {
       ...options,
       tab,
-      author: localAuthor(currentAuthor()),
+      author: () => this.workbook.author,
       added: {
         canUndo: () => canUndoAdded(workbook, tab),
         undo: () => undoAdded(workbook, tab),

@@ -1,8 +1,15 @@
-// View settings kept per browser (CANVAS-STAGE-001, -019, -029): sidebar widths and split,
+// View settings kept for the person (CANVAS-STAGE-001, -019, -029): sidebar widths and split,
 // rulers, the pixel grid, and whether the sidebars show. Outlines and Viewing are per session.
 import { useCallback, useSyncExternalStore } from 'react';
 
-import { type EditorHost, instanceOf, useOptionalEditorHost } from '../../host.tsx';
+import {
+  type EditorHost,
+  instanceOf,
+  preferencesOf,
+  useOptionalEditorHost,
+  usePreference,
+} from '../../host.tsx';
+import { definePreference, type Preferences } from '../../preferences.ts';
 import type { CanvasSession } from '../session.ts';
 
 export type CanvasPrefs = {
@@ -18,7 +25,6 @@ export type CanvasPrefs = {
   pageRight: boolean;
 };
 
-const KEY = 'usual-office.canvas.view';
 export const DEFAULTS: CanvasPrefs = {
   leftWidth: 240,
   rightWidth: 280,
@@ -38,65 +44,35 @@ export const RIGHT_MAX = 400;
 export const PAGES_MIN = 62;
 export const TABS_MIN = 144;
 
-function read(): CanvasPrefs {
-  try {
-    const stored = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<CanvasPrefs>;
-    const prefs = { ...DEFAULTS };
-    for (const key of Object.keys(DEFAULTS) as (keyof CanvasPrefs)[]) {
-      const value = stored[key];
-      if (typeof value === typeof DEFAULTS[key]) Object.assign(prefs, { [key]: value });
-    }
-    prefs.leftWidth = Math.min(LEFT_MAX, Math.max(LEFT_MIN, prefs.leftWidth));
-    prefs.rightWidth = Math.min(RIGHT_MAX, Math.max(RIGHT_MIN, prefs.rightWidth));
-    return prefs;
-  } catch {
-    return { ...DEFAULTS };
+// The person's, among the host's preferences.
+const PREFS = definePreference<CanvasPrefs>('canvas-view', (kept) => {
+  const stored = (kept && typeof kept === 'object' ? kept : {}) as Partial<CanvasPrefs>;
+  const prefs = { ...DEFAULTS };
+  for (const key of Object.keys(DEFAULTS) as (keyof CanvasPrefs)[]) {
+    const value = stored[key];
+    if (typeof value === typeof DEFAULTS[key]) Object.assign(prefs, { [key]: value });
   }
+  prefs.leftWidth = Math.min(LEFT_MAX, Math.max(LEFT_MIN, prefs.leftWidth));
+  prefs.rightWidth = Math.min(RIGHT_MAX, Math.max(RIGHT_MIN, prefs.rightWidth));
+  return prefs;
+});
+
+export function canvasPrefs(preferences: Preferences = preferencesOf()): CanvasPrefs {
+  return PREFS.get(preferences);
 }
 
-let prefs: CanvasPrefs | undefined;
-const listeners = new Set<() => void>();
-
-export function canvasPrefs(): CanvasPrefs {
-  return (prefs ??= read());
-}
-
-export function setCanvasPrefs(change: Partial<CanvasPrefs>): void {
-  const current = canvasPrefs();
-  let dirty = false;
-  for (const key of Object.keys(change) as (keyof CanvasPrefs)[]) {
-    if (!Object.is(current[key], change[key])) {
-      dirty = true;
-      break;
-    }
-  }
-  if (!dirty) return;
-  prefs = { ...current, ...change };
-  try {
-    localStorage.setItem(KEY, JSON.stringify(prefs));
-  } catch {
-    /* Private mode: kept for this page only. */
-  }
-  for (const listener of listeners) listener();
-}
-
-const onStorage = (e: StorageEvent) => {
-  if (e.key !== KEY) return;
-  prefs = read();
-  for (const listener of listeners) listener();
-};
-
-function subscribe(listener: () => void) {
-  if (listeners.size === 0) window.addEventListener('storage', onStorage);
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-    if (listeners.size === 0) window.removeEventListener('storage', onStorage);
-  };
+export function setCanvasPrefs(
+  change: Partial<CanvasPrefs>,
+  preferences: Preferences = preferencesOf(),
+): void {
+  const current = PREFS.get(preferences);
+  const keys = Object.keys(change) as (keyof CanvasPrefs)[];
+  if (keys.every((key) => Object.is(current[key], change[key]))) return;
+  PREFS.set(preferences, { ...current, ...change });
 }
 
 export function useCanvasPrefs(): CanvasPrefs {
-  return useSyncExternalStore(subscribe, canvasPrefs);
+  return usePreference(PREFS);
 }
 
 // Per editor, shared by every canvas tab it shows: Outlines and the sidebars' tabs. Each editor

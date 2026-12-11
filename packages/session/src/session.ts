@@ -141,6 +141,8 @@ type Events = {
   followed: (accepted: readonly Accepted[]) => void;
   status: (status: SessionStatus) => void;
   presence: (peers: Presence[]) => void;
+  /** This copy's author was named anew (`setAuthorName`). */
+  author: (author: Author) => void;
   /** The `move` given to `openWorkbook` threw: own changes were applied again unchanged. */
   moveFailed: (error: unknown) => void;
   /** An own change no longer applies and was dropped: `GONE` when moving left nothing of it. */
@@ -219,7 +221,7 @@ function gridsHolder(grids: Sheets): SheetsEngine {
 /** An open workbook. Close it (or `await using` it) to commit what is left and free it. */
 export class Session implements AsyncDisposable {
   readonly id: string;
-  readonly author: Author;
+  #author: Author;
   /** Where the workbook is kept: a host may open others from it. */
   readonly backend: Backend;
   /** The book and the engines of the tabs open. */
@@ -232,6 +234,7 @@ export class Session implements AsyncDisposable {
     followed: new Set(),
     status: new Set(),
     presence: new Set(),
+    author: new Set(),
     moveFailed: new Set(),
     dropped: new Set(),
     reversed: new Set(),
@@ -265,7 +268,7 @@ export class Session implements AsyncDisposable {
     options: OpenWorkbookOptions,
   ) {
     this.id = options.id;
-    this.author = options.author;
+    this.#author = options.author;
     this.backend = options.backend;
     this.workbook = workbook;
     this.assets = assets;
@@ -349,10 +352,27 @@ export class Session implements AsyncDisposable {
     };
   }
 
+  /** Who makes this copy's changes, and is shown to others. */
+  get author(): Author {
+    return this.#author;
+  }
+
+  /** Names this copy's author anew, for its later changes and its presence (`on('author')`
+   * tells the host, which may keep it). Its ID stays. */
+  setAuthorName(name: string): void {
+    if (name === this.#author.name) return;
+    this.#author = { ...this.#author, name };
+    if (this.#shown) this.#channel?.publish({ ...this.#shown, author: this.#author });
+    this.#emit('author', this.#author);
+  }
+
+  #shown: { [key: string]: unknown } | undefined;
+
   /** This copy's presence, and everyone else's (`on('presence')` tells of changes). */
   readonly presence = {
     /** Tells the others what this copy shows: the tab, the selection. */
     set: (state: { [key: string]: unknown }): void => {
+      this.#shown = state;
       this.#channel?.publish({ ...state, author: this.author });
     },
     peers: (): Presence[] => [...this.#peers],
@@ -693,7 +713,13 @@ export class Session implements AsyncDisposable {
       target === 'sheets' ? t.kind === 'sheet' : t.id === target,
     );
     if (!tab) return undefined;
-    const content = await this.#log.content(target);
+    let content = await this.#log.content(target);
+    // A tab an own change adds is in the log once the change is (CHANGE-LOG-002): commit it,
+    // then read it from there, as any tab.
+    if (!content && this.#copy.creates(target)) {
+      await this.flush().catch(() => undefined);
+      content = await this.#log.content(target);
+    }
     if (!content) return undefined;
     await fetchAssets(this.#log, this.assets, [
       ...named(content.json, content.assets),

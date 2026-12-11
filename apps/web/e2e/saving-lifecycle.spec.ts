@@ -88,7 +88,7 @@ test('leaving the editor saves the last edit at once', async ({ page }) => {
   await newDocument(page);
   const id = idOf(page);
   await page.keyboard.insertText('Left behind');
-  await page.getByRole('link', { name: 'Back to the workspace' }).click();
+  await page.getByRole('button', { name: 'Back to the workspace' }).click();
   // Committed as the editor closes, and folded once accepted.
   await expect
     .poll(async () => {
@@ -169,7 +169,8 @@ test('Download as Word has edits made since the last save', async ({ page }) => 
 });
 
 // A crash fires no page events, so what it can lose is what is not yet written. An edit is written
-// once its frame has painted, not after a save window: 150 ms later another tab reads it.
+// once its burst is committed (the app's batch: at most 500 ms after its first edit) and its frame
+// has painted, not after a save window: within a second another tab reads it.
 test('an edit is stored soon after it paints, so a crash would keep it', async ({
   page,
   context,
@@ -182,10 +183,11 @@ test('an edit is stored soon after it paints, so a crash would keep it', async (
   await page.keyboard.insertText('Before the crash');
   await saved(page);
   await page.keyboard.insertText('!');
-  await page.waitForTimeout(150);
-  const file = (await stored(other, id)).file;
-  expect(JSON.parse(file?.content ?? '{}').doc.blocks[0].runs[0].text).toBe('Before the crash!');
-  expect(file?.history.map((h) => [h.action, h.count ?? 1])).toEqual([['insertText', 2]]);
+  await expect(async () => {
+    const file = (await stored(other, id)).file;
+    expect(JSON.parse(file?.content ?? '{}').doc.blocks[0].runs[0].text).toBe('Before the crash!');
+    expect(file?.history.map((h) => [h.action, h.count ?? 1])).toEqual([['insertText', 2]]);
+  }).toPass({ intervals: [100], timeout: 1000 });
 });
 
 /**

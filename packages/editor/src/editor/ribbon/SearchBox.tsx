@@ -1,7 +1,8 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 
-import { isEventFor, useEditorInstance } from '../../host.tsx';
+import { isEventFor, preferencesOf, useEditorInstance } from '../../host.tsx';
+import { definePreference, type Preferences } from '../../preferences.ts';
 import { useEditorFocus } from '../editorFocus.ts';
 import { useFinding } from '../../doc/findState.ts';
 import { useBuiltIn } from '../../extensions/registry.ts';
@@ -12,7 +13,6 @@ import { chordWords, shortcutForLabel } from '../shortcuts.ts';
 import { searchableItems, shortcutText } from './menu.tsx';
 
 const MOST_ACTIONS = 8;
-const RECENT_KEY = 'usual-office:recent-searches';
 
 export type SearchExtraOption = {
   kind: string;
@@ -26,23 +26,14 @@ type Option =
   | { kind: 'recent'; text: string }
   | { kind: 'extra'; extra: SearchExtraOption };
 
-function readRecent(): string[] {
-  try {
-    const stored: unknown = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]');
-    return Array.isArray(stored) ? stored.filter((s) => typeof s === 'string') : [];
-  } catch {
-    return [];
-  }
-}
+// The searches last made: one of the host's preferences.
+const RECENT = definePreference<readonly string[]>('recent-searches', (kept) =>
+  Array.isArray(kept) ? kept.filter((s): s is string => typeof s === 'string') : [],
+);
 
-export function rememberSearch(text: string) {
+export function rememberSearch(text: string, preferences: Preferences = preferencesOf()) {
   if (text.trim() === '') return;
-  const next = withRecent(readRecent(), text);
-  try {
-    localStorage.setItem(RECENT_KEY, JSON.stringify(next));
-  } catch {
-    // Not kept: the next search is offered without it.
-  }
+  RECENT.set(preferences, withRecent(RECENT.get(preferences), text));
 }
 
 function actionsOf(
@@ -146,7 +137,7 @@ export function CommandSearchBox({
   }
 
   function runCommand(command: Command, does?: () => void) {
-    rememberSearch(query);
+    rememberSearch(query, preferencesOf(editor));
     leave();
     if (!command.offRibbon)
       flushSync(() => setRibbonTab({ tab: command.tab, collapsed: false }, editor));
@@ -154,7 +145,7 @@ export function CommandSearchBox({
   }
 
   const options: Option[] = [];
-  const recent = open && query.trim() === '' ? readRecent() : [];
+  const recent = open && query.trim() === '' ? RECENT.get(preferencesOf(editor)) : [];
   if (open && query.trim() !== '') {
     const actions = rankActions(
       query,

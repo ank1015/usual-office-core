@@ -23,5 +23,7 @@ decision 0045). Its options, handle, element and frame messages are a contract:
 - `src/storage.ts` picks the page's backend once, with its first editor: `memory` is
   `memoryBackend()`, held by the page alone; `indexeddb` and `{ remote }` keep a copy on the
   device, with `pageKeep()`. `src/mount.tsx` opens a session for each editor and closes it
-  when the editor goes.
+  when the editor goes. It gives every editor of the page one preferences store, so Copy in one
+  pastes in another: in memory with `memory` storage, else `localPreferences()`. The author is
+  the host's `author`, else one kept on the device named `You`.
 - Never touch IndexedDB directly here (boundaries.json); use `@usual-office/session`.

@@ -27,7 +27,7 @@ import {
 
 /**
  * A drag on a sidebar's edge: updates a CSS custom property directly during drag (zero React
- * re-renders or localStorage writes per pixel) and persists once on `pointerup`.
+ * re-renders or preference writes per pixel) and persists once on `pointerup`.
  */
 function resizeBy(
   e: React.PointerEvent,

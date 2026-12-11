@@ -17,6 +17,7 @@ import { AssetStore as Store } from '@usual-office/core';
 import type { Session } from '@usual-office/session';
 
 import { canvasKind, noteImport, slidesKind, tabFiles } from './files.ts';
+import type { Preferences } from '../preferences.ts';
 
 /** Where a new workbook opens: its ID and the tab shown first. */
 export type Created = { book: string; id: string };
@@ -54,6 +55,7 @@ export async function createWorkbook(
   importedName?: string,
   note?: string,
   assets?: AssetStore,
+  preferences?: Preferences,
 ): Promise<Created> {
   const book = crypto.randomUUID();
   const id = crypto.randomUUID();
@@ -64,7 +66,7 @@ export async function createWorkbook(
     [{ of: id, json: content }],
     assets,
   );
-  if (note) noteImport(id, note);
+  if (note) noteImport(id, note, preferences);
   return { book, id };
 }
 
@@ -116,6 +118,7 @@ export async function createSlidesWorkbook(
   deck: Deck,
   name: string,
   note?: string,
+  preferences?: Preferences,
 ): Promise<Created> {
   const book = crypto.randomUUID();
   const id = crypto.randomUUID();
@@ -126,7 +129,7 @@ export async function createSlidesWorkbook(
     [{ of: id, ...apart(deck, store) }],
     store,
   );
-  if (note) noteImport(id, note);
+  if (note) noteImport(id, note, preferences);
   return { book, id };
 }
 
@@ -137,6 +140,7 @@ export async function importExcelWorkbook(
   name: string,
   note?: string,
   assets?: AssetStore,
+  preferences?: Preferences,
 ): Promise<Created> {
   await Promise.all([load({ engines: ['book'] }), load({ engines: ['sheets'] })]);
   using imported = Sheets.fromJson(content);
@@ -156,7 +160,7 @@ export async function importExcelWorkbook(
     [{ of: 'sheets', json: content }],
     assets,
   );
-  if (note) noteImport(active.id, note);
+  if (note) noteImport(active.id, note, preferences);
   return { book, id: active.id };
 }
 

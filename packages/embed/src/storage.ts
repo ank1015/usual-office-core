@@ -44,7 +44,7 @@ async function backendFor(storage: Storage): Promise<PageStorage> {
 const AUTHOR_ID_KEY = 'usual-office.author-id';
 
 /** The author the page's changes name: the host's, else one kept on the device. */
-export function authorOf(author: Author | undefined, name: () => string): ChangeAuthor {
+export function authorOf(author: Author | undefined): ChangeAuthor {
   let id = author?.id;
   if (id === undefined) {
     try {
@@ -57,5 +57,5 @@ export function authorOf(author: Author | undefined, name: () => string): Change
       id = 'device';
     }
   }
-  return { id, kind: 'person', name: author?.name ?? name() };
+  return { id, kind: 'person', name: author?.name ?? 'You' };
 }

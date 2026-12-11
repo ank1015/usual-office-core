@@ -2,6 +2,8 @@ import type { DocBorderStyle, Marks, Op, Paragraph } from '@usual-office/core';
 import type { Edit } from './edits.ts';
 import { caretAt, marksAt, type Place, runsIn, textOf } from './model.ts';
 import { typedLinkOp } from './insert/linkEdits.ts';
+import { preferencesOf } from '../host.tsx';
+import { definePreference, type Preferences } from '../preferences.ts';
 
 export const autoCorrectLabels = {
   borders: 'Border lines',
@@ -23,36 +25,26 @@ const defaults: AutoCorrectOptions = {
   capitals: true,
   words: true,
 };
-const preferenceKey = 'usual-office-auto-correct';
-// Shared by every editor on the page: the person's AutoCorrect options, kept in this browser.
-let preferences: AutoCorrectOptions | undefined;
-
-export function autoCorrectOptions(): AutoCorrectOptions {
-  if (preferences) return preferences;
-  preferences = { ...defaults };
-  try {
-    const saved: unknown = JSON.parse(
-      globalThis.window?.localStorage.getItem(preferenceKey) ?? 'null',
-    );
-    if (saved && typeof saved === 'object') {
-      for (const rule of Object.keys(defaults) as Rule[]) {
-        const value = Object.getOwnPropertyDescriptor(saved, rule)?.value;
-        if (typeof value === 'boolean') preferences[rule] = value;
-      }
+// The person's AutoCorrect options: one of the host's preferences.
+const OPTIONS = definePreference<AutoCorrectOptions>('auto-correct', (kept) => {
+  const options = { ...defaults };
+  if (kept && typeof kept === 'object')
+    for (const rule of Object.keys(defaults) as Rule[]) {
+      const value = Object.getOwnPropertyDescriptor(kept, rule)?.value;
+      if (typeof value === 'boolean') options[rule] = value;
     }
-  } catch {
-    // The defaults also work when browser storage is unavailable.
-  }
-  return preferences;
+  return options;
+});
+
+export function autoCorrectOptions(preferences: Preferences = preferencesOf()): AutoCorrectOptions {
+  return OPTIONS.get(preferences);
 }
 
-export function saveAutoCorrectOptions(options: AutoCorrectOptions) {
-  preferences = options;
-  try {
-    globalThis.window?.localStorage.setItem(preferenceKey, JSON.stringify(options));
-  } catch {
-    // The options still apply in this session.
-  }
+export function saveAutoCorrectOptions(
+  options: AutoCorrectOptions,
+  preferences: Preferences = preferencesOf(),
+) {
+  OPTIONS.set(preferences, options);
 }
 
 const borderLines = new Map<string, [DocBorderStyle, number]>([

@@ -81,11 +81,21 @@
           "IDBFactory",
           "IDBObjectStore",
           "IDBTransaction",
-          "IDBRequest"
+          "IDBRequest",
+          "localStorage",
+          "sessionStorage",
+          "window.location",
+          "location.href",
+          "location.hash",
+          "location.origin",
+          "pushState",
+          "replaceState",
+          "popstate",
+          "hashchange"
         ],
         "imports": ["apps/", "@usual-office/session/indexeddb"],
-        "except": ["harness"],
-        "because": "the editor edits the Session its host gives it, over whatever backend the host chose, and knows nothing of the app around it (decision 0046); its browser tests' pages (src/harness) open the app's database"
+        "except": ["harness", "canvas/io/harness", "services"],
+        "because": "the editor edits the Session its host gives it, over whatever backend the host chose, keeps the person's preferences in the store its host gives, and knows nothing of the page or app around it: neither its address nor its history (decisions 0046, 0047); its browser tests' pages (harness folders) open the app's database and own their page, and src/services holds the stores a host may choose to give"
       }
     },
     "@usual-office/session": {

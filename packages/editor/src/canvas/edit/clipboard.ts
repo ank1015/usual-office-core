@@ -4,6 +4,8 @@
 import type { Op } from '@usual-office/core/canvas';
 
 import { showToast } from '../../editor/toast.tsx';
+import { preferencesOf } from '../../host.tsx';
+import { readPreference, writePreference } from '../../preferences.ts';
 import type { ActionContext, CanvasAction } from '../actions.ts';
 import { fastBytesHash, type CanvasMirror } from '../mirror.ts';
 import { pageFrameOf } from '../page/pageView.ts';
@@ -35,7 +37,9 @@ import {
 } from '../io/importFiles.ts';
 import { cleanSvgMarkup, looksLikeSvg, svgSize, withSvgNamespace } from '../io/svgImport.ts';
 
-const STORE = 'uo-canvas-frame-clipboard';
+// What Copy keeps for another canvas (in this page or, with a host that keeps preferences across
+// pages, another): among the host's preferences.
+const STORE = 'canvas-frame-clipboard';
 const META = /^\s*<meta\s+name="uo-clipboard"\s+content="([^"]*)"\s*\/?>/i;
 
 type StoredFrames = {
@@ -59,7 +63,7 @@ type StoredFrames = {
 type StoredAsset = { id: string; name: string; mime: string; bytes: string };
 
 /** The assets of the last copied elements, under the copy's token. */
-const ELEMENT_ASSETS = 'uo-canvas-element-clipboard';
+const ELEMENT_ASSETS = 'canvas-element-clipboard';
 
 // One for the page, as the system's clipboard is: elements copied in one editor paste in another.
 // Where they came from (`copiedFrom`) is a frame ID, which only its own canvas has.
@@ -287,7 +291,7 @@ function elementsClip(session: CanvasSession, frame: string, ids: readonly strin
   const { parts, css } = carriedOf(session, frame, ids);
   const assets = assetsOf(session.canvas, parts.join(''));
   const token = assets.length > 0 ? ` ${scope()}${scope()}` : '';
-  if (token) store(ELEMENT_ASSETS, { token: token.trim(), frames: [], assets });
+  if (token) store(session, ELEMENT_ASSETS, { token: token.trim(), frames: [], assets });
   const html = `<meta name="uo-clipboard" content="elements${token}">${css ? `<style>${css}</style>` : ''}${parts.join('')}`;
   return { html, text: parts.join('\n') };
 }
@@ -328,7 +332,7 @@ function framesClip(session: CanvasSession, frames: ReturnType<typeof selectedFr
     }),
     assets: [...assets.values()],
   };
-  store(STORE, stored);
+  store(session, STORE, stored);
   const sources = stored.frames.map((f) => f.html);
   return {
     html: `<meta name="uo-clipboard" content="frames ${token}">${sources.join('')}`,
@@ -336,31 +340,16 @@ function framesClip(session: CanvasSession, frames: ReturnType<typeof selectedFr
   };
 }
 
-/** The last stores, for when local storage is full or shut. */
-const memory = new Map<string, StoredFrames>();
-
-function store(key: string, stored: StoredFrames): void {
-  memory.set(key, stored);
-  try {
-    localStorage.setItem(key, JSON.stringify(stored));
-  } catch {
-    localStorage.removeItem(key);
-  }
+function store(session: CanvasSession, key: string, stored: StoredFrames): void {
+  writePreference(preferencesOf(session.editor), key, stored);
 }
 
-function storedUnder(key: string, token: string): StoredFrames | null {
-  try {
-    const raw = localStorage.getItem(key);
-    const found = raw ? (JSON.parse(raw) as StoredFrames) : null;
-    if (found?.token === token) return found;
-  } catch {
-    /* Fall through. */
-  }
-  const kept = memory.get(key);
-  return kept?.token === token ? kept : null;
+function storedUnder(session: CanvasSession, key: string, token: string): StoredFrames | null {
+  const found = readPreference<StoredFrames | null>(preferencesOf(session.editor), key, null);
+  return found?.token === token ? found : null;
 }
 
-const storedFrames = (token: string) => storedUnder(STORE, token);
+const storedFrames = (session: CanvasSession, token: string) => storedUnder(session, STORE, token);
 
 /**
  * The batch's `addAsset`s for stored assets: one this canvas has with the same bytes is used as
@@ -1034,7 +1023,7 @@ export async function paste(cx: ActionContext, mode: Mode): Promise<void> {
     (view.selection.length === 1 ? view.selection[0] : undefined) ??
     pageFrameOf(session);
   if (meta?.startsWith('frames ')) {
-    const stored = storedFrames(meta.slice(7).trim());
+    const stored = storedFrames(session, meta.slice(7).trim());
     if (stored) {
       pasteFrames(cx, stored, mode);
       return;
@@ -1078,7 +1067,7 @@ export async function paste(cx: ActionContext, mode: Mode): Promise<void> {
     let body = fragment;
     if (ours) {
       const token = meta?.slice('elements'.length).trim();
-      const kept = token ? storedUnder(ELEMENT_ASSETS, token) : null;
+      const kept = token ? storedUnder(session, ELEMENT_ASSETS, token) : null;
       if (kept)
         body = renamedAssets(
           body,

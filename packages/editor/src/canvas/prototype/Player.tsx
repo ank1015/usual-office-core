@@ -4,7 +4,7 @@
 // the transitions; this draws them.
 //
 // Over the editor (`onClose` set), Escape with nothing else to close exits. In the present
-// window (`windowed`), each screen is a browser history entry.
+// window (`history`), each screen is an entry of the history its host gives.
 
 import {
   type CSSProperties,
@@ -24,6 +24,7 @@ import { PlayerPicker } from './PlayerPicker.tsx';
 import {
   SCALINGS,
   SCALING_LABELS,
+  type PlayerHistory,
   type Scaling,
   type ScreenLayout,
   jumpTargets,
@@ -90,7 +91,8 @@ function Screen({ controller, entry, layout, style }: ScreenProps) {
 
 function Toolbar({ controller }: { controller: PlayerController }) {
   const state = useSyncExternalStore(controller.subscribe, controller.getState);
-  const { session, windowed, onClose } = controller;
+  const { session, onClose } = controller;
+  const windowed = controller.history !== undefined;
   const current = (state.stack.at(-1) as Entry).frame;
   const pager = pagerPlace(session.canvas, current);
   const groups = jumpTargets(session.canvas);
@@ -225,12 +227,12 @@ export type PlayerProps = {
   start: string;
   /** Presenting over the editor: Escape with nothing else to close calls it. */
   onClose?: (() => void) | undefined;
-  /** The present window: screens are browser history entries. */
-  windowed?: boolean | undefined;
+  /** The present window: each screen is an entry of this history (CANVAS-PROTO-019). */
+  history?: PlayerHistory | undefined;
 };
 
-export function Player({ session, start, onClose, windowed = false }: PlayerProps) {
-  const [controller] = useState(() => new PlayerController(session, start, { windowed, onClose }));
+export function Player({ session, start, onClose, history }: PlayerProps) {
+  const [controller] = useState(() => new PlayerController(session, start, { history, onClose }));
   const state = useSyncExternalStore(controller.subscribe, controller.getState);
   const stageRef = useRef<HTMLDivElement>(null);
   const place = usePortalRoot();
@@ -365,5 +367,5 @@ export function Player({ session, start, onClose, windowed = false }: PlayerProp
       </div>
     </div>
   );
-  return windowed ? player : createPortal(player, place);
+  return history ? player : createPortal(player, place);
 }

@@ -2,9 +2,18 @@
 // workbook, how to go elsewhere, and the services the host supplies. Every editor on a page has
 // its own: nothing here is shared between instances.
 
-import { createContext, useContext, useMemo, type RefObject } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  useSyncExternalStore,
+  type RefObject,
+} from 'react';
 
 import type { Session } from '@usual-office/session';
+
+import { memoryPreferences, type Preference, type Preferences } from './preferences.ts';
 
 import { hrefOf, type Route } from './route.ts';
 import { isEventIn, portalRoot } from './shadow.ts';
@@ -36,8 +45,9 @@ export type EditorChrome = {
  */
 export type FontProvider = {
   readonly provider: 'google-fonts';
-  /** Starts offering the fonts; the returned function stops. */
-  offer(): () => void;
+  /** Starts offering the fonts to an editor, whose `preferences` keep whether the person lets
+   * them download; the returned function stops. */
+  offer(preferences: Preferences): () => void;
 };
 
 /** What the host supplies. Each is optional: the editor goes without, or does it itself. */
@@ -50,8 +60,13 @@ export type EditorServices = {
   /** Prints. Default: the browser's print dialog. */
   print?: () => void;
   /** The URL of a place in a workbook, for Copy link and links written into documents.
-   * Default: this page's URL with the place in its hash (`hrefOf`). */
+   * Default: the workbook's own link to it (`#/book/<id>/<tab>…`, `hrefOf`), which the editor
+   * follows itself. */
   linkTo?: (address: Address) => string;
+  /** Where the editor keeps the person's preferences between visits: settings, recent items,
+   * zoom, what Copy holds (`localPreferences()` keeps them in the browser). None: each editor
+   * keeps them in memory while it is shown. */
+  preferences?: Preferences;
 };
 
 /** How the editor went somewhere: `replace` for a step no one goes back to (the slide or canvas
@@ -110,7 +125,7 @@ export function openLink(host: EditorHost | undefined, href: string) {
 /** The URL of a place in a workbook, as the editor's host makes it. */
 export function linkTo(host: EditorHost | undefined, address: Address): string {
   if (host?.services.linkTo) return host.services.linkTo(address);
-  return new URL(hrefOf({ page: 'doc', ...address }), location.href).href;
+  return hrefOf({ page: 'doc', ...address });
 }
 
 /** Prints as the editor's host says; by default, with the browser's print dialog. */
@@ -217,6 +232,38 @@ export function useEditorInstance(): EditorInstance {
     () => ({ root, instances, ...(session && { session }) }),
     [root, instances, session],
   );
+}
+
+// An editor's preferences, among its own values: the host's (`services.preferences`, which
+// `WorkbookEditor` puts here), else its own in memory.
+const PREFERENCES = {};
+
+/** Keeps the host's preferences as an editor's (`WorkbookEditor`). */
+export function givePreferences(instances: Map<object, unknown>, given: Preferences | undefined) {
+  if (given && instances.get(PREFERENCES) !== given) instances.set(PREFERENCES, given);
+}
+
+/** The preferences of an editor, from its instance (code outside React): by default, the one
+ * the person works in. Parts used outside any editor share `OUTSIDE`'s. */
+export function preferencesOf(
+  editor: Pick<EditorHost, 'instances'> = currentEditor(),
+): Preferences {
+  return instanceOf(editor, PREFERENCES, memoryPreferences);
+}
+
+/** This editor's preferences (`services.preferences`). */
+export function usePreferences(): Preferences {
+  return preferencesOf(useEditorInstance());
+}
+
+/** One of this editor's preferences, drawn again when it is set. */
+export function usePreference<T>(preference: Preference<T>): T {
+  const preferences = usePreferences();
+  const subscribe = useCallback(
+    (listener: () => void) => preference.subscribe(preferences, listener),
+    [preference, preferences],
+  );
+  return useSyncExternalStore(subscribe, () => preference.get(preferences));
 }
 
 /** This editor's open workbook. Throws outside an editor. */

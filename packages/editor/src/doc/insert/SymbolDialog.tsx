@@ -17,7 +17,8 @@ function characterName(point: number) {
   return block?.names[point - block.start] || '';
 }
 
-import { recent } from './recentSymbols.ts';
+import { usePreference } from '../../host.tsx';
+import { RECENT_SYMBOLS } from './recentSymbols.ts';
 export function SymbolDialog({
   pick,
   close,
@@ -25,6 +26,7 @@ export function SymbolDialog({
   pick: (glyph: string, font?: string) => void;
   close: () => void;
 }) {
+  const recent = usePreference(RECENT_SYMBOLS);
   const [font, setFont] = useState(''),
     [subset, setSubset] = useState(1),
     [code, setCode] = useState('00A1');
@@ -112,7 +114,7 @@ export function SymbolDialog({
       <small>{characterName(point)}</small>
       <div>Recently used symbols</div>
       <div role="group" aria-label="Recently used symbols" className="symbol-recent">
-        {recent().map(tile)}
+        {recent.map(tile)}
       </div>
       <label>
         Character code <input value={code} maxLength={6} onChange={(e) => select(e.target.value)} />{' '}

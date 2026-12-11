@@ -30,6 +30,15 @@
     `document.body`.
   - Never read or write the page's URL or history. Go elsewhere with `navigate(route,
 { replace })`, read the place from `host.route`, and make links with `linkTo(host, address)`.
+    A present window's player takes the `PlayerHistory` its host gives.
+  - Never touch `localStorage` or `sessionStorage`. What is kept for the person (settings,
+    recent lists, zoom, what Copy holds) goes through the host's preferences:
+    `definePreference(key, parse)` or `recentList` (`src/preferences.ts`), read with
+    `preferencesOf(editor)` outside React and `usePreference`/`usePreferences()` in it. Only
+    `src/services/localPreferences.ts` touches storage, as a store a host may give
+    (decision 0047). `boundaries.json` checks both.
+  - The person's name is the session's author (`currentAuthor(editor)`, `useAuthorName()`,
+    `setAuthor`): the editor never keeps it.
   - Open web links and print through `openLink(host, href)` and `print(host)`.
 - `src/route.ts` is the link format stored in documents (`hrefOf`, `parseRoute`), not the
   page's address. The web app keeps its address in the hash (`apps/web/src/route.ts`).
@@ -40,7 +49,7 @@
 - Assets (fonts, sprites, icons) live in `assets/` and are imported (`src/ui/assets.ts`,
   `src/fonts.css`), so the host's bundler serves them. Sprites are imported `?no-inline`.
 - `chrome` hides parts through data attributes on the root (`src/styles.css`); `services`
-  (`fonts`, `openLink`, `print`, `linkTo`) are optional. Google Fonts download nothing unless
+  (`fonts`, `openLink`, `print`, `linkTo`, `preferences`) are optional. Google Fonts download nothing unless
   the host passes `googleFonts()`.
 - Extensions (`src/extensions/`): a host's `defineExtension`s add commands, ribbon groups,
   context menu items (`extensionEntries` in each kind's menu), panels and events, through

@@ -102,6 +102,11 @@ export class WorkbookCopy {
     return holds(this.holder, engine);
   }
 
+  /** Whether an own change not yet accepted adds `target` (its note has the first content). */
+  creates(target: string): boolean {
+    return this.#pending.some((p) => p.note?.created?.some((c) => c.of === target));
+  }
+
   /** Applies the change here and queues it to commit; returns its reverse. Refused, nothing
    * changes and nothing is queued. */
   edit(change: Change, note?: CommitNote): Change {

@@ -3,6 +3,7 @@
 import { lazy, Suspense } from 'react';
 
 import { openDialog } from '../../editor/ribbon/hosts.tsx';
+import { preferencesOf } from '../../host.tsx';
 import { showToast } from '../../editor/toast.tsx';
 import { actions } from '../actions.ts';
 import { pageMedia } from '../edit/clipboard.ts';
@@ -48,7 +49,7 @@ export function openPrintPage(session: CanvasSession) {
 export function copyAsPng(session: CanvasSession): Promise<void> {
   const { view } = session;
   const source = exportSource(session);
-  const scale = exportSettings().scale;
+  const scale = exportSettings(preferencesOf(session.editor)).scale;
   const picked = view.picked?.elements.length === 1 ? view.picked : null;
   const made = (async () => {
     const result = picked

@@ -4,6 +4,9 @@
 import common from './common-words.txt?raw';
 import words from './english.txt?raw';
 
+import { preferencesOf } from '../host.tsx';
+import { definePreference, type Preferences } from '../preferences.ts';
+
 const lexicon = new Set(words.trim().split('\n'));
 const frequencyBand = new Map(
   common
@@ -11,27 +14,27 @@ const frequencyBand = new Map(
     .split('\n')
     .flatMap((line, band) => line.split(' ').map((word) => [word, band] as const)),
 );
-const storageKey = 'usual-office-spelling-dictionary';
 export const normalizeWord = (word: string) => word.toLowerCase().replaceAll('’', "'");
-// Shared by every editor on the page: the person's own dictionary, kept in this browser.
-const added = new Set<string>();
-try {
-  const saved: unknown = JSON.parse(globalThis.localStorage?.getItem(storageKey) ?? '[]');
-  if (Array.isArray(saved)) for (const word of saved) if (typeof word === 'string') added.add(word);
-} catch {
-  /* The dictionary still works without local storage. */
+// The person's own dictionary: one of the host's preferences.
+const ADDED = definePreference<ReadonlySet<string>>(
+  'spelling-dictionary',
+  (kept) =>
+    new Set(Array.isArray(kept) ? kept.filter((w): w is string => typeof w === 'string') : []),
+  (added) => [...added],
+);
+
+/** Adds `word` to the person's dictionary, in an editor's preferences. */
+export function acceptWord(word: string, preferences: Preferences = preferencesOf()) {
+  ADDED.set(preferences, new Set([...ADDED.get(preferences), normalizeWord(word)]));
 }
 
-export function acceptWord(word: string) {
-  added.add(normalizeWord(word));
-  try {
-    localStorage.setItem(storageKey, JSON.stringify([...added]));
-  } catch {
-    /* Session only. */
-  }
-}
-
-export function markedWords(text: string, ignored: ReadonlySet<string>) {
+/** The misspelt words of `text`, but those `ignored` and those in the person's dictionary. */
+export function markedWords(
+  text: string,
+  ignored: ReadonlySet<string>,
+  preferences: Preferences = preferencesOf(),
+) {
+  const added = ADDED.get(preferences);
   const result: { at: number; word: string }[] = [];
   for (const token of text.matchAll(/[\p{L}\p{M}\d_]+(?:['’][\p{L}\p{M}]+)*/gu)) {
     const word = token[0],

@@ -51,14 +51,15 @@ import { RibbonDialog as SheetDialog } from '../../sheet/ribbon/RibbonDialog.tsx
 const RECENT = 10;
 
 function Options({ close }: { close: () => void }) {
-  const [name, setName] = useState(currentAuthor);
+  const editor = useEditorInstance();
+  const [name, setName] = useState(() => currentAuthor(editor));
   return (
     <RibbonDialog
       title="Options"
       close={close}
       action="OK"
       submit={() => {
-        setAuthor(name);
+        setAuthor(name, editor);
         close();
       }}
     >

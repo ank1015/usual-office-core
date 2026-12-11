@@ -10,6 +10,10 @@ import { fit, fitBoxOf } from '../stage/camera.ts';
 import { stageOf } from '../stage/controller.ts';
 import { frameHost } from '../frames/host.ts';
 
+// What a link relative to the workbook (`#/book/…`, `linkTo`'s default) is read against: a URL
+// no page has, so that the editor never reads the page's own address.
+const WORKBOOK_BASE = 'https://workbook.invalid/';
+
 /**
  * The address of the canvas `session` is (its editor's route, as its host makes links), which a
  * link's `href` is read against; none outside an editor.
@@ -18,7 +22,10 @@ function canvasBase(session: CanvasSession): URL | undefined {
   const here = session.host?.route;
   if (!here) return undefined;
   try {
-    return new URL(linkTo(session.host, { book: here.book, ...(here.id && { id: here.id }) }));
+    return new URL(
+      linkTo(session.host, { book: here.book, ...(here.id && { id: here.id }) }),
+      WORKBOOK_BASE,
+    );
   } catch {
     return undefined;
   }

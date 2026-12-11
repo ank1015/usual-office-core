@@ -3,12 +3,7 @@
 
 import { Suspense, use, useRef, useState, type RefObject } from 'react';
 
-import {
-  currentAuthor,
-  importFile,
-  WorkbookEditor,
-  type WorkbookEditorHandle,
-} from '@usual-office/editor';
+import { importFile, WorkbookEditor, type WorkbookEditorHandle } from '@usual-office/editor';
 import { openWorkbook, type Session } from '@usual-office/session';
 import { indexedDbBackend } from '@usual-office/session/indexeddb';
 
@@ -16,7 +11,7 @@ const CHROME = { header: false, fileMenu: false } as const;
 
 // Where the app keeps workbooks: this device's IndexedDB, under the app's own name.
 const backend = indexedDbBackend({ name: 'react-app' });
-const author = { id: 'react-app-user', kind: 'person', name: currentAuthor() } as const;
+const author = { id: 'react-app-user', kind: 'person', name: 'You' } as const;
 
 type Opening = Promise<{ session: Session; tab: string } | { failed: string }>;
 

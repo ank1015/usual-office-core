@@ -21,7 +21,7 @@ test('the app works with no network once it has been opened', async ({ page, con
       }),
     )
     .toBe(true);
-  await page.getByRole('link', { name: 'Back to the workspace' }).click();
+  await page.getByRole('button', { name: 'Back to the workspace' }).click();
   await expect(page.getByRole('button', { name: 'New workbook' })).toBeVisible();
 
   await context.setOffline(true);
@@ -63,7 +63,7 @@ test('the parts loaded on first use open with no network', async ({ page, contex
       }),
     )
     .toBe(true);
-  await page.getByRole('link', { name: 'Back to the workspace' }).click();
+  await page.getByRole('button', { name: 'Back to the workspace' }).click();
   await expect(page.getByRole('button', { name: 'New workbook' })).toBeVisible();
   await context.setOffline(true);
   await page.reload();

@@ -228,6 +228,7 @@ interface LinkResolver {
   theme="system"
   services={{
     fonts, // font provider (Google Fonts is one implementation, off by default)
+    preferences, // where the person's settings and recent items are kept (memory by default)
     upload, // where pasted or inserted images go
     openLink, // what clicking a link does
     print,
@@ -595,6 +596,19 @@ What phases 3 and 4 left (the editors on `OpenWorkbook`, the link worker in Inde
   editor. Versions, Show Changes history, tab lists, sizes and binary checkpoints are optional
   backend capabilities, hidden when a backend lacks them.
 - The app opens a session per route with `pageKeep()`; the embed's `memory` is `memoryBackend()`.
+
+Hosts inject, and the core keeps no globals (decision 0047):
+
+- Each `indexedDbBackend` keeps its own database, connection, upgrade state and channels; the
+  page-global `useDatabase` is gone.
+- The person's preferences (settings, recent lists, zoom, what Copy holds) go through the
+  host's `services.preferences`: `localPreferences()` in `localStorage`, `memoryPreferences()`
+  by default. The author's name is the session's (`setAuthorName`, `on('author')`), kept by the
+  host if it wants it kept.
+- The editor reads neither the page's address nor its history: `linkTo` defaults to the
+  workbook link, and the present window takes a `PlayerHistory`. `boundaries.json` forbids
+  `localStorage`, `location` and `history` in the editor.
+- Per-editor state is in the editor's instance; what stays shared is commented where it is.
 
 ### To settle early
 

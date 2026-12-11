@@ -58,7 +58,7 @@ export async function importPowerPoint(
     );
     return { book: to.into.id, id: tab.id };
   }
-  return createSlidesWorkbook(to.backend, deck, name, note);
+  return createSlidesWorkbook(to.backend, deck, name, note, to.preferences);
 }
 
 /** The tab's deck as a .pptx download. */

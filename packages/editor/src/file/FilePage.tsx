@@ -107,6 +107,7 @@ export function FilePage({ id }: { id?: string | undefined }) {
     let live = true;
     let refreshId = 0;
     let recovered = false;
+    let retried = false;
     const openingFocus = deepActiveElement();
     flushBeforeOpenRef.current?.();
     void grids.current?.flush().catch(() => undefined);
@@ -169,8 +170,18 @@ export function FilePage({ id }: { id?: string | undefined }) {
       // The document as the log has it, which the copy keeps following (CHANGE-LOG-004).
       const model =
         replace && docChunk ? await docChunk.DocumentBook.open(session, file.id) : undefined;
-      if (!live || token !== refreshId || (replace && !model)) {
+      if (!live || token !== refreshId) {
         void model?.close().catch(() => undefined);
+        return;
+      }
+      if (replace && !model) {
+        // Not in the log yet (a tab just added, whose change is still being committed): once
+        // the session's commits settle, once more.
+        if (!retried) {
+          retried = true;
+          await session.flush().catch(() => undefined);
+          if (live && token === refreshId) await reload(false);
+        }
         return;
       }
       await Promise.all([screenReady, canvasReady]);

@@ -1,4 +1,5 @@
 import { isBundledFont, isFontInstalled } from '../editor/fonts.ts';
+import { definePreference, type Preferences } from '../preferences.ts';
 
 export const googleFontCategories = [
   'Serif',
@@ -51,7 +52,6 @@ export function googleFontCatalogue() {
 }
 
 const CACHE = 'usual-office-google-fonts-v1';
-const PREFERENCE = 'usual-office-download-google-fonts';
 const CSS_ENDPOINT = 'https://fonts.googleapis.com/css2';
 const FONT_ORIGIN = 'https://fonts.gstatic.com';
 
@@ -80,57 +80,45 @@ function changed() {
   changes.dispatchEvent(new Event('change'));
 }
 
-// How many mounted editors' hosts offer Google Fonts (`googleFonts()`). With none, nothing is
-// downloaded from Google: a family already in the font cache still loads from it. Faces go into
-// `document.fonts`, which the page shares, so one editor offering them loads them for all.
-let offers = 0;
+// The preferences of the editors whose hosts offer Google Fonts (`googleFonts()`), latest last.
+// With none, nothing is downloaded from Google: a family already in the font cache still loads
+// from it. Faces go into `document.fonts`, which the page shares, so one editor offering them
+// loads them for all, by the choice kept in the latest one's preferences.
+const offered: Preferences[] = [];
+const DOWNLOAD = definePreference<boolean>('download-google-fonts', (kept) => kept !== false);
 
-/** Offers Google Fonts until the returned function withdraws the offer. */
-export function offerGoogleFonts(): () => void {
-  offers++;
-  if (offers === 1) updatePreference(downloadGoogleFontsWhenUsed(true));
+/** Offers Google Fonts, by the choice kept in `preferences`, until the returned function
+ * withdraws the offer. */
+export function offerGoogleFonts(preferences: Preferences): () => void {
+  offered.push(preferences);
+  update();
   let withdrawn = false;
   return () => {
     if (withdrawn) return;
     withdrawn = true;
-    offers--;
-    if (offers === 0) updatePreference(false, false);
+    offered.splice(offered.lastIndexOf(preferences), 1);
+    update();
   };
 }
 
-let preference: boolean | undefined;
 /** Whether a family in use is downloaded: the person's choice, while a host offers them. */
-export function downloadGoogleFontsWhenUsed(offered = offers > 0) {
-  if (!offered) return false;
-  if (preference === undefined) {
-    try {
-      preference = localStorage.getItem(PREFERENCE) !== 'false';
-    } catch {
-      preference = true;
-    }
-  }
-  return preference;
+export function downloadGoogleFontsWhenUsed(): boolean {
+  const preferences = offered.at(-1);
+  return preferences ? DOWNLOAD.get(preferences) : false;
 }
 
 export function setDownloadGoogleFontsWhenUsed(enabled: boolean) {
-  try {
-    localStorage.setItem(PREFERENCE, String(enabled));
-  } catch {
-    // The preference still applies to this session.
-  }
-  updatePreference(enabled);
+  const preferences = offered.at(-1);
+  if (!preferences) return;
+  DOWNLOAD.set(preferences, enabled);
+  update();
 }
 
-function updatePreference(enabled: boolean, keep = true) {
-  if (keep) preference = enabled;
-  if (!enabled) for (const task of pending.values()) task.abort();
+function update() {
+  if (!downloadGoogleFontsWhenUsed()) for (const task of pending.values()) task.abort();
   else googleFontsLoaded.dispatchEvent(new Event('load'));
   changed();
 }
-
-globalThis.window?.addEventListener('storage', (event) => {
-  if (event.key === PREFERENCE) updatePreference(event.newValue !== 'false');
-});
 
 function stylesheetURL(font: GoogleFont) {
   const url = new URL(CSS_ENDPOINT);

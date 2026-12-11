@@ -141,7 +141,9 @@ export type CanvasLog = {
 };
 
 export type SessionOptions = {
-  author: Author;
+  /** Who works here, or where to read it each time (the workbook's author, who may be named
+   * anew). */
+  author: Author | (() => Author);
   /** Where each change is committed; without it, changes are this session's alone. */
   log?: CanvasLog | undefined;
   /** Called after every change to the canvas: schedules the save. */
@@ -181,7 +183,6 @@ export class CanvasSession {
   }
   #canvas: Canvas;
   readonly mirror: CanvasMirror;
-  readonly author: Author;
   #view: CanvasView;
   #settled: CanvasView;
   #disposed = false;
@@ -204,12 +205,17 @@ export class CanvasSession {
   /** While set, every camera is replaced by what it gives (an HTML tab's pinned camera). */
   cameraLock: ((camera: Camera) => Camera) | undefined;
 
+  /** Who works here: the workbook's author, as it is named now. */
+  get author(): Author {
+    const { author } = this.#options;
+    return typeof author === 'function' ? author() : author;
+  }
+
   constructor(canvas: Canvas, options: SessionOptions) {
     this.page = canvas.pageKind === 'html';
     this.#canvas = canvas;
     this.mirror = new CanvasMirror(canvas);
     this.#attachCanvas(canvas);
-    this.author = options.author;
     this.#options = options;
     const pages = this.mirror.pages;
     const page = pages.find((p) => p.id === options.page)?.id ?? pages[0]?.id ?? 'p1';

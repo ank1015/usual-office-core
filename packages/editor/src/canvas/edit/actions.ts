@@ -6,6 +6,8 @@ import type { Op } from '@usual-office/core/canvas';
 import { showToast } from '../../editor/toast.tsx';
 import { actions, type ActionContext, type CanvasAction, type ContextItem } from '../actions.ts';
 import type { FormatCommand, StyleTarget } from '../runtime/protocol.ts';
+import { preferencesOf } from '../../host.tsx';
+import { definePreference } from '../../preferences.ts';
 import type { CanvasSession } from '../session.ts';
 import {
   distribute,
@@ -1012,29 +1014,21 @@ type CopiedProperties = {
   text: Record<string, string> | null;
 };
 
-// Kept in local storage, so Paste Properties works after a reload and in other tabs.
-const PROPERTIES = 'uo-canvas-copied-properties';
-let copiedHere: CopiedProperties | null = null;
+// Among the host's preferences, so Paste Properties works in every editor given them (after a
+// reload and in other tabs, with a host that keeps them).
+const PROPERTIES = definePreference<CopiedProperties | null>('canvas-copied-properties', (kept) => {
+  const value = kept as Partial<CopiedProperties> | null | undefined;
+  return value && typeof value.visual === 'object' && value.visual !== null
+    ? { visual: value.visual, text: value.text ?? null }
+    : null;
+});
 
-function copiedProperties(): CopiedProperties | null {
-  try {
-    const raw = localStorage.getItem(PROPERTIES);
-    const value = raw ? (JSON.parse(raw) as Partial<CopiedProperties> | null) : null;
-    if (value && typeof value.visual === 'object' && value.visual !== null)
-      return { visual: value.visual, text: value.text ?? null };
-  } catch {
-    // Storage off or unreadable: this tab's copy.
-  }
-  return copiedHere;
+function copiedProperties(session: CanvasSession): CopiedProperties | null {
+  return PROPERTIES.get(preferencesOf(session.editor));
 }
 
-function keepProperties(copied: CopiedProperties): void {
-  copiedHere = copied;
-  try {
-    localStorage.setItem(PROPERTIES, JSON.stringify(copied));
-  } catch {
-    // Storage full or off: kept for this tab only.
-  }
+function keepProperties(session: CanvasSession, copied: CopiedProperties): void {
+  PROPERTIES.set(preferencesOf(session.editor), copied);
 }
 
 async function copyProperties(cx: ActionContext): Promise<void> {
@@ -1055,12 +1049,12 @@ async function copyProperties(cx: ActionContext): Promise<void> {
         fromTextRun: true,
       })) ?? [])
     : [];
-  if (visual) keepProperties({ visual: visual.values, text: text?.values ?? null });
+  if (visual) keepProperties(cx.session, { visual: visual.values, text: text?.values ?? null });
 }
 
 async function pasteProperties(cx: ActionContext): Promise<void> {
   const p = pickedOf(cx);
-  const copied = copiedProperties();
+  const copied = copiedProperties(cx.session);
   if (!p || !copied) return;
   const infos =
     (await editOf(cx.session)
@@ -1289,7 +1283,7 @@ export function elementActions(): CanvasAction[] {
       submenu: 'Copy/Paste as',
       group: 'Edit',
       keys: ['Mod+Alt+KeyV'],
-      enabled: () => copiedProperties() !== null,
+      enabled: (cx) => copiedProperties(cx.session) !== null,
       run: (cx) => pasteProperties(cx),
     }),
 

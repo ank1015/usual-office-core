@@ -4,7 +4,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 
-import { currentAuthor, importFile, WorkbookEditor } from '@usual-office/editor';
+import { importFile, WorkbookEditor } from '@usual-office/editor';
 import '@usual-office/editor/fonts.css';
 import '@usual-office/editor/style.css';
 import { openWorkbook } from '@usual-office/session';
@@ -34,7 +34,7 @@ void workbook()
     openWorkbook({
       backend,
       id,
-      author: { id: 'crm-user', kind: 'person', name: currentAuthor() },
+      author: { id: 'crm-user', kind: 'person', name: 'You' },
       lazy: true,
     }),
   )

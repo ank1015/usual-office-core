@@ -9,7 +9,13 @@ import { useMemo, useRef, useState } from 'react';
 import { useEditor } from '../../editor/editor.tsx';
 import { Select } from '../../editor/ribbon/Select.tsx';
 import { MathPreview } from './Equation.tsx';
-import { COMMON_EQUATIONS, recentEquations, STRUCTURES, SYMBOL_GROUPS } from './equationGallery.ts';
+import { usePreference } from '../../host.tsx';
+import {
+  COMMON_EQUATIONS,
+  RECENT_EQUATIONS,
+  STRUCTURES,
+  SYMBOL_GROUPS,
+} from './equationGallery.ts';
 import { linearEquation } from './math.ts';
 
 const TABS = ['Recent', 'Symbols', 'Structures'] as const;
@@ -57,7 +63,7 @@ export default function EquationPane({
   const [tab, setTab] = useState<Tab>('Structures');
   const [kind, setKind] = useState(0);
   const [group, setGroup] = useState(SYMBOL_GROUPS[0]?.name ?? '');
-  const [recent, setRecent] = useState(recentEquations);
+  const recent = usePreference(RECENT_EQUATIONS);
   const field = useRef<HTMLTextAreaElement>(null);
   const preview = useMemo(() => {
     if (!input.trim()) return {};
@@ -83,10 +89,7 @@ export default function EquationPane({
   function insert() {
     if (!preview.omml) return;
     if (!save(input, preview.omml)) return;
-    if (!existing) {
-      setInput('');
-      setRecent(recentEquations());
-    }
+    if (!existing) setInput('');
     // As Word's, the keyboard goes back to the page, after the equation; the pane stays open.
     focusEditor();
   }
