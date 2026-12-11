@@ -9,6 +9,7 @@ import { rangeOf, piecesById } from './dom.ts';
 import { useDocView } from './docState.ts';
 import { findAll, matchAt } from './find.ts';
 import { useFind } from './findState.ts';
+import { showHighlight } from './highlights.ts';
 import { allParagraphs } from './parts/indexes.ts';
 import type { DocIndex } from './model.ts';
 import { useBuiltIn } from '../extensions/registry.ts';
@@ -46,8 +47,7 @@ export const FindMarks = memo(function FindMarks({
 
   useLayoutEffect(() => {
     const element = root.current;
-    const highlights = globalThis.CSS?.highlights;
-    if (!shown || element === null || highlights === undefined || layout === undefined) return;
+    if (!shown || element === null || layout === undefined || !globalThis.CSS?.highlights) return;
     const surfaces = Array.from(
       element.querySelectorAll<HTMLElement>(
         '.doc-body-input, .doc-margin-text, .doc-note > [role="textbox"]',
@@ -58,8 +58,8 @@ export const FindMarks = memo(function FindMarks({
       }),
     );
     const current = selection === undefined ? -1 : matchAt(index, matches, selection);
-    const all = new Highlight();
-    const chosen = new Highlight();
+    const all: AbstractRange[] = [];
+    const chosen: AbstractRange[] = [];
     matches.slice(0, MOST).forEach((m, i) => {
       for (const { pieces, editing } of surfaces) {
         const range = rangeOf(
@@ -67,14 +67,16 @@ export const FindMarks = memo(function FindMarks({
           { paragraph: m.paragraph, at: m.from },
           { paragraph: m.paragraph, at: m.to },
         );
-        if (range !== undefined) (i === current && editing ? chosen : all).add(range);
+        if (range !== undefined) (i === current && editing ? chosen : all).push(range);
       }
     });
-    highlights.set(FOUND, all);
-    highlights.set(FOUND_CURRENT, chosen);
+    // This editor's part of the page's highlights: another's matches stay.
+    const owner = {};
+    showHighlight(FOUND, owner, all);
+    showHighlight(FOUND_CURRENT, owner, chosen);
     return () => {
-      highlights.delete(FOUND);
-      highlights.delete(FOUND_CURRENT);
+      showHighlight(FOUND, owner, undefined);
+      showHighlight(FOUND_CURRENT, owner, undefined);
     };
   }, [root, index, matches, selection, layout, shown]);
 

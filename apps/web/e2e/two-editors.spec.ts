@@ -1,6 +1,6 @@
 // Two workbooks' editors on one page share nothing (docs/vision.md, layer 4): each types into
-// its own document, undoes its own changes, keeps its shortcuts inside it, and goes to its own
-// tabs without moving the other or the page's address.
+// its own document, undoes its own changes, keeps its shortcuts inside it, goes to its own tabs
+// without moving the other or the page's address, and marks its own misspellings.
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
 /** A new workbook from the workspace: its ID. */
@@ -73,4 +73,18 @@ test('two editors on one page do not interfere', async ({ page }) => {
   await page.reload();
   await expect(documents(one)).toHaveCount(2);
   await expect(documents(two)).toHaveCount(1);
+
+  // Each marks its own misspellings: the page's highlight holds both editors' words.
+  await text(one).click();
+  await page.keyboard.insertText('A mispelled word');
+  await text(two).click();
+  await page.keyboard.insertText('Anothr one');
+  const marked = () =>
+    page.evaluate(() =>
+      [...(CSS.highlights.get('doc-spelling') ?? [])].map(
+        (range) =>
+          range.startContainer.parentElement?.closest('section')?.getAttribute('aria-label') ?? '',
+      ),
+    );
+  await expect.poll(async () => (await marked()).toSorted()).toEqual(['Editor A', 'Editor B']);
 });
