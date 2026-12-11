@@ -10,6 +10,7 @@ import type { CanvasSession } from '../session.ts';
 import { fitBoxOf } from '../stage/camera.ts';
 import { stageOf } from '../stage/controller.ts';
 import { DIALOG, Select, type SelectOption } from '../ui/index.ts';
+import { isBuiltIn } from '../../extensions/registry.ts';
 
 export type FindOptions = {
   query: string;
@@ -399,7 +400,9 @@ function FindDialog({
   );
 }
 
+/** Find and Replace: none while a host replaces the built-in Find (extensions/builtIns.ts). */
 export function openFind(session: CanvasSession, tab: 'find' | 'replace'): void {
+  if (!isBuiltIn(session.editor, 'usual-office.find')) return;
   // Opened with text selected in a frame, it searches for that text.
   const start = window.getSelection()?.toString().trim().slice(0, 1000) ?? '';
   openDialog(

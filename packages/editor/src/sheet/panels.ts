@@ -1,7 +1,8 @@
 // Which of Find and Replace, and the print view is open. One at a time, in each editor.
 // It is kept outside React because shortcuts are given only the editor; `SheetPanels` shows it.
 
-import { type InScope, perEditor, Store, useSheetScope, useStore } from './scope.ts';
+import { instanceIn, type InScope, perEditor, Store, useSheetScope, useStore } from './scope.ts';
+import { isBuiltIn } from '../extensions/registry.ts';
 import type { Shortcut } from './shortcuts.ts';
 
 export type Panel = 'find' | 'replace' | 'find-all' | 'print' | 'chart' | 'function';
@@ -15,7 +16,16 @@ const panelsOf = perEditor(() => ({
   query: '',
 }));
 
+/** Find and Replace's panels, the built-in Find's (extensions/builtIns.ts). */
+const FINDING: readonly Panel[] = ['find', 'replace', 'find-all'];
+
+/** Whether the editor's Find is its own, not replaced by a host's (extensions/builtIns.ts). */
+export function findIsBuiltIn(at: InScope): boolean {
+  return isBuiltIn(instanceIn(at), 'usual-office.find');
+}
+
 export function openPanel(at: InScope, panel: Panel) {
+  if (FINDING.includes(panel) && !findIsBuiltIn(at)) return;
   const { store } = panelsOf(at);
   store.set({ panel, opened: store.get().opened + 1 });
 }
@@ -48,9 +58,13 @@ export function usePanel(): State {
 }
 
 export const panelShortcuts: Shortcut[] = [
-  { keys: 'mod+f', run: (editor) => openPanel(editor, 'find') },
+  { keys: 'mod+f', run: (editor) => openPanel(editor, 'find'), when: findIsBuiltIn },
   // Ctrl+H elsewhere, ⌘+Shift+H on a Mac (where ⌘+H hides the app).
-  { keys: ['mod+h', 'mod+shift+h'], run: (editor) => openPanel(editor, 'replace') },
+  {
+    keys: ['mod+h', 'mod+shift+h'],
+    run: (editor) => openPanel(editor, 'replace'),
+    when: findIsBuiltIn,
+  },
   { keys: 'mod+p', run: (editor) => openPanel(editor, 'print'), whileEditing: true },
 ];
 

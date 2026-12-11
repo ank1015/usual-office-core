@@ -7,7 +7,7 @@ import { insertChart } from '../chart/insertChart.ts';
 import { useEditor } from '../editor.tsx';
 import { type Command, registerCommand } from '../../editor/ribbon/commands.ts';
 import { useFileMenu } from '../../editor/ribbon/FileMenu.tsx';
-import { openInsertLink } from './insert/InsertLink.tsx';
+import { linksAreBuiltIn, openInsertLink } from './insert/InsertLink.tsx';
 import { useEditorInstance } from '../../host.tsx';
 
 /** Registers the commands while the editor is open. */
@@ -32,15 +32,20 @@ export function useOffRibbonCommands() {
       offRibbon: true,
       menuOnly: true,
     },
-    {
-      tab: 'Insert',
-      group: 'Links',
-      label: 'Link',
-      icon: 'file:link',
-      shortcut: 'mod+k',
-      run: () => openInsertLink(editor),
-      offRibbon: true,
-    },
+    // The built-in links' (extensions/builtIns.ts).
+    ...(linksAreBuiltIn(editor)
+      ? [
+          {
+            tab: 'Insert',
+            group: 'Links',
+            label: 'Link',
+            icon: 'file:link',
+            shortcut: 'mod+k',
+            run: () => openInsertLink(editor),
+            offRibbon: true,
+          },
+        ]
+      : []),
   ];
   // Read when the search reads them: as of the last render.
   const latest = useRef(commands);

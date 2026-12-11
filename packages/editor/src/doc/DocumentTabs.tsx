@@ -27,6 +27,7 @@ import { openFromDevice } from '../file/openFromDevice.ts';
 import { showToast } from '../editor/toast.tsx';
 import { DeleteDialog } from '../file/DeleteDialog.tsx';
 import { showChanges } from '../sheet/history/request.ts';
+import { isBuiltIn } from '../extensions/registry.ts';
 import {
   isEventFor,
   linkTo,
@@ -494,14 +495,19 @@ export const DocumentTabs = memo(function DocumentTabs({
           void navigator.clipboard.writeText(link).catch(report);
         },
       },
-      {
-        label: 'Show Changes',
-        icon: 'review:show-changes',
-        run: () => {
-          open(d.id);
-          showChanges(editor, { scope: 'sheet', sheet });
-        },
-      },
+      // The built-in changes' (extensions/builtIns.ts).
+      ...(isBuiltIn(editor, 'usual-office.changes')
+        ? [
+            {
+              label: 'Show Changes',
+              icon: 'review:show-changes',
+              run: () => {
+                open(d.id);
+                showChanges(editor, { scope: 'sheet', sheet });
+              },
+            },
+          ]
+        : []),
     ];
   }
   const groupCommands = (g: DocGroup): MenuEntry[] => [

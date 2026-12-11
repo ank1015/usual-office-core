@@ -16,16 +16,29 @@ import type { Shortcut } from '../../shortcuts.ts';
 import { RibbonField } from '../../../editor/ribbon/controls.tsx';
 import { openDialog } from '../hosts.tsx';
 import { RibbonDialog } from '../RibbonDialog.tsx';
+import { instanceIn, type InScope } from '../../scope.ts';
+import { isBuiltIn } from '../../../extensions/registry.ts';
+
+/** Whether the editor's links are its own, not replaced by a host's (extensions/builtIns.ts). */
+export function linksAreBuiltIn(at: InScope): boolean {
+  return isBuiltIn(instanceIn(at), 'usual-office.links');
+}
 
 export const linkShortcuts: Shortcut[] = [
-  { keys: 'mod+k', run: (editor) => openInsertLink(editor), whileEditing: true },
+  {
+    keys: 'mod+k',
+    run: (editor) => openInsertLink(editor),
+    whileEditing: true,
+    when: linksAreBuiltIn,
+  },
 ];
 
 /**
  * Opens the dialog on the active cell. An edit under way is put in first, as leaving the cell
- * would.
+ * would. None while a host replaces the built-in links.
  */
 export function openInsertLink(editor: Editor) {
+  if (!linksAreBuiltIn(editor)) return;
   const session = editor.edit.get();
   // The editor's view is of before the edit went in: what was typed is the cell's input.
   let typed: string | undefined;

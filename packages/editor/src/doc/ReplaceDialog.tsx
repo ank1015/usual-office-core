@@ -19,6 +19,7 @@ const NOT_FOUND = "We couldn't find what you were looking for.";
 
 /** Replace (Ctrl+H): the Find and Replace dialog. */
 export function openReplace(editor: EditorInstance = currentEditor()) {
+  if (!findOf(editor).builtIn) return;
   findOf(editor).start({ dialog: true });
   openDialog((close) => <ReplaceDialog close={close} />, editor);
 }

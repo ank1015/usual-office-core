@@ -61,6 +61,48 @@ export function contextEntries(
     offset += run.text.length;
     return start === at?.at && run.object?.kind === 'reference';
   });
+  /** Link ›, the built-in links' (extensions/builtIns.ts). */
+  const linkEntry = (): MenuEntry => ({
+    label: 'Link',
+    icon: 'insert:link',
+    submenu: [
+      {
+        label: address ? 'Edit Link' : 'Insert Link',
+        icon: address ? 'doc:edit-link' : 'insert:link',
+        disabled: readOnly,
+        run: openDocLink,
+      },
+      ...(address
+        ? [
+            {
+              label: 'Open Link',
+              icon: 'doc:open-link',
+              disabled: !href && !internal,
+              run: () => {
+                if (href) openLink(host, href);
+                else if (internal) docState.view().parts?.go(internal.place);
+              },
+            },
+            {
+              label: 'Copy Link',
+              icon: 'insert:link',
+              run: () => {
+                copy(internal ? internal.href : (href ?? address));
+              },
+            },
+            {
+              label: 'Remove Link',
+              icon: 'doc:remove-link',
+              disabled: readOnly,
+              run: () => {
+                const edit = changeLink(index, link, link.text, null);
+                if (edit) docState.view().finder?.perform(edit);
+              },
+            },
+          ]
+        : []),
+    ],
+  });
   const entries = [...proofing];
   entries.push(
     { label: 'Cut', icon: 'cut', shortcut: 'mod+x', disabled: empty || readOnly, run: actions.cut },
@@ -116,57 +158,21 @@ export function contextEntries(
       ),
     },
     { type: 'divider' },
-    {
-      label: search
-        ? 'Search “' + search.slice(0, 48) + (search.length > 48 ? '…' : '') + '”'
-        : 'Search',
-      icon: 'search',
-      run: () => {
-        finding.openPane();
-        finding.set({ query: search });
-      },
-    },
-    {
-      label: 'Link',
-      icon: 'insert:link',
-      submenu: [
-        {
-          label: address ? 'Edit Link' : 'Insert Link',
-          icon: address ? 'doc:edit-link' : 'insert:link',
-          disabled: readOnly,
-          run: openDocLink,
-        },
-        ...(address
-          ? [
-              {
-                label: 'Open Link',
-                icon: 'doc:open-link',
-                disabled: !href && !internal,
-                run: () => {
-                  if (href) openLink(host, href);
-                  else if (internal) docState.view().parts?.go(internal.place);
-                },
-              },
-              {
-                label: 'Copy Link',
-                icon: 'insert:link',
-                run: () => {
-                  copy(internal ? internal.href : (href ?? address));
-                },
-              },
-              {
-                label: 'Remove Link',
-                icon: 'doc:remove-link',
-                disabled: readOnly,
-                run: () => {
-                  const edit = changeLink(index, link, link.text, null);
-                  if (edit) docState.view().finder?.perform(edit);
-                },
-              },
-            ]
-          : []),
-      ],
-    },
+    ...(finding.builtIn
+      ? [
+          {
+            label: search
+              ? 'Search “' + search.slice(0, 48) + (search.length > 48 ? '…' : '') + '”'
+              : 'Search',
+            icon: 'search',
+            run: () => {
+              finding.openPane();
+              finding.set({ query: search });
+            },
+          },
+        ]
+      : []),
+    ...(isBuiltIn(host, 'usual-office.links') ? [linkEntry()] : []),
     ...(isBuiltIn(host, 'usual-office.comments')
       ? [
           {

@@ -10,6 +10,8 @@ import { commentTime } from '../../editor/comments/time.ts';
 import { useEditorFocus } from '../../editor/editorFocus.ts';
 import { useFileInfo, useFileStatus } from '../../editor/fileInfo.ts';
 import { openPane } from '../../editor/ribbon/hosts.tsx';
+import { isBuiltIn } from '../../extensions/registry.ts';
+import { currentEditor, type EditorInstance } from '../../host.tsx';
 import { useDocView } from '../docState.ts';
 import { caretAt, OBJECT_CHARACTER, textOf } from '../model.ts';
 import { allParagraphs } from '../parts/indexes.ts';
@@ -92,6 +94,8 @@ function Changes() {
   );
 }
 
-export function openChanges() {
-  openPane({ id: 'changes', title: 'Changes', render: () => <Changes /> });
+/** Show Changes: none while a host replaces the built-in changes (extensions/builtIns.ts). */
+export function openChanges(editor: EditorInstance = currentEditor()) {
+  if (!isBuiltIn(editor, 'usual-office.changes')) return;
+  openPane({ id: 'changes', title: 'Changes', render: () => <Changes /> }, editor);
 }

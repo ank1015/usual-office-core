@@ -45,6 +45,7 @@ import {
 import { openParagraph } from './ParagraphDialogs.tsx';
 import { formatParagraphs } from './paragraphCommands.ts';
 import type { Align, DocRibbonProps } from './ribbonState.ts';
+import { useBuiltIn } from '../extensions/registry.ts';
 
 export const DocRibbonContext = createContext<DocRibbonProps | null>(null);
 
@@ -94,7 +95,16 @@ function watchHomeWidth(notify: () => void) {
 // Dictate, Add-ins and Copilot are its online services, and left out.
 export function DocHome() {
   const docState = useDocState();
+  const searching = useBuiltIn('usual-office.find');
   const { state, actions } = useDocRibbon();
+  const selectEntries: MenuEntry[] = [
+    {
+      label: 'Select All',
+      icon: 'doc:select',
+      shortcut: shortcutForLabel('Select All'),
+      run: actions.selectAll,
+    },
+  ];
   useSyncExternalStore(subscribeGoogleFonts, googleFontsRevision);
   // What the main parts of Highlight, Font Color, Border Options and Paragraph Shading apply:
   // the last chosen, as Word's.
@@ -516,27 +526,26 @@ export function DocHome() {
         />
       </Group>
       <Group name="Editing">
-        <SplitButton
-          label="Find"
-          icon="find"
-          onClick={actions.find}
-          menu={() => [
-            { label: 'Find', icon: 'find', shortcut: shortcutForLabel('Find'), run: actions.find },
-            { label: 'Replace', icon: 'replace', run: actions.replace },
-            {
-              label: 'Select',
-              icon: 'doc:select',
-              submenu: [
-                {
-                  label: 'Select All',
-                  icon: 'doc:select',
-                  shortcut: shortcutForLabel('Select All'),
-                  run: actions.selectAll,
-                },
-              ],
-            },
-          ]}
-        />
+        {searching ? (
+          <SplitButton
+            label="Find"
+            icon="find"
+            onClick={actions.find}
+            menu={() => [
+              {
+                label: 'Find',
+                icon: 'find',
+                shortcut: shortcutForLabel('Find'),
+                run: actions.find,
+              },
+              { label: 'Replace', icon: 'replace', run: actions.replace },
+              { label: 'Select', icon: 'doc:select', submenu: selectEntries },
+            ]}
+          />
+        ) : (
+          // Find and Replace are the built-in Find's (extensions/builtIns.ts): Select stays.
+          <MenuButton label="Select" icon="doc:select" menu={() => selectEntries} />
+        )}
       </Group>
     </RibbonTab>
   );

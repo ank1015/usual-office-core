@@ -71,6 +71,7 @@ import {
 } from './home/menus.tsx';
 import { openFormatCells } from './home/formatCells.ts';
 import { inEditor } from '../scope.ts';
+import { BuiltIn } from '../../extensions/BuiltIn.tsx';
 
 const DEFAULT_PEN: Border = { style: 'solid', color: '#000000' };
 /** What Borders' main part draws until another is chosen: Excel's Bottom Border. */
@@ -424,7 +425,9 @@ export function HomeRibbon() {
           icon="sort-filter"
           menu={() => sortFilterEntries(editor)}
         />
-        <MenuButton label="Find & Select" icon="find" menu={() => findEntries(editor)} />
+        <BuiltIn name="usual-office.find">
+          <MenuButton label="Find & Select" icon="find" menu={() => findEntries(editor)} />
+        </BuiltIn>
       </Group>
     </RibbonTab>
   );

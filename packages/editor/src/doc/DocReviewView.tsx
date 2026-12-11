@@ -192,6 +192,7 @@ function WordCount({ close }: { close: () => void }) {
 }
 
 export function DocReview() {
+  const editor = useEditorInstance();
   return (
     <RibbonTab label="Document review">
       <Group name="Proofing">
@@ -208,14 +209,18 @@ export function DocReview() {
           onClick={openAccessibility}
         />
       </Group>
-      <Group name="Changes">
-        <Button
-          label="Show Changes"
-          text
-          icon="file:recent"
-          onClick={() => void import('./changes/ChangesPane.tsx').then((m) => m.openChanges())}
-        />
-      </Group>
+      <BuiltIn name="usual-office.changes">
+        <Group name="Changes">
+          <Button
+            label="Show Changes"
+            text
+            icon="file:recent"
+            onClick={() =>
+              void import('./changes/ChangesPane.tsx').then((m) => m.openChanges(editor))
+            }
+          />
+        </Group>
+      </BuiltIn>
     </RibbonTab>
   );
 }

@@ -8,6 +8,7 @@ import { useSyncExternalStore } from 'react';
 import { currentEditor, type EditorInstance, instanceOf, useEditorInstance } from '../host.tsx';
 import { type DocState, docStateOf } from './docState.ts';
 import { textOf } from './model.ts';
+import { isBuiltIn } from '../extensions/registry.ts';
 
 export type FindState = {
   /** The Find pane: shown beside the pages while open. */
@@ -86,8 +87,15 @@ export class Finding {
     this.set({ ...next, query });
   };
 
+  /** Whether Find is the editor's own: none while a host replaces it (extensions/builtIns.ts). */
+  get builtIn(): boolean {
+    const { editor } = this.#doc;
+    return editor === undefined || isBuiltIn(editor, 'usual-office.find');
+  }
+
   /** Find (Ctrl+F): the Find pane, the keyboard in its box. */
   readonly openPane = () => {
+    if (!this.builtIn) return;
     this.start({ pane: true, tab: 'Results', opened: this.#state.opened + 1 });
   };
 

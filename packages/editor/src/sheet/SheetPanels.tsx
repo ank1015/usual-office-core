@@ -4,7 +4,8 @@ import { lazy, Suspense, useEffect } from 'react';
 
 import { useEditorSelector, useEditorStore } from './editor.tsx';
 import { useFindNavigation } from './find/navigation.ts';
-import { closePanel, openPanel, panelOfKeys, usePanel } from './panels.ts';
+import { closePanel, findIsBuiltIn, openPanel, panelOfKeys, usePanel } from './panels.ts';
+import { useBuiltIn } from '../extensions/registry.ts';
 import { inEditor, useSheetScope } from './scope.ts';
 import { FunctionPicker } from './ribbon/FormulasRibbon.tsx';
 
@@ -30,6 +31,7 @@ export function SheetPanels() {
   const { panel, opened } = usePanel();
   const store = useEditorStore();
   const scope = useSheetScope();
+  const searching = useBuiltIn('usual-office.find');
 
   useEffect(() => {
     // The cells' shortcuts open them from the cells; these keys do anywhere else in the editor
@@ -40,7 +42,7 @@ export function SheetPanels() {
       // Another editor's keys are its own.
       if (!inEditor(scope, e)) return;
       const found = panelOfKeys(e);
-      if (found === undefined) return;
+      if (found === undefined || (found !== 'print' && !findIsBuiltIn(scope))) return;
       e.preventDefault();
       openPanel(scope, found);
     };
@@ -54,7 +56,7 @@ export function SheetPanels() {
   return (
     <>
       <FindNavigationWatcher />
-      {panel === 'find' || panel === 'replace' || panel === 'find-all' ? (
+      {(panel === 'find' || panel === 'replace' || panel === 'find-all') && searching ? (
         <Suspense fallback={null}>
           <LazyFindReplaceDialog panel={panel} opened={opened} />
         </Suspense>

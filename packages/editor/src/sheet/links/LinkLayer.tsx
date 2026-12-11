@@ -12,6 +12,7 @@ import { followLink, isOneCell, linksOf, useLinks } from './links.ts';
 import { useCellAnchor } from './useCellAnchor.ts';
 import './links.css';
 import { inEditor } from '../scope.ts';
+import { BuiltIn } from '../../extensions/BuiltIn.tsx';
 
 const keepFocus = (e: { preventDefault: () => void }) => e.preventDefault();
 
@@ -78,24 +79,29 @@ function LinkChipOpen() {
       >
         <LinkIcon name="copy" />
       </button>
-      <button
-        type="button"
-        className="sheet-tool"
-        aria-label="Edit link"
-        onPointerDown={keepFocus}
-        onClick={() => openInsertLink(editor)}
-      >
-        <LinkIcon name="edit" />
-      </button>
-      <button
-        type="button"
-        className="sheet-tool"
-        aria-label="Remove link"
-        onPointerDown={keepFocus}
-        onClick={() => editor.apply({ type: 'setLink', sheet: editor.sheet, ...active, url: null })}
-      >
-        <LinkIcon name="unlink" />
-      </button>
+      {/* Editing and removing it are the built-in links' (extensions/builtIns.ts). */}
+      <BuiltIn name="usual-office.links">
+        <button
+          type="button"
+          className="sheet-tool"
+          aria-label="Edit link"
+          onPointerDown={keepFocus}
+          onClick={() => openInsertLink(editor)}
+        >
+          <LinkIcon name="edit" />
+        </button>
+        <button
+          type="button"
+          className="sheet-tool"
+          aria-label="Remove link"
+          onPointerDown={keepFocus}
+          onClick={() =>
+            editor.apply({ type: 'setLink', sheet: editor.sheet, ...active, url: null })
+          }
+        >
+          <LinkIcon name="unlink" />
+        </button>
+      </BuiltIn>
     </div>
   );
 }

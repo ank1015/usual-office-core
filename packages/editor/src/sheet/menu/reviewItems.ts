@@ -82,15 +82,20 @@ export function reviewItems(editor: Editor): MenuEntry[] {
   ];
 }
 
-export function changesItem(editor: Editor): MenuEntry {
-  return {
-    label: 'Show Changes',
-    icon: 'review:show-changes',
-    run: () =>
-      showChanges(editor, {
-        scope: 'range',
-        sheet: editor.sheet,
-        range: rangeText(editor.selection.last),
-      }),
-  };
+/** Show Changes on the selected range: the built-in changes' (extensions/builtIns.ts), none
+ * while a host replaces them. */
+export function changesItems(editor: Editor): MenuEntry[] {
+  if (!isBuiltIn(instanceIn(editor), 'usual-office.changes')) return [];
+  return [
+    {
+      label: 'Show Changes',
+      icon: 'review:show-changes',
+      run: () =>
+        showChanges(editor, {
+          scope: 'range',
+          sheet: editor.sheet,
+          range: rangeText(editor.selection.last),
+        }),
+    },
+  ];
 }

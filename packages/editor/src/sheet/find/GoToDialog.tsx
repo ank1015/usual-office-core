@@ -10,6 +10,7 @@ import { referenceText, resolveName, resolveReference } from './reference.ts';
 import { openDialog } from '../ribbon/hosts.tsx';
 import { RibbonDialog } from '../ribbon/RibbonDialog.tsx';
 import type { InScope } from '../scope.ts';
+import { findIsBuiltIn } from '../panels.ts';
 
 type History = { input: string; entries: string[] };
 const recent = new WeakMap<Sheets, History>();
@@ -126,6 +127,8 @@ function GoToDialog({ close }: { close: () => void }) {
   );
 }
 
+/** Go To (Ctrl+G): none while a host replaces the built-in Find (extensions/builtIns.ts). */
 export function openGoTo(scope: InScope) {
+  if (!findIsBuiltIn(scope)) return;
   openDialog(scope, (close) => <GoToDialog close={close} />);
 }

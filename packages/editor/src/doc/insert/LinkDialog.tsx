@@ -4,13 +4,17 @@ import { useState } from 'react';
 import { useEditor } from '../../editor/editor.tsx';
 import { openDialog, RibbonDialog, RibbonField } from '../../editor/ribbon/controls.tsx';
 import { caretAt, textOf } from '../model.ts';
-import { useDocView, type DocFinder } from '../docState.ts';
+import { currentDocState, useDocView, type DocFinder } from '../docState.ts';
+import { isBuiltIn } from '../../extensions/registry.ts';
 import { allParagraphs } from '../parts/indexes.ts';
 import { insertEdit, insertTarget } from './insertEdit.ts';
 import { linkAddress } from './linkAddress.ts';
 import { changeLink, linkTarget } from './linkEdits.ts';
 
+/** Insert Link (Ctrl+K), or Edit Link on one: none while a host replaces the built-in links. */
 export function openDocLink() {
+  const { editor: instance } = currentDocState();
+  if (instance && !isBuiltIn(instance, 'usual-office.links')) return;
   const editor = insertTarget();
   if (editor === undefined) return;
   const initial = linkTarget(editor.index, editor.selection);

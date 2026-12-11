@@ -156,14 +156,16 @@ export function InsertRibbon() {
           disabled={!may(editor, 'editObjects') || slicerFor === undefined}
           onClick={() => openInsertSlicers(editor)}
         />
-        <Button
-          label="Link"
-          disabled={!may(editor, 'insertHyperlinks') || !selectionEditable(editor)}
-          icon="insert:link"
-          text
-          shortcut="mod+k"
-          onClick={() => openInsertLink(editor)}
-        />
+        <BuiltIn name="usual-office.links">
+          <Button
+            label="Link"
+            disabled={!may(editor, 'insertHyperlinks') || !selectionEditable(editor)}
+            icon="insert:link"
+            text
+            shortcut="mod+k"
+            onClick={() => openInsertLink(editor)}
+          />
+        </BuiltIn>
         <BuiltIn name="usual-office.comments">
           <Button
             label="New Comment"

@@ -110,6 +110,7 @@ import { openBookmark } from './insert/BookmarkDialog.tsx';
 import { openEquation } from './insert/Equation.tsx';
 import { updateFields } from './parts/ReferenceDialogs.tsx';
 import { openDocLink } from './insert/LinkDialog.tsx';
+import { isBuiltIn } from '../extensions/registry.ts';
 import { marksForTyping } from './insert/linkEdits.ts';
 import { PartCommands } from './parts/commands.ts';
 import { type LayOutDrawing, PageLayouter } from './pageLayouter.ts';
@@ -1511,6 +1512,9 @@ export class DocController {
         this.#perform(pageBreakEdit(index, at, command === 'columnBreak' ? 'column' : 'page'));
         break;
       case 'link':
+        // A host's links in place of the built-in ones have the keys (extensions/builtIns.ts).
+        if (this.#docState.editor && !isBuiltIn(this.#docState.editor, 'usual-office.links'))
+          return false;
         openDocLink();
         return true;
       case 'left':
