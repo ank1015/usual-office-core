@@ -1,4 +1,5 @@
-//! The JSON Schema of a document operation, generated from the types: `contracts/ops/` keeps it.
+//! The JSON Schemas of a document operation and of the native file, generated from the types:
+//! `contracts/ops/` and `contracts/files/` keep them.
 
 use schemars::{JsonSchema, Schema, schema_for};
 
@@ -7,6 +8,13 @@ use crate::Op;
 /// The JSON Schema of an [`Op`].
 pub fn op() -> Schema {
     schema_for!(Op)
+}
+
+/// The JSON Schema of the native file, as [`crate::Document::to_json`] (and
+/// `to_json_with_assets`) writes it and [`crate::Document::from_json`] reads it.
+#[cfg(feature = "json-snapshots")]
+pub fn file() -> Schema {
+    schema_for!(crate::document::File)
 }
 
 /// Every kind of operation, as its `type` on the wire, in the order `Op` lists them.

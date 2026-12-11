@@ -32,6 +32,7 @@ pub use pivot::{
 };
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct InsertObjects {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

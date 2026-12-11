@@ -174,6 +174,7 @@ pub struct Token {
 
 /// A theme: its id and its name, `^[a-z0-9][a-z0-9-]{0,31}$`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
 #[serde(deny_unknown_fields)]
 pub struct Theme {

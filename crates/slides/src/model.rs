@@ -168,6 +168,7 @@ pub struct Part<T> {
 
 /// The slide size (SLIDES-MODEL-003), in EMU, with `PowerPoint`'s `type` as written.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct SlideSize {
     pub width: i64,
@@ -177,6 +178,7 @@ pub struct SlideSize {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct NotesSize {
     pub width: i64,
@@ -188,24 +190,29 @@ pub use usual_base::{Author, AuthorKind};
 
 /// A theme (SLIDES-THEME-001).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Theme {
     pub id: String,
     pub path: String,
     #[serde(with = "crate::xml_serde::root")]
+    #[cfg_attr(feature = "schema", schemars(with = "crate::schema::Xml"))]
     pub xml: ThemeXml,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "schema", schemars(with = "Vec<crate::schema::Rel>"))]
     pub rels: Rels,
 }
 
 /// A master (SLIDES-MODEL-004) with its layouts in order.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Master {
     pub id: String,
     pub path: String,
     /// Its entry in the presentation's list: `PowerPoint`'s number for it.
     #[serde(with = "crate::xml_serde::root")]
+    #[cfg_attr(feature = "schema", schemars(with = "crate::schema::Xml"))]
     pub entry: IdEntry,
     pub theme: String,
     pub revision: u64,
@@ -215,19 +222,23 @@ pub struct Master {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub updated_at: Option<i64>,
     #[serde(with = "crate::xml_serde::root")]
+    #[cfg_attr(feature = "schema", schemars(with = "crate::schema::Xml"))]
     pub xml: MasterXml,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "schema", schemars(with = "Vec<crate::schema::Rel>"))]
     pub rels: Rels,
     pub layouts: Vec<Arc<Layout>>,
 }
 
 /// A layout (SLIDES-MODEL-005).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Layout {
     pub id: String,
     pub path: String,
     #[serde(with = "crate::xml_serde::root")]
+    #[cfg_attr(feature = "schema", schemars(with = "crate::schema::Xml"))]
     pub entry: IdEntry,
     pub revision: u64,
     /// Who last changed it, and when (SLIDES-AGENT-001).
@@ -236,19 +247,23 @@ pub struct Layout {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub updated_at: Option<i64>,
     #[serde(with = "crate::xml_serde::root")]
+    #[cfg_attr(feature = "schema", schemars(with = "crate::schema::Xml"))]
     pub xml: LayoutXml,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "schema", schemars(with = "Vec<crate::schema::Rel>"))]
     pub rels: Rels,
 }
 
 /// A slide (SLIDES-MODEL-006).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Slide {
     pub id: String,
     pub path: String,
     /// Its entry in the presentation's list: `PowerPoint`'s slide id (256 or more).
     #[serde(with = "crate::xml_serde::root")]
+    #[cfg_attr(feature = "schema", schemars(with = "crate::schema::Xml"))]
     pub entry: IdEntry,
     pub layout: String,
     pub revision: u64,
@@ -258,8 +273,10 @@ pub struct Slide {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub updated_at: Option<i64>,
     #[serde(with = "crate::xml_serde::root")]
+    #[cfg_attr(feature = "schema", schemars(with = "crate::schema::Xml"))]
     pub xml: SlideXml,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "schema", schemars(with = "Vec<crate::schema::Rel>"))]
     pub rels: Rels,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notes: Option<Part<NotesXml>>,
@@ -273,22 +290,27 @@ pub struct Slide {
 
 /// The notes master or the handout master (SLIDES-MODEL-012).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct NotesMaster {
     pub id: String,
     pub path: String,
     #[serde(with = "crate::xml_serde::root")]
+    #[cfg_attr(feature = "schema", schemars(with = "crate::schema::Xml"))]
     pub entry: IdEntry,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub theme: Option<String>,
     #[serde(with = "crate::xml_serde::root")]
+    #[cfg_attr(feature = "schema", schemars(with = "crate::schema::Xml"))]
     pub xml: NotesMasterXml,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "schema", schemars(with = "Vec<crate::schema::Rel>"))]
     pub rels: Rels,
 }
 
 /// A section (SLIDES-MODEL-011), from its first slide's index.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Section {
     pub id: String,
@@ -302,11 +324,13 @@ pub struct Section {
         skip_serializing_if = "Kept::is_empty",
         with = "crate::xml_serde::kept"
     )]
+    #[cfg_attr(feature = "schema", schemars(with = "crate::schema::Kept"))]
     pub kept: Kept,
 }
 
 /// A custom show (SLIDES-MODEL-014).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct CustomShow {
     pub id: String,
@@ -319,11 +343,13 @@ pub struct CustomShow {
         skip_serializing_if = "Kept::is_empty",
         with = "crate::xml_serde::kept"
     )]
+    #[cfg_attr(feature = "schema", schemars(with = "crate::schema::Kept"))]
     pub kept: Kept,
 }
 
 /// Bytes the deck holds once (SLIDES-MODEL-015), at their part name.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Asset {
     pub id: String,
@@ -338,6 +364,7 @@ pub struct Asset {
 
 /// A part kept without modelling it (SLIDES-PPTX-004): its bytes are an asset.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct KeptPart {
     pub path: String,
@@ -345,17 +372,20 @@ pub struct KeptPart {
     pub content_type: String,
     pub asset: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "schema", schemars(with = "Vec<crate::schema::Rel>"))]
     pub rels: Rels,
 }
 
 /// The package around the parts: content types by extension, the overrides the file gave (for
 /// their order), the package's own relationships, and the order of the parts in the zip.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", default)]
 pub struct Package {
     pub defaults: Vec<(String, String)>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub overrides: Vec<(String, String)>,
+    #[cfg_attr(feature = "schema", schemars(with = "Vec<crate::schema::Rel>"))]
     pub rels: Rels,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub order: Vec<String>,

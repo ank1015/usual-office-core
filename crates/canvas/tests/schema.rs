@@ -1,13 +1,13 @@
-//! The JSON Schema of a canvas operation, generated from the Rust types, is the one
-//! `contracts/ops/` keeps: it cannot drift. `UPDATE_SCHEMA=1 cargo test -p usual-canvas --test
-//! schema` writes it again after a change to the types (then `pnpm fix` formats it: it is
-//! compared as JSON, not as text).
+//! The JSON Schemas of a canvas operation and of the native canvas file, generated from the
+//! Rust types, are the ones `contracts/ops/` and `contracts/files/` keep: they cannot drift.
+//! `UPDATE_SCHEMA=1 cargo test -p usual-canvas --test schema` writes them again after a change to
+//! the types (then `pnpm fix` formats them: they are compared as JSON, not as text).
 
 use std::path::PathBuf;
 
 fn kept(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../contracts/ops")
+        .join("../../contracts")
         .join(name)
 }
 
@@ -31,7 +31,15 @@ fn same(name: &str, schema: &schemars::Schema) {
 
 #[test]
 fn the_kept_schema_is_the_types() {
-    same("canvas.op.schema.json", &usual_canvas::schema::op());
+    same("ops/canvas.op.schema.json", &usual_canvas::schema::op());
+}
+
+#[test]
+fn the_kept_file_schema_is_the_types() {
+    same(
+        "files/canvas.file.schema.json",
+        &usual_canvas::schema::file(),
+    );
 }
 
 #[test]

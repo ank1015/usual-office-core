@@ -57,15 +57,25 @@ impl std::fmt::Debug for Document {
     }
 }
 
+/// A document's native file: one document and the comment threads anchored in its text, as
+/// `Document::to_json` writes it and `Document::from_json` reads it.
 #[cfg(feature = "json-snapshots")]
 #[derive(Deserialize)]
+#[cfg_attr(
+    feature = "schema",
+    derive(schemars::JsonSchema),
+    schemars(rename = "DocumentFile")
+)]
 #[serde(deny_unknown_fields)]
-struct File {
+pub(crate) struct File {
+    /// Version 1: a newer one is refused as written by a newer app.
+    #[cfg_attr(feature = "schema", schemars(extend("const" = 1)))]
     version: u32,
     doc: Doc,
     #[serde(default)]
     comments: Vec<CommentThread>,
-    /// The bytes of the assets it names, as base64, when written with them.
+    /// The bytes of the assets it names, as base64 by asset ID (the SHA-256 of the bytes), when
+    /// written with them (`to_json_with_assets`).
     #[serde(default)]
     assets: BTreeMap<String, String>,
 }

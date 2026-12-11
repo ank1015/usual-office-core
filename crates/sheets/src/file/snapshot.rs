@@ -255,10 +255,19 @@ impl<'a> SheetRef<'a> {
     }
 }
 
+/// A workbook's native file, `usual-office/workbook` version 1, as `file::to_json` writes it and
+/// `file::from_json` reads it: the grid sheets of a workbook and what is on them.
 #[derive(Deserialize)]
+#[cfg_attr(
+    feature = "schema",
+    derive(schemars::JsonSchema),
+    schemars(rename = "SheetsFile")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct File {
+pub(crate) struct File {
+    #[cfg_attr(feature = "schema", schemars(extend("const" = "usual-office/workbook")))]
     pub(super) format: String,
+    #[cfg_attr(feature = "schema", schemars(extend("const" = 1)))]
     pub(super) version: u32,
     #[serde(default, rename = "structureProtected")]
     structure_protected: bool,
@@ -279,11 +288,15 @@ pub(super) struct File {
     /// IDs.
     #[serde(default, rename = "lastChange")]
     last_change: Option<String>,
+    /// The bytes of the assets its pictures name, as base64 by asset ID (the SHA-256 of the
+    /// bytes), when written with them (`to_json_with_assets`).
     #[serde(default)]
     assets: std::collections::BTreeMap<String, String>,
 }
 
+/// A grid sheet.
 #[derive(Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct SheetFile {
     #[serde(default)]
@@ -293,6 +306,8 @@ struct SheetFile {
     color: Option<String>,
     hidden: bool,
     layout: SheetLayout,
+    /// In row and then column order.
+    #[cfg_attr(feature = "schema", schemars(with = "Vec<super::Cell>"))]
     cells: ParsedCells,
     formats: Vec<Region<CellFormat>>,
     horizontal: Vec<Region<Border>>,
@@ -320,6 +335,7 @@ struct SheetFile {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct SheetData {
     outlines: Vec<OutlineGroup>,

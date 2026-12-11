@@ -1,0 +1,782 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DeckFile",
+  "description": "A deck's native file, `usual-office/slides` version 1 (SLIDES-MODEL-002), as `Deck::to_json`\nwrites it and `Deck::from_json` reads it: the deck as one JSON object. Each part the deck\nmodels holds its `PresentationML` or `DrawingML` element as one string of compact XML (see\n`Xml`). Keys it does not know are ignored.",
+  "type": "object",
+  "properties": {
+    "assetData": {
+      "description": "The assets' bytes as base64 by asset id, when written with them.",
+      "type": ["object", "null"],
+      "additionalProperties": {
+        "type": "string"
+      },
+      "default": null
+    },
+    "assets": {
+      "description": "The bytes the deck holds once: each named by its SHA-256, its bytes in `assetData` or\nkept apart from the content.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Asset"
+      }
+    },
+    "authors": {
+      "description": "The `p188:authorLst` part.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Part"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "charts": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/ChartPart"
+      }
+    },
+    "commentAuthors": {
+      "description": "The `p:cmAuthorLst` part.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Part"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "format": {
+      "type": "string",
+      "const": "usual-office/slides"
+    },
+    "handoutMaster": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/NotesMaster"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "kept": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/KeptPart"
+      }
+    },
+    "masters": {
+      "description": "Each with its layouts, in order.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Master"
+      }
+    },
+    "notesMaster": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/NotesMaster"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "notesSize": {
+      "$ref": "#/$defs/NotesSize"
+    },
+    "package": {
+      "$ref": "#/$defs/Package",
+      "default": {
+        "defaults": [],
+        "rels": []
+      }
+    },
+    "presentation": {
+      "description": "The `p:presentation` part.",
+      "$ref": "#/$defs/Part"
+    },
+    "properties": {
+      "description": "The `cp:coreProperties` part.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Part"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "revision": {
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "sections": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Section"
+      }
+    },
+    "sectionsKept": {
+      "description": "What the file's section list holds that the deck does not model.",
+      "$ref": "#/$defs/Kept"
+    },
+    "showSettings": {
+      "description": "The `p:presentationPr` part.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Part"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "shows": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/CustomShow"
+      }
+    },
+    "size": {
+      "$ref": "#/$defs/SlideSize"
+    },
+    "slides": {
+      "description": "In order.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Slide"
+      }
+    },
+    "tableStyles": {
+      "description": "The `a:tblStyleLst` part.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Part"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "themes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Theme"
+      }
+    },
+    "version": {
+      "type": "integer",
+      "format": "uint32",
+      "const": 1,
+      "minimum": 0
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "revision",
+    "size",
+    "notesSize",
+    "themes",
+    "masters",
+    "slides",
+    "presentation"
+  ],
+  "$defs": {
+    "Asset": {
+      "description": "Bytes the deck holds once (SLIDES-MODEL-015), at their part name.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        },
+        "type": {
+          "description": "Its content type.",
+          "type": "string"
+        }
+      },
+      "required": ["id", "path", "type", "sha256"]
+    },
+    "Author": {
+      "description": "A person or an agent. Shared across canvas, slides, and book change envelopes.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/AuthorKind"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": ["id", "kind"]
+    },
+    "AuthorKind": {
+      "type": "string",
+      "enum": ["person", "agent"]
+    },
+    "ChartLink": {
+      "description": "A range of a sheet tab in the same workbook that a chart's data follows.",
+      "type": "object",
+      "properties": {
+        "range": {
+          "description": "The range, as `Sheet1!A1:D5` or `A1:D5`.",
+          "type": "string"
+        },
+        "tab": {
+          "description": "The sheet tab's id in the workbook.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["tab", "range"]
+    },
+    "ChartPart": {
+      "description": "A chart part: its XML as the file had it or as the engine wrote it, its relationships, and\nthe data link it follows.",
+      "type": "object",
+      "properties": {
+        "link": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChartLink"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "path": {
+          "type": "string"
+        },
+        "rels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Rel"
+          }
+        },
+        "xml": {
+          "description": "The `c:chartSpace` element, as XML.",
+          "type": "string"
+        }
+      },
+      "required": ["path", "xml"]
+    },
+    "CustomShow": {
+      "description": "A custom show (SLIDES-MODEL-014).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kept": {
+          "$ref": "#/$defs/Kept"
+        },
+        "name": {
+          "type": "string"
+        },
+        "number": {
+          "description": "`PowerPoint`'s number for it.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "slides": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": ["id", "name", "number", "slides"]
+    },
+    "Kept": {
+      "description": "What an element holds that the deck does not model, kept to be written again: its\nattributes as `[name, value]`, and its children as `[slot, xml, namespaces]`, each child's\nXML with the `[prefix, uri]` namespaces it uses.",
+      "type": "object",
+      "properties": {
+        "attrs": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "array",
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "children": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "array",
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "integer",
+                "format": "uint16",
+                "maximum": 65535,
+                "minimum": 0
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "maxItems": 2,
+                  "minItems": 2,
+                  "prefixItems": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "string"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "KeptPart": {
+      "description": "A part kept without modelling it (SLIDES-PPTX-004): its bytes are an asset.",
+      "type": "object",
+      "properties": {
+        "asset": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "rels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Rel"
+          }
+        },
+        "type": {
+          "type": "string"
+        }
+      },
+      "required": ["path", "type", "asset"]
+    },
+    "Layout": {
+      "description": "A layout (SLIDES-MODEL-005).",
+      "type": "object",
+      "properties": {
+        "entry": {
+          "$ref": "#/$defs/Xml"
+        },
+        "id": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "rels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Rel"
+          }
+        },
+        "revision": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "updatedAt": {
+          "type": ["integer", "null"],
+          "format": "int64"
+        },
+        "updatedBy": {
+          "description": "Who last changed it, and when (SLIDES-AGENT-001).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Author"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "xml": {
+          "$ref": "#/$defs/Xml"
+        }
+      },
+      "required": ["id", "path", "entry", "revision", "xml"]
+    },
+    "Master": {
+      "description": "A master (SLIDES-MODEL-004) with its layouts in order.",
+      "type": "object",
+      "properties": {
+        "entry": {
+          "description": "Its entry in the presentation's list: `PowerPoint`'s number for it.",
+          "$ref": "#/$defs/Xml"
+        },
+        "id": {
+          "type": "string"
+        },
+        "layouts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Layout"
+          }
+        },
+        "path": {
+          "type": "string"
+        },
+        "rels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Rel"
+          }
+        },
+        "revision": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "theme": {
+          "type": "string"
+        },
+        "updatedAt": {
+          "type": ["integer", "null"],
+          "format": "int64"
+        },
+        "updatedBy": {
+          "description": "Who last changed it, and when (SLIDES-AGENT-001).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Author"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "xml": {
+          "$ref": "#/$defs/Xml"
+        }
+      },
+      "required": ["id", "path", "entry", "theme", "revision", "xml", "layouts"]
+    },
+    "NotesMaster": {
+      "description": "The notes master or the handout master (SLIDES-MODEL-012).",
+      "type": "object",
+      "properties": {
+        "entry": {
+          "$ref": "#/$defs/Xml"
+        },
+        "id": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "rels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Rel"
+          }
+        },
+        "theme": {
+          "type": ["string", "null"]
+        },
+        "xml": {
+          "$ref": "#/$defs/Xml"
+        }
+      },
+      "required": ["id", "path", "entry", "xml"]
+    },
+    "NotesSize": {
+      "type": "object",
+      "properties": {
+        "height": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "width": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": ["width", "height"]
+    },
+    "Package": {
+      "description": "The package around the parts: content types by extension, the overrides the file gave (for\ntheir order), the package's own relationships, and the order of the parts in the zip.",
+      "type": "object",
+      "properties": {
+        "defaults": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "array",
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "order": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "overrides": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "rels": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Rel"
+          }
+        }
+      }
+    },
+    "Part": {
+      "description": "A part the deck models: its name, its element as compact XML and its relationships. Every\nfield may be left out.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "default": ""
+        },
+        "rels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Rel"
+          }
+        },
+        "xml": {
+          "$ref": "#/$defs/Xml"
+        }
+      }
+    },
+    "Rel": {
+      "description": "A relationship of a part: its id in the part, its type (the whole URI), and the part it\nnames (by part name) or the address outside the package.",
+      "type": "object",
+      "properties": {
+        "external": {
+          "description": "Whether `target` is outside the package.",
+          "type": "boolean",
+          "default": false
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "target": {
+          "type": "string"
+        },
+        "written": {
+          "description": "Its `Target` as the file wrote it, written again while it still names the same part.",
+          "type": "string",
+          "default": ""
+        }
+      },
+      "required": ["id", "kind", "target"]
+    },
+    "Section": {
+      "description": "A section (SLIDES-MODEL-011), from its first slide's index.",
+      "type": "object",
+      "properties": {
+        "guid": {
+          "description": "`PowerPoint`'s GUID for it.",
+          "type": ["string", "null"]
+        },
+        "id": {
+          "type": "string"
+        },
+        "kept": {
+          "$ref": "#/$defs/Kept"
+        },
+        "name": {
+          "type": "string"
+        },
+        "start": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "required": ["id", "name", "start"]
+    },
+    "Slide": {
+      "description": "A slide (SLIDES-MODEL-006).",
+      "type": "object",
+      "properties": {
+        "comments": {
+          "description": "Legacy comments (`p:cmLst`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Part"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "entry": {
+          "description": "Its entry in the presentation's list: `PowerPoint`'s slide id (256 or more).",
+          "$ref": "#/$defs/Xml"
+        },
+        "id": {
+          "type": "string"
+        },
+        "layout": {
+          "type": "string"
+        },
+        "notes": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Part"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "path": {
+          "type": "string"
+        },
+        "rels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Rel"
+          }
+        },
+        "revision": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "threads": {
+          "description": "Modern comment threads (`p188:cmLst`, SLIDES-AGENT-012).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Part"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "updatedAt": {
+          "type": ["integer", "null"],
+          "format": "int64"
+        },
+        "updatedBy": {
+          "description": "Who last changed it, and when (SLIDES-AGENT-001).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Author"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "xml": {
+          "$ref": "#/$defs/Xml"
+        }
+      },
+      "required": ["id", "path", "entry", "layout", "revision", "xml"]
+    },
+    "SlideSize": {
+      "description": "The slide size (SLIDES-MODEL-003), in EMU, with `PowerPoint`'s `type` as written.",
+      "type": "object",
+      "properties": {
+        "height": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "kind": {
+          "type": ["string", "null"]
+        },
+        "width": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": ["width", "height"]
+    },
+    "Theme": {
+      "description": "A theme (SLIDES-THEME-001).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "rels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Rel"
+          }
+        },
+        "xml": {
+          "$ref": "#/$defs/Xml"
+        }
+      },
+      "required": ["id", "path", "xml"]
+    },
+    "Xml": {
+      "description": "An element, and everything in it, as one string of compact XML: the element as the part has\nit, with the engine's own data in the internal `uo:` namespace.",
+      "type": "string"
+    }
+  }
+}

@@ -17,14 +17,18 @@ use crate::util::{base64_decode, base64_encode, check_id, check_name, colour_rgb
 pub const FORMAT: &str = "usual-office/canvas";
 pub const VERSION: u64 = 1;
 
+/// An asset: a picture, video or font file the canvas uses. Its bytes are in `data`, or kept
+/// apart from the content and named by `asset`.
 #[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct FileAsset {
+pub(crate) struct FileAsset {
     id: String,
     name: String,
     mime: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     font: Option<FontFace>,
+    /// The bytes, as base64, when written with them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     data: Option<String>,
     /// The SHA-256 of the bytes, written when `data` is left out: bytes kept apart from the
@@ -33,17 +37,33 @@ struct FileAsset {
     asset: Option<String>,
 }
 
+/// The Storybook sources imported into the canvas (CANVAS-IO-018).
 #[derive(Debug, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
-struct Storybook {
+pub(crate) struct Storybook {
     #[serde(default)]
+    #[cfg_attr(
+        feature = "schema",
+        schemars(with = "Vec<crate::schema::StorybookSource>")
+    )]
     sources: Vec<serde_json::Value>,
 }
 
+/// A canvas's native file, `usual-office/canvas` version 1 (CANVAS-MODEL-002), as `to_json`
+/// writes it and `from_json` reads it. A canvas tab's file and an HTML tab's page canvas
+/// (`kind: "html"`) are both one.
 #[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "schema",
+    derive(schemars::JsonSchema),
+    schemars(rename = "CanvasFile")
+)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct CanvasFile {
+pub(crate) struct CanvasFile {
+    #[cfg_attr(feature = "schema", schemars(extend("const" = "usual-office/canvas")))]
     format: String,
+    #[cfg_attr(feature = "schema", schemars(extend("const" = 1)))]
     version: u64,
     #[serde(default)]
     kind: Kind,

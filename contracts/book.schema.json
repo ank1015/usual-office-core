@@ -1,0 +1,325 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Book",
+  "description": "A workbook's structure (CHANGE-BOOK-001): its ID, name, timezone and tabs in order, as the book model writes it and reads it as JSON. Its operations are `#/$defs/BookOp` (CHANGE-BOOK-002), the operations of a change's `book` part. The rules of CHANGE-BOOK-003 that span tabs (unique names ignoring case, a group's tabs kept together, one name per group, two tabs never showing the same part) are checked by the engine, not by this schema.",
+  "type": "object",
+  "properties": {
+    "id": {
+      "$ref": "#/$defs/Id"
+    },
+    "name": {
+      "$ref": "#/$defs/Name"
+    },
+    "timezone": {
+      "$ref": "#/$defs/Timezone"
+    },
+    "tabs": {
+      "description": "The tabs in order: at least one, and at least one of them not hidden.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Tab"
+      },
+      "minItems": 1,
+      "contains": {
+        "not": {
+          "properties": {
+            "hidden": {
+              "const": true
+            }
+          },
+          "required": ["hidden"]
+        }
+      }
+    }
+  },
+  "required": ["id", "name", "timezone", "tabs"],
+  "additionalProperties": false,
+  "$defs": {
+    "Id": {
+      "description": "An ID: 1 to 128 characters (counted in UTF-8 bytes by the engine), none of them a control character.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]*$"
+    },
+    "Name": {
+      "description": "A workbook's, tab's or group's name: 1 to 255 characters (counted in UTF-16 units), not all spaces. Names are unique ignoring case among a workbook's tabs, and among its groups.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 255,
+      "pattern": "\\S"
+    },
+    "Color": {
+      "description": "A colour, `#RRGGBB`.",
+      "type": "string",
+      "pattern": "^#[0-9A-Fa-f]{6}$"
+    },
+    "Timezone": {
+      "description": "An IANA timezone name, as `Europe/Berlin`: what the sheets' dates are in (CHANGE-SAME-001). 1 to 64 ASCII letters, digits and `/_+-`.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9/_+-]{1,64}$"
+    },
+    "TabKind": {
+      "description": "What the tab is. Open: any engine registered for the kind may show it. The built-in kinds are `document`, `sheet`, `canvas`, `html` (a canvas engine's page) and `slides`.",
+      "type": "string",
+      "minLength": 1,
+      "examples": ["document", "sheet", "canvas", "html", "slides"]
+    },
+    "Group": {
+      "description": "A named group of tabs (DOCS-BOOK-008). Every tab of a group names it with the same name, and a group's tabs are next to each other. Other keys are ignored when read.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "$ref": "#/$defs/Name"
+        }
+      },
+      "required": ["id", "name"]
+    },
+    "Tab": {
+      "description": "A tab. A tab of kind `sheet` names the part of the shared spreadsheet engine it shows (its grid sheet) in `part`, and is the only kind that may be hidden; a tab of another kind has no `part`.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "kind": {
+          "$ref": "#/$defs/TabKind"
+        },
+        "name": {
+          "$ref": "#/$defs/Name"
+        },
+        "group": {
+          "$ref": "#/$defs/Group"
+        },
+        "color": {
+          "$ref": "#/$defs/Color"
+        },
+        "hidden": {
+          "description": "Written only when true.",
+          "type": "boolean",
+          "default": false
+        },
+        "part": {
+          "description": "The part of a shared engine the tab shows: a sheet tab's grid sheet ID. Two tabs never show the same part.",
+          "type": "string"
+        }
+      },
+      "required": ["id", "kind", "name"],
+      "additionalProperties": false,
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "sheet"
+          }
+        },
+        "required": ["kind"]
+      },
+      "then": {
+        "required": ["part"]
+      },
+      "else": {
+        "properties": {
+          "part": false,
+          "hidden": {
+            "const": false
+          }
+        }
+      }
+    },
+    "BookOp": {
+      "description": "One operation on the workbook's structure (CHANGE-BOOK-002). Each operation's reverse is an operation of this list. A batch's rules (CHANGE-BOOK-003) are checked after its last operation.",
+      "oneOf": [
+        {
+          "description": "Renames the workbook.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "renameBook"
+            },
+            "name": {
+              "$ref": "#/$defs/Name"
+            }
+          },
+          "required": ["type", "name"],
+          "additionalProperties": false
+        },
+        {
+          "description": "Sets the workbook's timezone.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "setTimezone"
+            },
+            "timezone": {
+              "$ref": "#/$defs/Timezone"
+            }
+          },
+          "required": ["type", "timezone"],
+          "additionalProperties": false
+        },
+        {
+          "description": "Adds a tab at position `at`, from 0 to the number of tabs. Its reverse is `removeTab`.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "addTab"
+            },
+            "tab": {
+              "$ref": "#/$defs/Tab"
+            },
+            "at": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": ["type", "tab", "at"],
+          "additionalProperties": false
+        },
+        {
+          "description": "Removes a tab. Its reverse is `addTab` with the tab where it was.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "removeTab"
+            },
+            "id": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": ["type", "id"],
+          "additionalProperties": false
+        },
+        {
+          "description": "Renames a tab.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "renameTab"
+            },
+            "id": {
+              "$ref": "#/$defs/Id"
+            },
+            "name": {
+              "$ref": "#/$defs/Name"
+            }
+          },
+          "required": ["type", "id", "name"],
+          "additionalProperties": false
+        },
+        {
+          "description": "Moves a tab to position `to` among the tabs.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "moveTab"
+            },
+            "id": {
+              "$ref": "#/$defs/Id"
+            },
+            "to": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": ["type", "id", "to"],
+          "additionalProperties": false
+        },
+        {
+          "description": "Sets a tab's colour, or none (`null`, or left out when read).",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "setTabColor"
+            },
+            "id": {
+              "$ref": "#/$defs/Id"
+            },
+            "color": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Color"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": ["type", "id"],
+          "additionalProperties": false
+        },
+        {
+          "description": "Hides or shows a sheet tab.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "setTabHidden"
+            },
+            "id": {
+              "$ref": "#/$defs/Id"
+            },
+            "hidden": {
+              "type": "boolean"
+            }
+          },
+          "required": ["type", "id", "hidden"],
+          "additionalProperties": false
+        },
+        {
+          "description": "Puts a tab in a group, or in none (`null`, or left out when read). It stays where it is: a batch that moves it next to the group's other tabs moves it with `moveTab`. A group already in the workbook is given with its name; renaming one is `renameGroup`.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "setTabGroup"
+            },
+            "id": {
+              "$ref": "#/$defs/Id"
+            },
+            "group": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Group"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": ["type", "id"],
+          "additionalProperties": false
+        },
+        {
+          "description": "Renames a group, on every tab of it.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "renameGroup"
+            },
+            "id": {
+              "$ref": "#/$defs/Id"
+            },
+            "name": {
+              "$ref": "#/$defs/Name"
+            }
+          },
+          "required": ["type", "id", "name"],
+          "additionalProperties": false
+        }
+      ]
+    }
+  }
+}

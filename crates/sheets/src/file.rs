@@ -1,6 +1,6 @@
 //! The native spreadsheet file, version 1. Rebuild and validate its stored contents.
 mod grid;
-mod snapshot;
+pub(crate) mod snapshot;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -26,7 +26,10 @@ struct FileHeader<'a> {
     version: Option<u64>,
 }
 
+/// A cell that is not blank: what was typed in it, and, for a formula in manual calculation,
+/// the value it shows.
 #[derive(Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct Cell {
     row: u32,
