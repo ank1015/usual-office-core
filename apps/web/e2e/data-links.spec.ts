@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { newDocument, newTab, openFixture, text } from '../../../spec/acceptance/doc-fixtures.ts';
-import { readStoredContent } from '../../../spec/acceptance/idb-v2.ts';
+import { readStoredContent } from '../../../spec/acceptance/idb.ts';
 
 const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true });
 const item = (p: Page, name: string) => p.getByRole('menuitem', { name, exact: true });

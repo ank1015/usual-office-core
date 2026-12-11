@@ -5,6 +5,8 @@
 import { afterAll, afterEach, expect, test, vi } from 'vitest';
 
 import { Document } from '@usual-office/core';
+import { Canvas } from '@usual-office/core/canvas';
+import { Deck } from '@usual-office/core/slides';
 import type { Backend, RemoteBackend, Upstream } from '@usual-office/core/backend';
 import type { BookValue, Change } from '@usual-office/core/book';
 import { Sheets } from '@usual-office/core/sheets';
@@ -136,6 +138,75 @@ test('[CHANGE-LOG-006] [CHANGE-LOG-011] a lazy session folds a binary checkpoint
   expect(text(shown?.engine)).toEqual(['Hello world']);
   shown?.close();
   shown?.engine.free();
+});
+
+test('[CHANGE-LOG-006] the grids, a canvas and a deck fold binary checkpoints and open from them again; the grids keep their versions', async () => {
+  const backend = fresh();
+  using grids = Sheets.create();
+  const sheet = grids.sheets()[0]?.id ?? '';
+  using canvas = Canvas.create();
+  using deck = Deck.create();
+  const { book, contents } = workbook('w2', 'd2');
+  book.tabs.push(
+    { id: 'g1', kind: 'sheet', name: 'Sheet1', part: sheet },
+    { id: 'c1', kind: 'canvas', name: 'Canvas' },
+    { id: 'k1', kind: 'slides', name: 'Slides' },
+  );
+  await backend.create(book, [
+    ...contents,
+    { of: 'sheets', json: grids.toJson() },
+    { of: 'c1', json: canvas.toJson() },
+    { of: 'k1', json: deck.toJson() },
+  ]);
+
+  {
+    await using a = await openWorkbook({ backend, id: 'w2', author: ana, lazy: true });
+    expect(a.keepsVersions).toBe(true);
+    const g = await a.open<Sheets>('sheets');
+    const c = await a.open<Canvas>('c1');
+    const k = await a.open<Deck>('k1');
+    if (!g || !c || !k) throw new Error('A tab did not open');
+    const layout = k.engine.layouts()[0]?.id ?? '';
+    a.edit(
+      a
+        .change()
+        .sheets({ type: 'setCell', sheet, row: 0, col: 0, input: '42' })
+        .canvas('c1', { type: 'addPage', id: 'p2', name: 'Page 2' })
+        .slides('k1', { type: 'addSlide', id: 's-new', layout, at: 1 }),
+    );
+    await a.flush();
+    const version = { json: g.engine.toJson() };
+    expect(
+      await a.fold([
+        { of: 'sheets', checkpoint: g.engine.checkpointFull(), version },
+        { of: 'c1', checkpoint: c.engine.checkpointFull() },
+        { of: 'k1', checkpoint: k.engine.checkpointFull() },
+      ]),
+    ).toBe(true);
+    // The same content again is no new version; another is.
+    expect(await a.saveVersion('sheets', version)).toHaveLength(1);
+    a.edit(a.change().sheets({ type: 'setCell', sheet, row: 0, col: 1, input: '99' }));
+    await a.flush();
+    expect(await a.saveVersion('sheets', { json: g.engine.toJson() })).toHaveLength(2);
+    for (const opened of [g, c, k]) opened.close();
+  }
+
+  await using b = await openWorkbook({ backend, id: 'w2', author: ana, lazy: true });
+  expect((await b.versions('sheets')).map((v) => JSON.parse(v.json) !== undefined)).toEqual([
+    true,
+    true,
+  ]);
+  const g = await b.open<Sheets>('sheets');
+  const c = await b.open<Canvas>('c1');
+  const k = await b.open<Deck>('k1');
+  expect(g).toMatchObject({ fromCheckpoint: true, applied: 1 });
+  for (const opened of [c, k]) expect(opened).toMatchObject({ fromCheckpoint: true, applied: 0 });
+  expect(g?.engine.cell(sheet, 0, 0)?.input).toBe('42');
+  // Folded before it, the second cell comes from the log.
+  expect(g?.engine.cell(sheet, 0, 1)?.input).toBe('99');
+  expect(c?.engine.pages().map((p) => p.name)).toContain('Page 2');
+  expect(k?.engine.summary().slides.some((s) => s.id === 's-new')).toBe(true);
+  for (const opened of [g, c, k]) opened?.close();
 });
 
 test('[CHANGE-ASSET-001] asset bytes put right after create are kept, here and in an upstream that lacked the workbook or failed', async () => {

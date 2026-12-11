@@ -6,7 +6,7 @@ import {
   paragraphs,
   text,
 } from '../../../spec/acceptance/doc-fixtures.ts';
-import { readAllRecords } from '../../../spec/acceptance/idb-v2.ts';
+import { readAllRecords } from '../../../spec/acceptance/idb.ts';
 
 const tabs = (p: Page) => p.getByRole('tablist', { name: 'Documents' });
 const tab = (p: Page, name: string) => tabs(p).getByRole('tab', { name, exact: true });
@@ -72,8 +72,16 @@ test('[DOCS-BOOK-002] workbook addresses reopen the last tab and reject unknown 
       new Promise<void>((resolve, reject) => {
         const open = indexedDB.open('usual-office-documents');
         open.onsuccess = () => {
-          const tx = open.result.transaction('tabs', 'readwrite');
-          tx.objectStore('tabs').put({ id: 'legacy', name: 'Legacy document' });
+          // A tab's content that no workbook names, as an older layout could leave.
+          const tx = open.result.transaction('checkpoints', 'readwrite');
+          tx.objectStore('checkpoints').put({
+            id: 'legacy',
+            book: 'legacy-book',
+            engine: 'document',
+            revision: 0,
+            json: '{}',
+            updatedAt: 1,
+          });
           tx.oncomplete = () => {
             open.result.close();
             resolve();

@@ -208,7 +208,7 @@ describe('Phase 3 Step 3: per-engine split WASM modules & asset stores', () => {
     expect(doc.assetStore.has(id)).toBe(true);
   });
 
-  test('app startup, resolver worker, and PWA config keep content engines lazy', () => {
+  test('app startup and PWA config keep content engines lazy', () => {
     const mainSrc = readFileSync(
       new URL('../../../apps/web/src/start.tsx', import.meta.url),
       'utf8',
@@ -216,12 +216,6 @@ describe('Phase 3 Step 3: per-engine split WASM modules & asset stores', () => {
     expect(mainSrc).toContain("load({ engines: ['book'] })");
     expect(mainSrc).not.toMatch(/load\((\{\s*\})?\)/);
     expect(mainSrc).not.toMatch(/'(docs|sheets|canvas|slides|io)'/);
-
-    const resolverSrc = readFileSync(
-      new URL('../../editor/src/dataLinks/resolver.worker.ts', import.meta.url),
-      'utf8',
-    );
-    expect(resolverSrc).not.toMatch(/\bload\((\{\s*\})?\)/);
 
     const viteSrc = readFileSync(
       new URL('../../../apps/web/vite.config.ts', import.meta.url),

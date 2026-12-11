@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 
 import { type Page, expect, test } from '@playwright/test';
 
-import { readStoredContent } from './idb-v2.ts';
+import { readStoredContent } from './idb.ts';
 
 test.use({ viewport: { width: 1512, height: 806 } });
 

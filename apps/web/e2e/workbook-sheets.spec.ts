@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { newDocument } from '../../../spec/acceptance/doc-fixtures.ts';
 import { addGrid, newSheetWorkbook } from '../../../spec/acceptance/sheet-fixtures.ts';
-import { readAllRecords } from '../../../spec/acceptance/idb-v2.ts';
+import { readAllRecords } from '../../../spec/acceptance/idb.ts';
 
 const tab = (p: Page, name: string) =>
   p.getByRole('tablist', { name: 'Documents' }).getByRole('tab', { name, exact: true });

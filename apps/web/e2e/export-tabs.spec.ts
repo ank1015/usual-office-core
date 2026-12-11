@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { newDocument, newTab, text } from '../../../spec/acceptance/doc-fixtures.ts';
-import { readAllRecords } from '../../../spec/acceptance/idb-v2.ts';
+import { readAllRecords } from '../../../spec/acceptance/idb.ts';
 
 test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
 // One after another: on a Mac every browser shares the system clipboard.

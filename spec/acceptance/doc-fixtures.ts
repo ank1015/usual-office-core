@@ -28,9 +28,8 @@ export async function openFixture(page: Page, name: string, content: string, sou
         const open = indexedDB.open('usual-office-documents');
         open.addEventListener('success', () => {
           const db = open.result;
-          const tx = db.transaction(['workbooks', 'tabs', 'checkpoints', 'chunks'], 'readwrite');
+          const tx = db.transaction(['workbooks', 'checkpoints', 'chunks'], 'readwrite');
           const workbooks = tx.objectStore('workbooks');
-          const tabs = tx.objectStore('tabs');
           const checkpoints = tx.objectStore('checkpoints');
           const chunks = tx.objectStore('chunks');
           const bookReq = workbooks.get(record.book);
@@ -66,23 +65,6 @@ export async function openFixture(page: Page, name: string, content: string, sou
               cursor.continue();
             });
           });
-          const tabReq = tabs.get(record.id);
-          tabReq.addEventListener('success', () => {
-            const prev = (tabReq.result as Record<string, unknown> | undefined) ?? {};
-            tabs.put({
-              ...prev,
-              id: record.id,
-              book: record.book,
-              bookName: record.keepBookName
-                ? ((prev['bookName'] as string | undefined) ?? record.bookName)
-                : record.bookName,
-              name: record.name,
-              tab: (prev['tab'] as number | undefined) ?? record.tab,
-              createdAt: 1,
-              updatedAt: 1,
-              lastOpenedAt: 1,
-            });
-          });
           tx.addEventListener('complete', () => {
             db.close();
             resolve();
@@ -100,7 +82,6 @@ export async function openFixture(page: Page, name: string, content: string, sou
       book: page.url().split('/').at(-2) ?? '',
       bookName: sourceUrl ? 'Untitled workbook' : name,
       keepBookName: Boolean(sourceUrl),
-      tab: sourceUrl ? 1 : 0,
     },
   );
   await page.reload();

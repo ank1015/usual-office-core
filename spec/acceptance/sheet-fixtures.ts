@@ -38,18 +38,10 @@ export async function openSheetFixture(page: Page, native: string) {
         req.addEventListener('success', () => resolve(req.result));
         req.addEventListener('error', () => reject(req.error));
       });
-      const tx = db.transaction(['workbooks', 'tabs', 'checkpoints', 'chunks'], 'readwrite');
+      const tx = db.transaction(['workbooks', 'checkpoints', 'chunks'], 'readwrite');
       const workbooks = tx.objectStore('workbooks');
-      const tabs = tx.objectStore('tabs');
       const checkpoints = tx.objectStore('checkpoints');
       const chunks = tx.objectStore('chunks');
-      const common = {
-        book,
-        bookName: 'Untitled workbook',
-        createdAt: 1,
-        updatedAt: 1,
-        lastOpenedAt: 1,
-      };
       const ids = sheets.map(() => crypto.randomUUID());
       const bookReq = workbooks.get(book);
       bookReq.addEventListener('success', () => {
@@ -74,7 +66,6 @@ export async function openSheetFixture(page: Page, native: string) {
             }
           | undefined;
         if (!bookRec) return;
-        const offset = bookRec.book.tabs.length;
         sheets.forEach((sheet, i) => {
           const id = ids[i] ?? crypto.randomUUID();
           bookRec.book.tabs.push({
@@ -84,16 +75,6 @@ export async function openSheetFixture(page: Page, native: string) {
             part: sheet.id,
             ...(sheet.color && { color: sheet.color }),
             ...(sheet.hidden && { hidden: true }),
-          });
-          tabs.put({
-            ...common,
-            id,
-            name: sheet.name,
-            kind: 'sheet',
-            sheet: sheet.id,
-            ...(sheet.color && { color: sheet.color }),
-            ...(sheet.hidden && { hidden: true }),
-            tab: offset + i,
           });
         });
         bookRec.contents['sheets'] = bookRec.revision;

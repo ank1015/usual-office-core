@@ -290,3 +290,33 @@ test("a tab opened to be read and then by an editor with a wrapper is the editor
   edited?.close();
   expect(a.has('d1')).toBe(false);
 });
+
+test('a burst of edits with `batch` goes in one commit, after `wait` from the last edit', async () => {
+  const backend = await created();
+  const commits: number[] = [];
+  const open = backend.open.bind(backend);
+  backend.open = (id) => {
+    const log = open(id);
+    const commit = log.commit.bind(log);
+    log.commit = (revision, changes, notes) => {
+      commits.push(changes.length);
+      return commit(revision, changes, notes);
+    };
+    return log;
+  };
+  await using a = await openWorkbook({
+    backend,
+    id: 'w1',
+    author: ana,
+    batch: { wait: 20, max: 60 },
+  });
+  for (const [at, letter] of [...'Hello'].entries())
+    a.edit(a.change().document('d1', { type: 'insertText', paragraph: 'p1', at, text: letter }), {
+      undoable: false,
+    });
+  expect(commits).toEqual([]);
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  await a.flush();
+  expect(commits).toEqual([5]);
+  expect(text(a)).toBe('Hello');
+});
