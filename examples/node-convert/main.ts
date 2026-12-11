@@ -5,7 +5,8 @@
 //
 // Each .docx becomes a document tab and each .xlsx its sheets; they are written as one
 // `book.uoffice`, which is then read back and each tab exported again as .docx or .xlsx. With no
-// files given, it makes a small document and a small workbook to start from.
+// files given, it makes a small document and a small workbook to start from. Last, the first
+// .xlsx is edited as a whole workbook (`fromXlsx`, a change, `toXlsx`), as an agent would.
 
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -15,10 +16,12 @@ import { AssetStore, load } from '@usual-office/core';
 import { Document } from '@usual-office/core/docs';
 import {
   docToDocx,
+  fromXlsx,
   makeWorkbookFile,
   readWorkbookFile,
   readXlsx,
   snapshotFromDocx,
+  toXlsx,
   workbookToXlsx,
   writeWorkbookFile,
   type WorkbookFileTab,
@@ -93,6 +96,23 @@ if (read.sheets !== null) {
   console.log(
     `sheets.xlsx: ${bytes.byteLength} bytes${leftOut.length ? `, left out: ${leftOut.join(', ')}` : ''}`,
   );
+}
+
+// An .xlsx edited headless: the file as a workbook, a total added under its first sheet's data,
+// and the file written again.
+const xlsx = inputs.find(({ path }) => extname(path) === '.xlsx');
+if (xlsx) {
+  using wb = fromXlsx(xlsx.bytes, { name: basename(xlsx.path, '.xlsx') });
+  const sheet = wb.book.value.tabs.find((t) => t.kind === 'sheet')?.part ?? '';
+  const bot = { id: 'node-convert', kind: 'agent' as const, name: 'node-convert' };
+  wb.apply(
+    wb
+      .change({ author: bot })
+      .sheets([{ type: 'setCell', sheet, row: 0, col: 3, input: '=COUNT(A:A)' }]),
+  );
+  const { bytes } = toXlsx(wb);
+  writeFileSync(join(out, 'edited.xlsx'), bytes);
+  console.log(`edited.xlsx: ${bytes.byteLength} bytes`);
 }
 
 /** A small document and workbook, made with the engines and exported, to start from. */
