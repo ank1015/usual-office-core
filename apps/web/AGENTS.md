@@ -1,3 +1,9 @@
 # apps/web
 
-Home lists local files. The route `#/doc/<id>` opens the standalone editor. Send every document edit through `src/editor/editor.tsx`; this records the reverse and triggers a local save. Keep visual selection and pagination in `src/doc/`. Open and save workbooks through `@usual-office/session`: the page starts the app over a backend (`src/start.tsx`), and only the session touches IndexedDB. Use bundled assets. Run the browser tests against a production build.
+The app around `@usual-office/editor`: the page's address (`src/route.ts`, `#/doc/<book>/…`), the
+file list (`Workspace` from `@usual-office/editor/workspace`), a `WorkbookEditor` for the open
+workbook (`src/App.tsx`), and offline support (the service worker in `vite.config.ts`).
+`src/start.tsx` starts the app over its backend: `indexedDbBackend` from `@usual-office/session`,
+which alone touches IndexedDB. Keep editor behaviour in `packages/editor`; the app only routes
+and offers services (`googleFonts()`). Browser tests in `e2e/` and the harness pages in
+`harness/` run against a production build (`npx vite build` first).

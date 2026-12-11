@@ -1,0 +1,32 @@
+# packages/editor
+
+`@usual-office/editor` is the editors in React (docs/vision.md, layer 4; decision 0043). It depends
+on `@usual-office/core` and `@usual-office/session`, never on `apps/` (boundaries.json).
+
+- A host renders `<WorkbookEditor book>` (`src/WorkbookEditor.tsx`) or a per-kind editor
+  (`src/docs.tsx`, `sheets.tsx`, `canvas.tsx`, `slides.tsx`). Everything the editor needs of the
+  page comes through its props and reaches its parts as the host (`src/host.tsx`):
+  `useEditorHost()`, `useRoute()`, `useNavigate()`; `hostOf(element)` outside React.
+- Several editors may be on one page, and they share nothing:
+  - Keep what one editor shows or does in that editor: `useInstance`/`instanceOf`, a context
+    under the editor, or its session objects. A module-level value is only for what every
+    editor may share (content-keyed caches, loaded modules, `document.fonts`); say so beside it.
+  - Keyboard and page listeners act only on events inside `host.root`, and DOM lookups start
+    from it.
+  - Never read or write the page's URL or history. Go elsewhere with `navigate(route,
+{ replace })`, read the place from `host.route`, and make links with `linkTo(host, address)`.
+  - Open web links and print through `openLink(host, href)` and `print(host)`.
+- `src/route.ts` is the link format stored in documents (`hrefOf`, `parseRoute`), not the
+  page's address. The web app keeps its address in the hash (`apps/web/src/route.ts`).
+- Styles: classes are the editor's own, under `.uo-editor` (and `.uo-workspace` for the file
+  list). Custom properties are `--uo-*`, defaults on `:root` (`src/ui/tokens.css`) for a host to
+  override; a canvas's own tokens keep their names. No selector may style the host's page
+  (`body`, bare elements): scope it under the editor's root.
+- Assets (fonts, sprites, icons) live in `assets/` and are imported (`src/ui/assets.ts`,
+  `src/fonts.css`), so the host's bundler serves them. Sprites are imported `?no-inline`.
+- `chrome` hides parts through data attributes on the root (`src/styles.css`); `services`
+  (`fonts`, `openLink`, `print`, `linkTo`) are optional. Google Fonts download nothing unless
+  the host passes `googleFonts()`.
+- Browser tests: `apps/web/e2e/two-editors*.spec.ts` mount two editors on one page
+  (`apps/web/harness/two-editors.html`, `src/harness/twoEditors.tsx`). Run them against a
+  production build of the app.

@@ -12,7 +12,8 @@ This repository contains the local document, spreadsheet and canvas engines and 
 | `crates/wasm`      | wasm-bindgen interface to the engines                                       |
 | `packages/core`    | Typed JavaScript interface and browser and Node loaders                     |
 | `packages/session` | An open workbook over any backend; the IndexedDB and memory backends        |
-| `apps/web`         | Local document list, editors and offline assets                             |
+| `packages/editor`  | The editors and the file list, as React components a host embeds            |
+| `apps/web`         | The app: routing, the file list, a workbook's editor, offline support       |
 | `spec`             | Requirements, Word references and acceptance tests                          |
 | `scripts`          | Setup, builds and checks                                                    |
 
