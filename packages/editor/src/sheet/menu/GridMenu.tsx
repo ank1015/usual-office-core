@@ -13,6 +13,8 @@ import { linkItem, copyLinkItem, dataLinkItems } from './insertItems.ts';
 import { reviewItems, changesItem } from './reviewItems.ts';
 import { rowColumnItems, rowColumnShortcuts } from './rowColumnItems.ts';
 import { sortItems } from './sortItems.ts';
+import { extensionEntries } from '../../extensions/registry.ts';
+import { useSheetScope } from '../scope.ts';
 
 export const gridMenuShortcuts: Shortcut[] = [...clipboardShortcuts, ...rowColumnShortcuts];
 
@@ -274,6 +276,8 @@ function GridMenuOpen({ at }: { at: NonNullable<Editor['contextMenu']> }) {
     reviewItems(editor),
     ...(multi ? [] : [[copyLinkItem(editor, info), changesItem(editor)]]),
   ];
+  const added = extensionEntries({ instances: useSheetScope() }, 'sheets.cell');
+  if (added.length > 0) sections.push(added);
   return (
     <ContextMenu
       at={at}

@@ -14,6 +14,7 @@ import { designAt } from '../stage/gestures.ts';
 import { frameAt } from '../stage/frames.ts';
 import { ELEMENT_MENU } from './actions.ts';
 import { editOf, toLocal } from './controller.ts';
+import { extensionEntries } from '../../extensions/registry.ts';
 
 /** A right-click passed back to the stage (nothing under it): marked so it is let through. */
 const PASSED = new WeakSet<Event>();
@@ -80,13 +81,14 @@ export function useElementMenu(session: CanvasSession) {
       if (!(picked?.frame === frame.id && picked.elements.includes(hit.id)))
         edit.pick(frame.id, [hit.id]);
       const cx: ActionContext = { session, source: 'context' };
-      open.current(
-        at,
-        contextEntries(
+      const added = extensionEntries(session.editor, 'canvas.element');
+      open.current(at, [
+        ...contextEntries(
           ELEMENT_MENU.map((id) => (id === '-' ? '|' : id)),
           cx,
         ),
-      );
+        ...(added.length > 0 ? [{ type: 'divider' as const }, ...added] : []),
+      ]);
     };
     const context = (e: MouseEvent) => {
       if (PASSED.has(e) || session.view.tool !== 'select') return;

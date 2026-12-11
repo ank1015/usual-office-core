@@ -24,6 +24,7 @@ import {
 } from '@usual-office/session/indexeddb';
 import { acquire, type OpenWorkbook, release } from '@usual-office/session';
 import { EditorShellSkeleton } from '../ui/Skeleton.tsx';
+import { tellChange } from '../extensions/changes.ts';
 
 /** Content folds never change a workbook's tab list or metadata, so FilePage ignores them. */
 export function shouldReloadOnSaveNotice(book: string, notice: SaveNotice): boolean {
@@ -70,6 +71,21 @@ export function FilePage({ book, id }: Address) {
     const opening = acquire(book);
     workbook.current = opening;
     opening.catch(() => undefined);
+    // The workbook's changes, for the host and extensions (`on('change')`).
+    let closed = false;
+    let stopChanges: (() => void) | undefined;
+    void opening.then(
+      (shown) => {
+        if (closed) return;
+        stopChanges = shown.subscribe({
+          own: (change) => tellChange(editor, change, true),
+          changed: (applied) => {
+            for (const { change } of applied) tellChange(editor, change, false);
+          },
+        });
+      },
+      () => undefined,
+    );
     const checkpoint = () => {
       active.current?.book.checkpoint();
       if (grids.current) grids.current.checkpoint();
@@ -81,6 +97,8 @@ export function FilePage({ book, id }: Address) {
     document.addEventListener('visibilitychange', hide);
     window.addEventListener('pagehide', checkpoint);
     return () => {
+      closed = true;
+      stopChanges?.();
       document.removeEventListener('visibilitychange', hide);
       window.removeEventListener('pagehide', checkpoint);
       const closing = active.current?.book.close();

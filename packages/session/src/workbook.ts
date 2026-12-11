@@ -470,6 +470,8 @@ export const GONE = Symbol('gone');
 export type WorkbookEvents = {
   /** Others' changes were applied (CHANGE-LOG-004). */
   changed?(applied: Accepted[]): void;
+  /** An own change was made in this copy (`edit` or `record`). */
+  own?(change: Change): void;
   /** An own change no longer applies and was dropped (CHANGE-LOG-003). `error` is `GONE`
    * when it was moved past others' and nothing was left of it: nothing needs saying. */
   dropped?(change: Change, error: unknown): void;
@@ -654,6 +656,7 @@ export class OpenWorkbook {
     const reverse = this.copy.edit(change, note);
     this.#kept.set(change.id, keep(this.id, { change, note }));
     this.#commit(parts.some((p) => p.kind === 'book'));
+    for (const listener of this.#listeners) listener.own?.(change);
     return reverse;
   }
 
@@ -663,6 +666,7 @@ export class OpenWorkbook {
     this.copy.record(change, reverse, before, note);
     this.#kept.set(change.id, keep(this.id, { change, note }));
     this.#commit(change.parts.some((p) => p.kind === 'book'));
+    for (const listener of this.#listeners) listener.own?.(change);
   }
 
   /** Tells the sheet editor of a tab structure change's reverse, for its undo. */

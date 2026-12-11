@@ -75,6 +75,8 @@ import { Ruler } from './Ruler.tsx';
 import { notePointer } from './SlidesRibbon.tsx';
 import type { SlidesBook } from './slidesBook.ts';
 import { type SlidesView, useView } from './view.ts';
+import { extensionEntries } from '../extensions/registry.ts';
+import type { EditorInstance } from '../host.tsx';
 
 /** Room around the fitted slide, in CSS px. */
 const PAD = 32;
@@ -1376,7 +1378,7 @@ export const Stage = memo(function Stage({ book, view }: { book: SlidesBook; vie
             {mini?.menu && (
               <MiniToolbar book={book} view={view} at={mini} close={() => menu.close()} />
             )}
-            <MenuEntries entries={contextEntries()} />
+            <MenuEntries entries={withExtensions(contextEntries(), book.editor)} />
           </>
         )}
       </Dropdown>
@@ -1517,4 +1519,10 @@ function cursorFor(hx: number, hy: number, turned: number): string {
   const angle = (Math.atan2(hy, hx) * 180) / Math.PI + turned;
   const step = Math.round(((((angle + 90) % 180) + 180) % 180) / 45) % 4;
   return CURSORS[step] ?? 'move';
+}
+
+/** The extensions' items after the slide's own. */
+function withExtensions(entries: MenuEntry[], editor: EditorInstance): MenuEntry[] {
+  const added = extensionEntries(editor, 'slides.object');
+  return added.length === 0 ? entries : [...entries, { type: 'divider' }, ...added];
 }

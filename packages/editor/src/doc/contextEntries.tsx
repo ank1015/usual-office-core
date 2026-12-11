@@ -16,6 +16,7 @@ import { collapsed, textOf, type Place } from './model.ts';
 import { newComment } from './review/actions.ts';
 import { pasteEntries } from './menus.tsx';
 import type { DocTextActions } from './ribbonState.ts';
+import { extensionEntries } from '../extensions/registry.ts';
 
 /** The text's context menu in `host`'s editor. */
 export function contextEntries(
@@ -182,5 +183,7 @@ export function contextEntries(
   );
   if (index.paragraph(selection.focus.paragraph)?.list?.kind === 'number')
     entries.push({ type: 'divider' }, ...numberCommands());
+  const added = extensionEntries(host, 'docs.text');
+  if (added.length > 0) entries.push({ type: 'divider' }, ...added);
   return entries;
 }

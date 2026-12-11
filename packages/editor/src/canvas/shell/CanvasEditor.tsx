@@ -32,6 +32,7 @@ import { present } from './present.ts';
 import { LeftSidebar, RightSidebar } from './Sidebars.tsx';
 import { Toolbar } from './Toolbar.tsx';
 import './canvas.css';
+import { TaskPaneHost } from '../../editor/ribbon/hosts.tsx';
 
 /** What is between sections of a context menu. */
 const LINE = '|';
@@ -376,6 +377,8 @@ export const CanvasEditor = memo(function CanvasEditor({
           {toolbar ? <Toolbar session={session} focus={focusStage} /> : null}
         </div>
         {(session.page ? prefs.pageRight : prefs.right) ? <RightSidebar session={session} /> : null}
+        {/* The extensions' panels (`ExtensionContext.openPanel`); the canvas opens none itself. */}
+        <TaskPaneHost />
       </div>
       {focus ? (
         <FocusExit label={presenting ? 'Exit' : 'Exit Full Screen'} focus={focusStage} />

@@ -23,6 +23,7 @@ import { useEditorFocus } from '../editorFocus.ts';
 import { useFileMenu } from './FileMenu.tsx';
 import { Icon } from './Icon.tsx';
 import { Dropdown, MenuEntries, useDropdown } from './menu.tsx';
+import { useExtensionTabs } from '../../extensions/ExtensionRibbon.tsx';
 
 /** A ribbon tab: its name, and what it shows. */
 export type RibbonTabSpec = { name: string; Commands: ComponentType; keyTip?: string };
@@ -53,11 +54,11 @@ function FileButton({ keyTip }: { keyTip?: string | undefined }) {
   );
 }
 export const Ribbon = memo(function Ribbon({
-  tabs,
+  tabs: ownTabs,
   end,
   areaRef,
   tabListLabel = 'Document commands',
-  contextualFrom,
+  contextualFrom: ownContextualFrom,
   keyTips,
   viewing,
   focusOnToggle,
@@ -79,6 +80,8 @@ export const Ribbon = memo(function Ribbon({
   renderTab?: (Commands: ComponentType, shown: boolean) => ReactNode;
   after?: ReactNode;
 }) {
+  // The editor's tabs, then those the extensions add.
+  const { tabs, contextualFrom } = useExtensionTabs(ownTabs, ownContextualFrom);
   const focus = useEditorFocus();
   const { tab: chosen, collapsed } = useRibbonTab();
   const editor = useEditorInstance();

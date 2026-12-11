@@ -100,6 +100,7 @@ import {
   shortcutText,
   useDropdown,
 } from './menu.tsx';
+import { ExtensionGroups } from '../../extensions/ExtensionRibbon.tsx';
 
 export { openDialog, openPane, closeDialog, closePane } from './hosts.tsx';
 export { type MenuEntry, shortcutText, IS_MAC } from './menu.tsx';
@@ -876,6 +877,7 @@ export function RibbonTab({
     <OverflowContext value={value}>
       <div ref={row} className="x-ribbon-row" role="toolbar" aria-label={label ?? `${tab} tools`}>
         {children}
+        <ExtensionGroups />
         {showMore ? (
           <div className="x-group x-overflow">
             <button

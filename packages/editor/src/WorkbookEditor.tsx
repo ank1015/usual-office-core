@@ -32,6 +32,9 @@ import {
   workIn,
 } from './host.tsx';
 import type { Route } from './route.ts';
+import { changesOf } from './extensions/changes.ts';
+import type { Commands, Extension, WorkbookChange } from './extensions/extension.ts';
+import { extensionsOf, installed } from './extensions/registry.ts';
 import { selectionOf, type Selected } from './selection.ts';
 import { EditorShellSkeleton } from './ui/Skeleton.tsx';
 
@@ -47,6 +50,9 @@ export type WorkbookEditorProps = EditorEvents & {
   mode?: EditorMode;
   chrome?: EditorChrome;
   services?: EditorServices;
+  /** What the host adds (`defineExtension`); one with a built-in's name replaces it. Keep the
+   * array the same between renders while it does not change. */
+  extensions?: readonly Extension[];
   className?: string;
   ref?: Ref<WorkbookEditorHandle>;
 };
@@ -55,12 +61,16 @@ export type WorkbookEditorProps = EditorEvents & {
 export type EditorEventMap = {
   /** What is selected changed (`selection()`). */
   selection: Selected | undefined;
+  /** The workbook changed: here, or another copy's change applied here. */
+  change: WorkbookChange;
 };
 
 /** What a host may do with an editor it holds a ref to. */
 export type WorkbookEditorHandle = {
   /** Moves the keyboard into the editor's content. */
   focus(): void;
+  /** Every command: the ribbon's of the tab shown (`home.bold`) and the extensions'. */
+  commands: Commands;
   /** Where the editor is in its workbook. */
   address(): Address;
   /** What is selected, typed per kind of tab; none before a tab shows a selection. */
@@ -116,6 +126,7 @@ export function WorkbookEditor({
   chrome,
   services,
   className,
+  extensions,
   ref,
   onTabChange,
   onOpenWorkbook,
@@ -185,6 +196,27 @@ export function WorkbookEditor({
     }),
     [book, address, navigate, mode, shownChrome, shownServices, instances],
   );
+  // The extensions, as the host gives them, with the built-ins it does not replace.
+  const extensionList = useStable(extensions);
+  const shownExtensions = useMemo(() => installed(extensionList), [extensionList]);
+  useLayoutEffect(() => {
+    extensionsOf(instance).update(shownExtensions, host, kind);
+  }, [instance, shownExtensions, host, kind]);
+  // Each extension is told of the selection and the workbook's changes.
+  useEffect(() => {
+    const registry = extensionsOf(instance);
+    const stopSelection = selectionOf(instance).subscribe((selected) => {
+      for (const extension of shownExtensions)
+        extension.on?.selection?.(selected, registry.context());
+    });
+    const stopChanges = changesOf(instance).subscribe((change) => {
+      for (const extension of shownExtensions) extension.on?.change?.(change, registry.context());
+    });
+    return () => {
+      stopSelection();
+      stopChanges();
+    };
+  }, [instance, shownExtensions]);
   // For code outside React that holds one of the editor's elements (`hostOf`).
   useLayoutEffect(() => {
     const element = root.current;
@@ -200,8 +232,12 @@ export function WorkbookEditor({
         (target ?? root.current)?.focus({ preventScroll: true });
       },
       address: () => ({ book, ...address }),
+      commands: extensionsOf(instance).commands,
       selection: () => selectionOf(instance).get(),
-      on: (_event, listener) => selectionOf(instance).subscribe(listener),
+      on: (event, listener) =>
+        event === 'selection'
+          ? selectionOf(instance).subscribe(listener as (value: Selected | undefined) => void)
+          : changesOf(instance).subscribe(listener as (value: WorkbookChange) => void),
       export: (format) => exportWorkbook(book, address.id, format),
     }),
     [book, address, instance],
@@ -232,3 +268,14 @@ export function WorkbookEditor({
     </EditorHostProvider>
   );
 }
+
+/** The same array while its items are: a host may give a new array each render. */
+function useStable<T>(items: readonly T[] | undefined): readonly T[] {
+  const next = items ?? NONE;
+  const [kept, setKept] = useState<readonly T[]>(next);
+  const same = next.length === kept.length && next.every((item, at) => item === kept[at]);
+  if (!same) setKept(next);
+  return same ? kept : next;
+}
+
+const NONE: readonly never[] = [];

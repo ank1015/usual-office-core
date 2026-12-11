@@ -18,6 +18,22 @@ export type {
 } from './host.tsx';
 export { googleFonts } from './fonts/provider.ts';
 export type { Selected, TextPlace } from './selection.ts';
+export {
+  defineExtension,
+  type CommandInfo,
+  type Commands,
+  type ContextMenuContribution,
+  type Extension,
+  type ExtensionCommand,
+  type ExtensionContext,
+  type MenuPlace,
+  type PanelContribution,
+  type RibbonContribution,
+  type RibbonItem,
+  type WorkbookChange,
+} from './extensions/extension.ts';
+/** The built-in features as extensions, by name: give one of the same name to replace it. */
+export * as builtIns from './extensions/builtIns.ts';
 export { hrefOf, parseRoute, type Route } from './route.ts';
 export { EditorShellSkeleton, HomeShellSkeleton } from './ui/Skeleton.tsx';
 /** The name the person gave, that their changes and comments are made under. */
