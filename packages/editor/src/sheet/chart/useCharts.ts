@@ -73,6 +73,7 @@ let listCache:
       targets: { sheet: string; range: DataRange['range'] }[];
     }
   | undefined;
+// Shared by every editor on the page, as `listCache` is.
 let viewsCache:
   | {
       workbook: Sheets;

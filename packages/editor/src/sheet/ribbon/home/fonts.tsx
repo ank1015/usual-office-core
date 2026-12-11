@@ -2,12 +2,11 @@
 // Headings and Body, then "Office Fonts"; each section can be folded, each font is drawn in
 // itself.
 
-import { useState } from 'react';
-
 import { DEFAULT_FONT, fontStack } from '../../cellStyle.ts';
 import type { Editor } from '../../editor.tsx';
 import { type MenuEntry, MenuItemView } from '../../../editor/ribbon/menu.tsx';
 import { formatSelection } from './format.ts';
+import { perEditorStore, useSheetScope, useStore } from '../../scope.ts';
 
 /** The theme's fonts: the body font is the cells' default. */
 export const BODY_FONT = DEFAULT_FONT;
@@ -40,8 +39,8 @@ export function fontDisplayName(family: string | undefined) {
   return family === undefined ? `${BODY_FONT} (Body)` : family;
 }
 
-// Which sections are folded, kept while the editor is open.
-const folded = { recent: false, office: true };
+// Which sections are folded, kept while the editor is open: each editor's own.
+const foldedOf = perEditorStore(() => ({ recent: false, office: true }));
 
 function Section({
   title,
@@ -79,11 +78,9 @@ function FontList({
   isCurrent: (family: string | null) => boolean;
   onPick: (family: string | null) => void;
 }) {
-  const [state, setState] = useState(folded);
-  const fold = (key: keyof typeof folded) => {
-    folded[key] = !folded[key];
-    setState({ ...folded });
-  };
+  const folded = foldedOf(useSheetScope());
+  const state = useStore(folded);
+  const fold = (key: keyof typeof state) => folded.set({ ...state, [key]: !state[key] });
   const item = (name: string, family: string | null, note?: string) => (
     <MenuItemView
       key={`${name}${note ?? ''}`}

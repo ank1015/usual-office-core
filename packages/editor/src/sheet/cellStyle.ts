@@ -63,6 +63,7 @@ let measure: CanvasRenderingContext2D | null | undefined;
 let measuring = '';
 /** The height of a line in each font, measured once. */
 const lineHeights = new Map<string, number>();
+/** Whether `document.fonts` is listened to, once for the page. */
 let watching = false;
 
 /** A font that loads is measured again, as it was each time before. */
@@ -172,6 +173,7 @@ export const PATTERN_TILES: Record<PatternStyle, string[]> = {
   lightTrellis: ['1000', '0101', '0010', '0101'],
 };
 
+// Shared by every editor on the page: kept by the pattern and its colours.
 const patternImages = new Map<string, string>();
 
 /** A pattern's tile as an image, drawn in its two colours. */

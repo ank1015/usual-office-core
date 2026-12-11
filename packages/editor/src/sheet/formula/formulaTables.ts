@@ -18,6 +18,7 @@ let tablesCache:
     }
   | undefined;
 
+// Shared by every editor on the page: kept by workbook and version, read again for another.
 let namesCache:
   | {
       workbook: Sheets;

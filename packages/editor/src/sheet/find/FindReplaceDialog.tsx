@@ -6,6 +6,7 @@ import { type Editor, useEditor } from '../editor.tsx';
 import { between } from '../gridSelection.ts';
 import { closePanel, lastQuery, rememberQuery, switchFindTab } from '../panels.ts';
 import { Icon } from '../../editor/ribbon/Icon.tsx';
+import { perEditor } from '../scope.ts';
 import { Select } from '../ribbon/Select.tsx';
 import { FindHighlights, FindResults } from './FindResults.tsx';
 import { navigateTo } from './navigation.ts';
@@ -32,7 +33,8 @@ type Options = Omit<FindOptions, 'query' | 'lookIn'> & {
 };
 
 const NO_RESULTS = "We couldn't find what you were looking for.";
-const expanded = new WeakSet<Sheets>();
+/** The workbooks whose Options are shown: each editor's own. */
+const expandedOf = perEditor(() => new WeakSet<Sheets>());
 
 function scan(
   source: Pick<Editor, 'workbook' | 'sheets' | 'sheet'>,
@@ -98,7 +100,7 @@ export function FindReplaceDialog({ panel, opened }: { panel: Tab | 'find-all'; 
     find: 'values',
     replace: 'formulas',
   });
-  const [optionsOpen, setOptionsOpen] = useState(() => expanded.has(workbook));
+  const [optionsOpen, setOptionsOpen] = useState(() => expandedOf(editor).has(workbook));
   const [searched, setSearched] = useState<'next' | 'all' | undefined>(() =>
     panel === 'find-all' ? 'all' : undefined,
   );
@@ -346,8 +348,8 @@ export function FindReplaceDialog({ panel, opened }: { panel: Tab | 'find-all'; 
           onToggle={(e) => {
             const open = e.currentTarget.open;
             setOptionsOpen(open);
-            if (open) expanded.add(workbook);
-            else expanded.delete(workbook);
+            if (open) expandedOf(editor).add(workbook);
+            else expandedOf(editor).delete(workbook);
           }}
         >
           <summary>

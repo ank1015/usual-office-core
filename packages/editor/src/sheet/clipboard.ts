@@ -29,6 +29,7 @@ import {
 import type { ClipboardEvent, KeyboardEvent } from 'react';
 
 import type { Editor } from './editor.tsx';
+import { perEditor } from './scope.ts';
 import { DEFAULT_COLUMN_WIDTH } from './gridGeometry.ts';
 import { sheetFilter } from './filter/sheetFilter.ts';
 import { widenNumberEntry } from './numberDisplay.ts';
@@ -1150,9 +1151,9 @@ export function paste(editor: Editor, content: Content, mode: PasteMode) {
 
 // ─── Clipboard events, menus and shortcuts ───────────────────────────────────────────────────
 
-/** The paste mode of the key press that is about to paste (Ctrl+Shift+V pastes values). */
-// Shared: set by a key press and read by the paste event it makes, in the same editor, at once.
-let pending: PasteMode = 'all';
+/** The paste mode of the key press that is about to paste (Ctrl+Shift+V pastes values): each
+ * editor's own, set by a key press in it and read by the paste event that follows. */
+const pendingOf = perEditor(() => ({ mode: 'all' as PasteMode }));
 
 /**
  * Handlers for the cell input: copy, cut and paste events, when the cells (not a cell's text
@@ -1185,21 +1186,23 @@ export function clipboardEvents(editor: Editor, editing: boolean) {
         return;
       }
       if (e.key.toLowerCase() !== 'v' || !(e.ctrlKey || e.metaKey) || e.altKey) return;
-      pending = e.shiftKey ? 'values' : 'all';
+      const pending = pendingOf(editor);
+      pending.mode = e.shiftKey ? 'values' : 'all';
       if (editing || !e.shiftKey) return;
       // A paste event follows at once where the browser pastes on Ctrl+Shift+V. Where it does
       // not (⌘⇧V on a Mac), the clipboard is read instead.
       setTimeout(() => {
-        if (pending !== 'values') return;
-        pending = 'all';
+        if (pending.mode !== 'values') return;
+        pending.mode = 'all';
         void pasteFromMenu(editor, 'values');
       }, 0);
     },
     onCopy: (e: ClipboardEvent<HTMLTextAreaElement>) => onCopyOrCut(e, false),
     onCut: (e: ClipboardEvent<HTMLTextAreaElement>) => onCopyOrCut(e, true),
     onPaste: (e: ClipboardEvent<HTMLTextAreaElement>) => {
-      const mode = pending;
-      pending = 'all';
+      const pending = pendingOf(editor);
+      const mode = pending.mode;
+      pending.mode = 'all';
       if (editing) return;
       e.preventDefault();
       paste(

@@ -4,9 +4,11 @@ import { useLayoutEffect } from 'react';
 import type { Editor, EditorStore } from '../editor.tsx';
 import { growToMerges, single, topLeft } from '../gridSelection.ts';
 import type { Reference } from './reference.ts';
+import { perEditor } from '../scope.ts';
 
 type Destination = Reference & { focus: HTMLElement | undefined };
-const pending = new WeakMap<Sheets, Destination>();
+/** Where to go once the grid shows another sheet, by workbook: each editor's own. */
+const pendingOf = perEditor(() => new WeakMap<Sheets, Destination>());
 
 function show(editor: Editor, { range, focus }: Destination) {
   const merges = editor.view.merges;
@@ -24,7 +26,7 @@ export function navigateTo(editor: Editor, reference: Reference, focus?: HTMLEle
     show(editor, destination);
     return;
   }
-  pending.set(editor.workbook, destination);
+  pendingOf(editor).set(editor.workbook, destination);
   editor.openSheet(reference.sheet);
   const { startRow, startCol } = reference.range;
   editor.setSelection(single({ row: startRow, col: startCol }));
@@ -35,6 +37,7 @@ export function useFindNavigation(store: EditorStore | null, key: string) {
     if (!key) return;
     const editor = store?.get();
     if (!editor) return;
+    const pending = pendingOf(editor);
     const target = pending.get(editor.workbook);
     if (target?.sheet !== editor.sheet) return;
     pending.delete(editor.workbook);
