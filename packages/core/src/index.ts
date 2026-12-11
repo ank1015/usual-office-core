@@ -43,13 +43,7 @@ import {
 import { parseJson, toJson } from './json.ts';
 export { AssetStore, namedAssets };
 export { ENGINES, isLoaded, load, type EngineName, type LoadOptions } from './load.ts';
-export type {
-  AppliedPart,
-  EngineHandle,
-  LinkAddress,
-  OpenOptions,
-  PartContext,
-} from './engine.ts';
+export type { AppliedPart, EngineHandle, LinkAddress, OpenOptions, PartContext } from './engine.ts';
 export type { CheckpointDelta, ChunkSource, DocxLeftOut, DocxRead };
 export type {
   LinkReference,

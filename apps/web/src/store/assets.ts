@@ -24,7 +24,7 @@ export function dropWorkbookAssets(book: string): void {
 /** Lets go of the asset bytes of every workbook but these. */
 export function retainWorkbookAssets(books: Iterable<string>): void {
   const keep = new Set(books);
-  for (const book of [...stores.keys()]) if (!keep.has(book)) dropWorkbookAssets(book);
+  for (const book of stores.keys()) if (!keep.has(book)) dropWorkbookAssets(book);
 }
 
 /**

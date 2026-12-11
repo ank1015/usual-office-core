@@ -156,9 +156,7 @@ export function readXlsx(
 ): { content: string; leftOut: string[] } {
   ensureIoLoaded();
   const imported = call(() => wasmReadXlsx(bytes, prefix));
-  const [content, leftOut] = parseJson<[string, string[]]>(
-    consumeImportedOffice(imported, assets),
-  );
+  const [content, leftOut] = parseJson<[string, string[]]>(consumeImportedOffice(imported, assets));
   return { content, leftOut };
 }
 

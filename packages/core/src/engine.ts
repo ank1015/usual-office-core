@@ -1,12 +1,7 @@
 // The shape every engine handle shares (`Document`, `Sheets`, `Canvas`, `Deck`): what a workbook
 // needs to hold an engine as a tab, as `usual_base::TabEngine` is in Rust (docs/vision.md).
 
-import type {
-  Author,
-  LinkAddress,
-  LinkValue,
-  Time,
-} from '../wasm-book/usual_wasm_book.js';
+import type { Author, LinkAddress, LinkValue, Time } from '../wasm-book/usual_wasm_book.js';
 import type { AssetStore } from './assets.ts';
 import type { CheckpointDelta } from './checkpoint.ts';
 

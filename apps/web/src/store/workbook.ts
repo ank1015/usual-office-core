@@ -33,7 +33,7 @@ import { Deck, type Op as SlidesOp } from '@usual-office/core/slides';
 import { withEdit } from '../doc/changes/history.ts';
 import { revokeImageUrls } from '../image.ts';
 import { forgetAdded } from './addedTab.ts';
-import { dropWorkbookAssets, retainWorkbookAssets, workbookAssets } from './assets.ts';
+import { retainWorkbookAssets, workbookAssets } from './assets.ts';
 import { currentAuthor } from '../editor/comments/author.ts';
 import {
   loadPictureAssetIds,
@@ -47,7 +47,6 @@ import {
   addedAssets,
   applySheets,
   collectAcceptedAssets,
-  collectChangeAssets,
   hydrateCanvas,
   LocalSession,
   slidesEngine,
@@ -1194,16 +1193,12 @@ export class OpenWorkbook {
     this.#docModels.clear();
     this.#canvases.clear();
     this.#slides.clear();
-    // The workbook's asset bytes go with it; with none open, so do those other workbooks' that
-    // this page read without opening them.
-    if (liveWorkbooks.size === 0) {
-      retainWorkbookAssets([]);
-      revokeImageUrls();
-    } else {
-      if (![...liveWorkbooks].some((wb) => wb.id === this.id)) dropWorkbookAssets(this.id);
-      retainWorkbookAssets([...liveWorkbooks].map((wb) => wb.id));
-      revokeImageUrls(new Set([...liveWorkbooks].flatMap((wb) => wb.assets.ids())));
-    }
+    // The asset bytes of the workbooks this page no longer has open go: this one's, unless it is
+    // open here again, and those of others read without opening them.
+    const live = [...liveWorkbooks];
+    retainWorkbookAssets(live.map((wb) => wb.id));
+    if (live.length === 0) revokeImageUrls();
+    else revokeImageUrls(new Set(live.flatMap((wb) => wb.assets.ids())));
   }
 }
 

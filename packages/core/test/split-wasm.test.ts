@@ -78,18 +78,18 @@ describe('Phase 3 Step 3: per-engine split WASM modules & asset stores', () => {
       expect(core.isLoaded(engine)).toBe(true);
       expect(core.isLoaded('book')).toBe(false);
       if (engine === 'sheets') {
-        const { Sheets } = await import('../src/sheets.ts');
-        using wb = Sheets.create();
+        const sheets = await import('../src/sheets.ts');
+        using wb = sheets.Sheets.create();
         const sheet = wb.sheets()[0]?.id ?? '';
         wb.apply({ type: 'setCell', sheet, row: 0, col: 0, input: '=2+2' });
         expect(wb.cell(sheet, 0, 0)?.value).toEqual({ type: 'number', value: 4 });
       } else if (engine === 'canvas') {
-        const { Canvas } = await import('../src/canvas.ts');
-        using canvas = Canvas.create();
+        const canvasModule = await import('../src/canvas.ts');
+        using canvas = canvasModule.Canvas.create();
         expect(canvas.pages().length).toBe(1);
       } else {
-        const { Deck } = await import('../src/slides.ts');
-        using deck = Deck.create();
+        const slides = await import('../src/slides.ts');
+        using deck = slides.Deck.create();
         expect(deck.summary().slides.length).toBe(1);
       }
       expect(new core.AssetStore().put(GIF_BYTES, 'gif')).toBe(GIF_SHA);

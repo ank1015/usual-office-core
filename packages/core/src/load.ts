@@ -31,44 +31,46 @@ type Bindings = {
 };
 
 /** Each engine's bindings, imported only when it is loaded, and its `.wasm` file. */
-const MODULES: Record<EngineName, { dir: string; file: string; bindings: () => Promise<Bindings> }> =
-  {
-    book: {
-      dir: 'wasm-book',
-      file: 'usual_wasm_book_bg.wasm',
-      bindings: () => import('../wasm-book/usual_wasm_book.js'),
-    },
-    docs: {
-      dir: 'wasm-docs',
-      file: 'usual_wasm_docs_bg.wasm',
-      bindings: () => import('../wasm-docs/usual_wasm_docs.js'),
-    },
-    sheets: {
-      dir: 'wasm-sheets',
-      file: 'usual_wasm_sheets_bg.wasm',
-      bindings: () => import('../wasm-sheets/usual_wasm_sheets.js'),
-    },
-    canvas: {
-      dir: 'wasm-canvas',
-      file: 'usual_wasm_canvas_bg.wasm',
-      bindings: () => import('../wasm-canvas/usual_wasm_canvas.js'),
-    },
-    slides: {
-      dir: 'wasm-slides',
-      file: 'usual_wasm_slides_bg.wasm',
-      bindings: () => import('../wasm-slides/usual_wasm_slides.js'),
-    },
-    io: {
-      dir: 'wasm-io',
-      file: 'usual_wasm_io_bg.wasm',
-      bindings: () => import('../wasm-io/usual_wasm_io.js'),
-    },
-    server: {
-      dir: 'wasm-server',
-      file: 'usual_wasm_server_bg.wasm',
-      bindings: serverBindings,
-    },
-  };
+const MODULES: Record<
+  EngineName,
+  { dir: string; file: string; bindings: () => Promise<Bindings> }
+> = {
+  book: {
+    dir: 'wasm-book',
+    file: 'usual_wasm_book_bg.wasm',
+    bindings: () => import('../wasm-book/usual_wasm_book.js'),
+  },
+  docs: {
+    dir: 'wasm-docs',
+    file: 'usual_wasm_docs_bg.wasm',
+    bindings: () => import('../wasm-docs/usual_wasm_docs.js'),
+  },
+  sheets: {
+    dir: 'wasm-sheets',
+    file: 'usual_wasm_sheets_bg.wasm',
+    bindings: () => import('../wasm-sheets/usual_wasm_sheets.js'),
+  },
+  canvas: {
+    dir: 'wasm-canvas',
+    file: 'usual_wasm_canvas_bg.wasm',
+    bindings: () => import('../wasm-canvas/usual_wasm_canvas.js'),
+  },
+  slides: {
+    dir: 'wasm-slides',
+    file: 'usual_wasm_slides_bg.wasm',
+    bindings: () => import('../wasm-slides/usual_wasm_slides.js'),
+  },
+  io: {
+    dir: 'wasm-io',
+    file: 'usual_wasm_io_bg.wasm',
+    bindings: () => import('../wasm-io/usual_wasm_io.js'),
+  },
+  server: {
+    dir: 'wasm-server',
+    file: 'usual_wasm_server_bg.wasm',
+    bindings: serverBindings,
+  },
+};
 
 /**
  * The headless runtime, loaded through `loadServerSync` of `./server.ts`. It is never part of a
@@ -125,7 +127,9 @@ async function loadOne(engine: EngineName, options: LoadOptions): Promise<void> 
     const url = new URL(file, options.assetsUrl);
     await module.default({ module_or_path: url.protocol === 'file:' ? await readFile(url) : url });
   } else if (fromFiles()) {
-    await module.default({ module_or_path: await readFile(new URL('../' + dir + '/' + file, here)) });
+    await module.default({
+      module_or_path: await readFile(new URL('../' + dir + '/' + file, here)),
+    });
   } else {
     // The bindings find their file beside them, as the bundler resolved it.
     await module.default();

@@ -71,7 +71,9 @@ export class AssetStore {
   }
 
   /** The assets that `jsonOrIds` names (`namedAssets`) whose bytes this store has. */
-  entries(jsonOrIds?: string | readonly string[]): [asset: string, bytes: Uint8Array<ArrayBuffer>][] {
+  entries(
+    jsonOrIds?: string | readonly string[],
+  ): [asset: string, bytes: Uint8Array<ArrayBuffer>][] {
     if (jsonOrIds === undefined) return [...this.#bytes];
     const ids = typeof jsonOrIds === 'string' ? namedAssets(jsonOrIds) : jsonOrIds;
     const out: [string, Uint8Array<ArrayBuffer>][] = [];
@@ -143,7 +145,12 @@ export function mirrorHeldAssets(holder: AssetHolderWasm, store: AssetStore): Se
   return new Set(held);
 }
 
-function lend(holder: AssetHolderWasm, ids: readonly string[], store: AssetStore, lent: Set<string>) {
+function lend(
+  holder: AssetHolderWasm,
+  ids: readonly string[],
+  store: AssetStore,
+  lent: Set<string>,
+) {
   const blobs: Uint8Array[] = [];
   const added: string[] = [];
   for (const id of ids) {

@@ -271,7 +271,11 @@ export class Deck implements EngineHandle<Op> {
     );
   }
 
-  static fromCheckpoint(manifest: Uint8Array, chunks: ChunkSource, options: OpenOptions = {}): Deck {
+  static fromCheckpoint(
+    manifest: Uint8Array,
+    chunks: ChunkSource,
+    options: OpenOptions = {},
+  ): Deck {
     const { keys, data, lengths } = packChunks(chunks);
     return new Deck(
       call(() => WasmSlides.fromCheckpoint(manifest, keys, data, lengths)),

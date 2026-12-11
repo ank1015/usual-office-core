@@ -313,7 +313,7 @@ export async function resolveBatch(queries: Query[], read = readFile): Promise<R
       p = useDirectBinary
         ? openLatestGrids(book)
         : Promise.all([read(sheetsId(book)), loadEngines({ engines: ['sheets'] })]).then(([f]) =>
-            f ? Sheets.fromJson(f.content) : undefined,
+            f ? Sheets.fromJson(f.content, { assets: workbookAssets(book) }) : undefined,
           );
       books.set(book, p);
     }

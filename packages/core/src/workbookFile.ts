@@ -177,8 +177,10 @@ export function workbookFileAssets(file: WorkbookFile, store: AssetStore): strin
     } catch {
       throw new CoreError('invalid_file', 'A picture in the file is not its bytes.');
     }
-    if (store.put(bytes) !== asset) {
-      store.delete(asset);
+    const had = store.has(asset);
+    const put = store.put(bytes);
+    if (put !== asset) {
+      if (!had) store.delete(put);
       throw new CoreError('invalid_file', 'A picture in the file is not its bytes.');
     }
     ids.push(asset);

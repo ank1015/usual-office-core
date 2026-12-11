@@ -1055,7 +1055,8 @@ export class Sheets implements EngineHandle<Op> {
    * Throws `missingAddress` when there is no such sheet, anchor or address.
    */
   linkValue(sheet: string | undefined, at: LinkAddress): LinkValue {
-    if (sheet === undefined) throw new CoreError('missingAddress', 'A link to the sheets names a sheet.');
+    if (sheet === undefined)
+      throw new CoreError('missingAddress', 'A link to the sheets names a sheet.');
     return readJson<LinkValue>(() => this.#inner.linkValue(sheet, toJson(at)));
   }
 

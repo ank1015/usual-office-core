@@ -33,27 +33,33 @@ Word export carries the family names and lets Word substitute when a family is u
 
 ## Spreadsheet engine
 
-The shared wasm module exposes both `Document` and `Sheets`. The latter owns every grid
-in one workbook, including the dependency graph for cross-sheet formulas. The two engines
-have independent native files and operation types.
+Each content engine is its own wasm module: `Sheets` owns every grid in one workbook,
+including the dependency graph for cross-sheet formulas, beside `Document`, `Canvas` and
+`Deck`. The engines have independent native files and operation types, and each handle has the
+shape `EngineHandle` gives (`kind`, `applyPart`, `toJson`, `checkpoint`, `linkValue`, `free`).
 
-Import the spreadsheet API and its generated types from `@usual-office/core/sheets`. In a
-browser, first await `loadCore()` from `@usual-office/core`. In Node, call `loadCoreNode()`
-from `@usual-office/core/node`. Both loaders initialize the same module.
+Import the spreadsheet API and its generated types from `@usual-office/core/sheets`. First
+await `load()` from `@usual-office/core`, naming the engines needed: in a browser it fetches
+them, in Node it reads their files, and given `wasm` bytes it instantiates those. Each engine
+loads once. Asset bytes are kept in an `AssetStore`: give the workbook's store to each handle
+opened for it, or a handle has one of its own.
 
 ```ts
+import { AssetStore, load } from '@usual-office/core';
 import { Sheets, type Op } from '@usual-office/core/sheets';
 
-using book = Sheets.create();
+await load({ engines: ['sheets'] });
+const assets = new AssetStore(); // one per open workbook, shared by its tabs
+using book = Sheets.create({ assets });
 const [sheet] = book.sheets();
 if (sheet) {
   const op: Op = { type: 'setCell', sheet: sheet.id, row: 0, col: 0, input: '=6*7' };
   const { reverse } = book.apply(op);
   const view = book.readRange(sheet.id, 'A1'); // view.rows[0][0].display is "42"
-  const snapshot = book.toJson();
+  const snapshot = book.toJson(); // without asset bytes: they stay in `assets`
   const redo = book.apply(reverse).reverse;
   book.apply(redo);
-  using reopened = Sheets.fromJson(snapshot);
+  using reopened = Sheets.fromJson(snapshot, { assets });
 }
 ```
 

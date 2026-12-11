@@ -356,7 +356,11 @@ export class Canvas implements EngineHandle<Op, LinkValue> {
     );
   }
 
-  static fromCheckpoint(manifest: Uint8Array, chunks: ChunkSource, options: OpenOptions = {}): Canvas {
+  static fromCheckpoint(
+    manifest: Uint8Array,
+    chunks: ChunkSource,
+    options: OpenOptions = {},
+  ): Canvas {
     const { keys, data, lengths } = packChunks(chunks);
     return new Canvas(
       call(() => WasmCanvas.fromCheckpoint(manifest, keys, data, lengths)),

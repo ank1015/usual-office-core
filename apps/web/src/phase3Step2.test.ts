@@ -246,7 +246,7 @@ describe('Phase 3 Step 2 — Boundary & Worker Optimizations', () => {
     expect(mirror.loadingAssets.has('vid-1')).toBe(false);
   });
 
-  test('import.worker.ts and export.worker.ts load only @usual-office/core/io (zero loadCore / usual-wasm)', () => {
+  test('import.worker.ts and export.worker.ts load only @usual-office/core/io (only the io engine)', () => {
     const importWorkerSrc = readFileSync(
       new URL('./file/import.worker.ts', import.meta.url),
       'utf8',
@@ -256,12 +256,14 @@ describe('Phase 3 Step 2 — Boundary & Worker Optimizations', () => {
       'utf8',
     );
     expect(importWorkerSrc).toContain("from '@usual-office/core/io'");
-    expect(importWorkerSrc).not.toContain('loadCore');
+    expect(importWorkerSrc).toContain("load({ engines: ['io'] })");
+    expect(importWorkerSrc).not.toMatch(/'(book|docs|sheets|canvas|slides)'/);
     expect(importWorkerSrc).not.toContain("from '@usual-office/core'");
     expect(importWorkerSrc).not.toContain("from '@usual-office/core/sheets'");
 
     expect(exportWorkerSrc).toContain("from '@usual-office/core/io'");
-    expect(exportWorkerSrc).not.toContain('loadCore');
+    expect(exportWorkerSrc).toContain("load({ engines: ['io'] })");
+    expect(exportWorkerSrc).not.toMatch(/'(book|docs|sheets|canvas|slides)'/);
     // Only type-only imports from `@usual-office/core` are allowed (erased at build time).
     expect(exportWorkerSrc).not.toMatch(
       /import\s+(?!type\b)[^;]+from\s+['"]@usual-office\/core['"]/,
