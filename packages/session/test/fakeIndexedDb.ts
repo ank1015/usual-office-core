@@ -1,11 +1,9 @@
 // A minimal IndexedDB, BroadcastChannel and localStorage in memory, for tests in Node: the
 // stores, indexes, key ranges and transactions the IndexedDB backend uses, and channels between
 // the pages of one process. `installFakeIndexedDb()` gives the page a new, empty one;
-// `resetFakeIndexedDb()` puts the globals back. Either closes the page's database connection.
+// `resetFakeIndexedDb()` puts the globals back. A backend made before keeps what it had opened.
 
 import { vi } from 'vitest';
-
-import { resetDbForTests } from '../src/indexeddb/db.ts';
 
 type KeyRangeLike = {
   lower?: string;
@@ -273,10 +271,8 @@ class FakeDatabase {
   close() {}
 }
 
-/** Gives the page a new, empty IndexedDB, BroadcastChannel and localStorage, closing its
- * database connection: the backend opens the new one when next used. */
+/** Gives the page a new, empty IndexedDB, BroadcastChannel and localStorage. */
 export function installFakeIndexedDb(): void {
-  resetDbForTests();
   const dbs = new Map<string, FakeDatabase>();
   const fakeIDB = {
     open(name: string, version = 1) {
@@ -356,8 +352,7 @@ export function installFakeIndexedDb(): void {
   vi.stubGlobal('BroadcastChannel', FakeBroadcastChannel);
 }
 
-/** Closes the page's database connection and puts back the globals the fake replaced. */
+/** Puts back the globals the fake replaced. */
 export function resetFakeIndexedDb(): void {
-  resetDbForTests();
   vi.unstubAllGlobals();
 }

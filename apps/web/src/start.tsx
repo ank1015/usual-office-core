@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 
 import type { Backend } from '@usual-office/core/backend';
 import type { MoveOwn } from '@usual-office/session';
+import type { IndexedDbBackend } from '@usual-office/session/indexeddb';
 
 import { App } from './App.tsx';
 import '@usual-office/editor/fonts.css';
@@ -12,8 +13,9 @@ import { parseRoute } from './route.ts';
 
 export type StartOptions = {
   /** Where workbooks are kept: this device's (`indexedDbBackend`), or a cache of a log elsewhere
-   * (`withLocalCache(remote, indexedDbBackend(...))`). */
-  backend: Backend;
+   * (`withLocalCache(remote, indexedDbBackend(...))`). One that tells when its database waits for
+   * other pages to upgrade (`upgradeBlocked`, `onUpgradeBlocked`) has the page ask them to close. */
+  backend: Backend & Partial<Pick<IndexedDbBackend, 'upgradeBlocked' | 'onUpgradeBlocked'>>;
   /** Moves own changes past others' (CHANGE-LOG-003), for a backend shared with others. */
   move?: MoveOwn;
   /** Done once `move` is ready: no workbook is opened before, for a host that loads it later. */

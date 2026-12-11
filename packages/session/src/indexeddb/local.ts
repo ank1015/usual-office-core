@@ -47,12 +47,11 @@ import {
   chunkKey,
   CHUNKS,
   contentKey,
-  databaseName,
   deleteByIndex,
+  type Database,
   LOGS,
   logKey,
   logRange,
-  run,
   VERSIONS,
   WORKBOOKS,
 } from './db.ts';
@@ -513,8 +512,13 @@ async function sha256(bytes: Uint8Array): Promise<string> {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-async function putAsset(book: string, asset: string, bytes: Uint8Array): Promise<void> {
-  await run(
+async function putAsset(
+  db: Database,
+  book: string,
+  asset: string,
+  bytes: Uint8Array,
+): Promise<void> {
+  await db.run(
     'readwrite',
     (tx) => {
       tx.objectStore(ASSETS).put({
@@ -531,8 +535,12 @@ async function putAsset(book: string, asset: string, bytes: Uint8Array): Promise
   );
 }
 
-async function getAsset(book: string, asset: string): Promise<Uint8Array | undefined> {
-  const record = await run(
+async function getAsset(
+  db: Database,
+  book: string,
+  asset: string,
+): Promise<Uint8Array | undefined> {
+  const record = await db.run(
     'readonly',
     (tx) => {
       const req: IDBRequest<AssetRecord | undefined> = tx
@@ -545,9 +553,9 @@ async function getAsset(book: string, asset: string): Promise<Uint8Array | undef
   return record && new Uint8Array(await record.bytes.arrayBuffer());
 }
 
-function hasAssets(book: string, ids: readonly string[]): Promise<Set<string>> {
+function hasAssets(db: Database, book: string, ids: readonly string[]): Promise<Set<string>> {
   if (!ids.length) return Promise.resolve(new Set());
-  return run(
+  return db.run(
     'readonly',
     (tx) => {
       const store = tx.objectStore(ASSETS);
@@ -572,9 +580,9 @@ async function each<T>(items: readonly T[], job: (item: T) => Promise<void>): Pr
  * its log name (CHANGE-ASSET-001), except those put a short while ago, which a change about to be
  * committed may name. Nothing is deleted while a binary checkpoint's assets are not known.
  */
-export async function pruneAssets(book: string): Promise<string[]> {
+export async function pruneAssets(db: Database, book: string): Promise<string[]> {
   const now = Date.now();
-  return run(
+  return db.run(
     'readwrite',
     (tx) => {
       const checkpoints: IDBRequest<CheckpointRecord[]> = tx
@@ -611,75 +619,6 @@ export async function pruneAssets(book: string): Promise<string[]> {
   );
 }
 
-// Who is told of what: this page's logs of a workbook and its other pages', of the changes
-// accepted; the backend's watchers, of the list changing.
-
-type LogMessage = { book: string; accepted: Accepted[] };
-type Follower = { session: object; listener: (accepted: readonly Accepted[]) => void };
-const followers = new Map<string, Set<Follower>>();
-let logChannel: BroadcastChannel | undefined;
-const watchers = new Set<() => void>();
-let listChannel: BroadcastChannel | undefined;
-
-function tell(book: string, accepted: Accepted[], from?: object) {
-  for (const follower of followers.get(book) ?? [])
-    if (follower.session !== from) follower.listener(structuredClone(accepted));
-}
-
-function listenToLogs(): BroadcastChannel {
-  if (!logChannel) {
-    logChannel = new BroadcastChannel(`${databaseName()}:log`);
-    logChannel.addEventListener('message', ({ data }: MessageEvent<LogMessage>) =>
-      tell(data.book, data.accepted),
-    );
-  }
-  return logChannel;
-}
-
-function listenToList(): BroadcastChannel {
-  if (!listChannel) {
-    listChannel = new BroadcastChannel(`${databaseName()}:list`);
-    listChannel.addEventListener('message', () => {
-      for (const watcher of watchers) watcher();
-    });
-  }
-  return listChannel;
-}
-
-/** Tells this page's logs, and the device's other pages, of changes a workbook accepted. */
-function told(book: string, entries: Accepted[], from?: object) {
-  const message: LogMessage = { book, accepted: entries };
-  // BroadcastChannel sends only to listeners in this origin.
-  // oxlint-disable-next-line unicorn/require-post-message-target-origin
-  listenToLogs().postMessage(message);
-  tell(book, entries, from);
-  listChanged();
-}
-
-/** Tells the watchers of the list here and in the device's other pages that it changed. */
-export function listChanged(): void {
-  // oxlint-disable-next-line unicorn/require-post-message-target-origin
-  listenToList().postMessage(null);
-  for (const watcher of watchers) watcher();
-}
-
-/** Calls `listener` when the list of workbooks may have changed, here or in another page. */
-export function watchList(listener: () => void): () => void {
-  listenToList();
-  watchers.add(listener);
-  return () => {
-    watchers.delete(listener);
-  };
-}
-
-/** Lets go of the channels between pages: a test's page that drops its database. */
-export function closeChannels(): void {
-  logChannel?.close();
-  listChannel?.close();
-  logChannel = undefined;
-  listChannel = undefined;
-}
-
 /** A content to fold, from JSON or a binary checkpoint. */
 type Fold = {
   of: string;
@@ -694,7 +633,9 @@ type Fold = {
 export class LocalSession implements WorkbookLog {
   readonly id: string;
   readonly assets: BackendAssets;
-  #follows = new Set<Follower>();
+  readonly #db: Database;
+  /** Ways to stop this log's followers. */
+  #follows = new Set<() => void>();
   /** The log this workbook follows, if any (CHANGE-BACKEND-003). */
   #up: Upstream | undefined;
   #unfollowUp: (() => void) | undefined;
@@ -703,8 +644,10 @@ export class LocalSession implements WorkbookLog {
   /** The upstream pull of a workbook the device has, while it opens from the device's copy. */
   #pulling: Promise<void> | undefined;
 
-  /** `upstream`: the log elsewhere this device keeps a copy of, if any (CHANGE-BACKEND-003). */
-  constructor(id: string, upstream?: Upstream) {
+  /** The log of workbook `id` in `db`. `upstream`: the log elsewhere this device keeps a copy
+   * of, if any (CHANGE-BACKEND-003). */
+  constructor(db: Database, id: string, upstream?: Upstream) {
+    this.#db = db;
     this.id = id;
     this.#up = upstream;
     this.assets = {
@@ -712,23 +655,23 @@ export class LocalSession implements WorkbookLog {
       // the workbook is seeded or a change naming them is committed.
       put: async (bytes) => {
         const asset = await sha256(bytes);
-        await putAsset(this.id, asset, bytes);
+        await putAsset(this.#db, this.id, asset, bytes);
         await this.#up?.assets.put(bytes).catch(() => undefined);
         return asset;
       },
       get: async (asset) => {
-        const kept = await getAsset(this.id, asset);
+        const kept = await getAsset(this.#db, this.id, asset);
         if (kept || !this.#up) return kept;
         const bytes = await this.#up.assets.get(asset).catch(() => undefined);
-        if (bytes) await putAsset(this.id, asset, bytes);
+        if (bytes) await putAsset(this.#db, this.id, asset, bytes);
         return bytes;
       },
-      has: (ids) => hasAssets(this.id, ids),
+      has: (ids) => hasAssets(this.#db, this.id, ids),
     };
   }
 
   async #record(): Promise<BookRecord | DeletedBook | undefined> {
-    return run(
+    return this.#db.run(
       'readonly',
       (tx) => {
         const req: IDBRequest<BookRecord | DeletedBook | undefined> = tx
@@ -748,7 +691,7 @@ export class LocalSession implements WorkbookLog {
       else await this.#pull(this.#up, local);
     }
     await load({ engines: ['book'] });
-    const read = await run(
+    const read = await this.#db.run(
       'readonly',
       (tx) => {
         let record: BookRecord | undefined;
@@ -788,7 +731,7 @@ export class LocalSession implements WorkbookLog {
   /** An engine's checkpoint record, its chunks, and the revision its content is at. */
   async #read(of: string) {
     const owner = contentKey(this.id, of);
-    const read = await run(
+    const read = await this.#db.run(
       'readonly',
       (tx) => {
         const book: IDBRequest<BookRecord | DeletedBook | undefined> = tx
@@ -853,56 +796,58 @@ export class LocalSession implements WorkbookLog {
     });
     let removed = false;
     const result = await new Promise<CommitResult>((resolve, reject) => {
-      void run(
-        'readwrite',
-        (tx) => {
-          const fail = failed(tx, reject);
-          const workbooks = tx.objectStore(WORKBOOKS);
-          let answer: CommitResult | undefined;
-          const req: IDBRequest<BookRecord | DeletedBook | undefined> = workbooks.get(
-            bookKey(this.id),
-          );
-          req.onsuccess = () => {
-            const record = req.result;
-            if (!isBook(record)) return fail(new Error('Open the workbook before changing it.'));
-            if (record.revision !== revision) {
-              const after: IDBRequest<LogRecord[]> = tx
-                .objectStore(LOGS)
-                .getAll(logAfter(this.id, revision));
-              after.onsuccess = () => {
-                answer =
-                  after.result[0]?.revision === revision + 1
-                    ? { behind: after.result.map(entryOf) }
-                    : { folded: true };
-              };
-              return;
-            }
-            try {
-              removed = writeEntries(tx, this.id, record, entries);
-              answer = { accepted: revision + 1 };
-            } catch (error) {
-              const message = error instanceof Error ? error.message : String(error);
-              tx.abort();
-              resolve({ refused: { part: 0, code: 'refused', message } });
-            }
-          };
-          return () => answer;
-        },
-        [WORKBOOKS, CHECKPOINTS, CHUNKS, LOGS, VERSIONS],
-        { durability: 'strict' },
-      ).then((answer) => {
-        if (answer) resolve(answer);
-      }, reject);
+      void this.#db
+        .run(
+          'readwrite',
+          (tx) => {
+            const fail = failed(tx, reject);
+            const workbooks = tx.objectStore(WORKBOOKS);
+            let answer: CommitResult | undefined;
+            const req: IDBRequest<BookRecord | DeletedBook | undefined> = workbooks.get(
+              bookKey(this.id),
+            );
+            req.onsuccess = () => {
+              const record = req.result;
+              if (!isBook(record)) return fail(new Error('Open the workbook before changing it.'));
+              if (record.revision !== revision) {
+                const after: IDBRequest<LogRecord[]> = tx
+                  .objectStore(LOGS)
+                  .getAll(logAfter(this.id, revision));
+                after.onsuccess = () => {
+                  answer =
+                    after.result[0]?.revision === revision + 1
+                      ? { behind: after.result.map(entryOf) }
+                      : { folded: true };
+                };
+                return;
+              }
+              try {
+                removed = writeEntries(tx, this.id, record, entries);
+                answer = { accepted: revision + 1 };
+              } catch (error) {
+                const message = error instanceof Error ? error.message : String(error);
+                tx.abort();
+                resolve({ refused: { part: 0, code: 'refused', message } });
+              }
+            };
+            return () => answer;
+          },
+          [WORKBOOKS, CHECKPOINTS, CHUNKS, LOGS, VERSIONS],
+          { durability: 'strict' },
+        )
+        .then((answer) => {
+          if (answer) resolve(answer);
+        }, reject);
     });
     if ('accepted' in result) {
-      told(this.id, entries, this);
-      if (removed) await pruneAssets(this.id).catch(() => undefined);
+      this.#db.told(this.id, entries, this);
+      if (removed) await pruneAssets(this.#db, this.id).catch(() => undefined);
     }
     return result;
   }
 
   async changesAfter(revision: number): Promise<Accepted[] | undefined> {
-    const { after, latest } = await run(
+    const { after, latest } = await this.#db.run(
       'readonly',
       (tx) => {
         const log: IDBRequest<LogRecord[]> = tx
@@ -930,16 +875,13 @@ export class LocalSession implements WorkbookLog {
   }
 
   follow(listener: (accepted: readonly Accepted[]) => void): () => void {
-    listenToLogs();
-    const follower = { session: this, listener };
-    const all = followers.get(this.id) ?? new Set();
-    followers.set(this.id, all);
-    all.add(follower);
-    this.#follows.add(follower);
-    return () => {
-      all.delete(follower);
-      this.#follows.delete(follower);
+    const unfollow = this.#db.follow(this.id, this, listener);
+    const stop = () => {
+      unfollow();
+      this.#follows.delete(stop);
     };
+    this.#follows.add(stop);
+    return stop;
   }
 
   /** `WorkbookLog.fold`: JSON contents (a binary checkpoint beside the JSON is kept instead). */
@@ -981,7 +923,7 @@ export class LocalSession implements WorkbookLog {
    */
   async #fold(revision: number, items: Fold[]): Promise<void> {
     const now = Date.now();
-    await run(
+    await this.#db.run(
       'readwrite',
       (tx) => {
         const workbooks = tx.objectStore(WORKBOOKS);
@@ -1062,7 +1004,7 @@ export class LocalSession implements WorkbookLog {
 
   /** `WorkbookLog.versions`: the versions kept of an engine's content, newest first. */
   async versions(of: string): Promise<Version[]> {
-    const records = await run(
+    const records = await this.#db.run(
       'readonly',
       (tx) => {
         const req: IDBRequest<VersionRecord[]> = tx
@@ -1079,7 +1021,7 @@ export class LocalSession implements WorkbookLog {
   /** `WorkbookLog.saveVersion`: keeps a version of an engine's content now, unless it is the
    * newest's; answers the versions. */
   async saveVersion(of: string, content: { json: string; assets?: CanvasAsset[] }) {
-    return run(
+    return this.#db.run(
       'readwrite',
       (tx) => {
         let versions: Version[] = [];
@@ -1101,8 +1043,7 @@ export class LocalSession implements WorkbookLog {
   }
 
   async [Symbol.asyncDispose]() {
-    for (const follower of this.#follows) followers.get(this.id)?.delete(follower);
-    this.#follows.clear();
+    for (const stop of this.#follows) stop();
     this.#unfollowUp?.();
     this.#unfollowUp = undefined;
     try {
@@ -1141,7 +1082,7 @@ export class LocalSession implements WorkbookLog {
     await each(
       named.filter((asset) => !have.has(asset)),
       async (asset) => {
-        const bytes = await getAsset(this.id, asset);
+        const bytes = await getAsset(this.#db, this.id, asset);
         if (bytes) await up.assets.put(bytes);
       },
     );
@@ -1151,12 +1092,12 @@ export class LocalSession implements WorkbookLog {
   #fetchAssets(up: Upstream, named: readonly string[]): void {
     if (!named.length) return;
     void (async () => {
-      const have = await hasAssets(this.id, named);
+      const have = await hasAssets(this.#db, this.id, named);
       await each(
         named.filter((asset) => !have.has(asset)),
         async (asset) => {
           const bytes = await up.assets.get(asset).catch(() => undefined);
-          if (bytes) await putAsset(this.id, asset, bytes);
+          if (bytes) await putAsset(this.#db, this.id, asset, bytes);
         },
       );
     })().catch(() => undefined);
@@ -1227,7 +1168,7 @@ export class LocalSession implements WorkbookLog {
     const contents: Record<string, number> = { book: revision };
     for (const c of snapshot.contents) contents[c.of] = c.revision;
     const now = Date.now();
-    await run(
+    await this.#db.run(
       'readwrite',
       (tx) => {
         const workbooks = tx.objectStore(WORKBOOKS);
@@ -1272,7 +1213,7 @@ export class LocalSession implements WorkbookLog {
       [WORKBOOKS, CHECKPOINTS, CHUNKS, LOGS, VERSIONS],
       { durability: 'relaxed' },
     );
-    listChanged();
+    this.#db.listChanged();
   }
 
   /**
@@ -1298,7 +1239,7 @@ export class LocalSession implements WorkbookLog {
     let kept: Accepted[] = [];
     let follows = true;
     let removed = false;
-    await run(
+    await this.#db.run(
       'readwrite',
       (tx) => {
         const req: IDBRequest<BookRecord | DeletedBook | undefined> = tx
@@ -1324,8 +1265,8 @@ export class LocalSession implements WorkbookLog {
       { durability: 'relaxed' },
     );
     if (kept.length) {
-      told(this.id, kept, from);
-      if (removed) await pruneAssets(this.id).catch(() => undefined);
+      this.#db.told(this.id, kept, from);
+      if (removed) await pruneAssets(this.#db, this.id).catch(() => undefined);
     }
     return follows;
   }

@@ -2,25 +2,9 @@
 // updates, active chunked binary checkpoints, logs, versions, and assets never scan or rewrite
 // unrelated data.
 
+import type { Accepted } from '@usual-office/core/backend';
+
 export const DB_VERSION = 3;
-
-/** The database this page keeps workbooks in, and the IndexedDB it is opened from: one per page
- * (`indexedDbBackend` names it), as a page is one device. */
-let database: { name: string; factory: () => IDBFactory } | undefined;
-
-/** Names the page's database. A page keeps one: naming another once it is open is refused. */
-export function useDatabase(name: string, factory: () => IDBFactory = () => indexedDB): void {
-  if (database && database.name !== name && (connected || opening)) {
-    throw new Error(`This page keeps its workbooks in ${database.name}, not ${name}.`);
-  }
-  database = { name, factory };
-}
-
-/** The page's database name; the channels between its pages are named after it. */
-export function databaseName(): string {
-  if (!database) throw new Error('No database: make the backend with indexedDbBackend({ name }).');
-  return database.name;
-}
 
 export const WORKBOOKS = 'workbooks';
 export const CHECKPOINTS = 'checkpoints';
@@ -33,40 +17,6 @@ export const BY_BOOK = 'by_book';
 export const BY_OWNER = 'by_owner';
 
 export const ALL_STORES = [WORKBOOKS, CHECKPOINTS, CHUNKS, LOGS, VERSIONS, ASSETS] as const;
-
-// The open connection, so a page being closed can start its last write before it returns.
-let connected: IDBDatabase | undefined;
-
-/** The open connection, if any: a closing page writes through it without waiting. */
-export function connection(): IDBDatabase | undefined {
-  return connected;
-}
-let opening: Promise<IDBDatabase> | undefined;
-let upgradeBlocked = false;
-const upgradeListeners = new Set<() => void>();
-
-export function isUpgradeBlocked(): boolean {
-  return upgradeBlocked;
-}
-
-export function subscribeToUpgrade(listener: () => void): () => void {
-  upgradeListeners.add(listener);
-  return () => upgradeListeners.delete(listener);
-}
-
-function setUpgradeBlocked(blocked: boolean) {
-  if (upgradeBlocked === blocked) return;
-  upgradeBlocked = blocked;
-  for (const listener of upgradeListeners) listener();
-}
-
-/** Closes any cached connection handle so unit tests can run against a fresh IndexedDB instance. */
-export function resetDbForTests(): void {
-  connected?.close();
-  connected = undefined;
-  opening = undefined;
-  upgradeBlocked = false;
-}
 
 /** v2's per-tab metadata, dropped in v3: the book record has it all. */
 const V2_TABS = 'tabs';
@@ -120,49 +70,188 @@ export function upgrade(db: IDBDatabase, from: number, tx?: IDBTransaction | nul
   }
 }
 
-function open(): Promise<IDBDatabase> {
-  opening ??= new Promise((resolve, reject) => {
-    const request = (database?.factory() ?? indexedDB).open(databaseName(), DB_VERSION);
-    request.addEventListener('upgradeneeded', (event) =>
-      upgrade(request.result, event.oldVersion, request.transaction),
-    );
-    // Keep this request pending so closing the other tab lets it finish without a retry.
-    request.addEventListener('blocked', () => setUpgradeBlocked(true));
-    request.addEventListener('success', () => {
-      const db = request.result;
-      db.addEventListener('versionchange', () => {
-        db.close();
-        connected = undefined;
-        opening = undefined;
-      });
-      setUpgradeBlocked(false);
-      connected = db;
-      resolve(db);
-    });
-    request.addEventListener('error', () => {
-      opening = undefined;
-      setUpgradeBlocked(false);
-      reject(request.error);
-    });
-  });
-  return opening;
-}
+type LogMessage = { book: string; accepted: Accepted[] };
+type Follower = { session: object; listener: (accepted: readonly Accepted[]) => void };
 
-export function run<T>(
-  mode: IDBTransactionMode,
-  fn: (tx: IDBTransaction) => () => T,
-  stores: readonly string[],
-  options?: IDBTransactionOptions,
-) {
-  const storeList = [...stores];
-  const start = (db: IDBDatabase) =>
-    new Promise<T>((resolve, reject) => {
-      const tx = db.transaction(storeList, mode, options);
-      const result = fn(tx);
-      tx.addEventListener('complete', () => resolve(result()));
-      tx.addEventListener('abort', () => reject(tx.error ?? new Error('File transaction aborted')));
+/**
+ * One database on the device, by name, and everything kept for it while the page has it open:
+ * its connection, whether an upgrade waits on other pages, the page's logs that follow its
+ * workbooks, the watchers of its list, and the channels to the device's other pages, named after
+ * it. Each backend has its own, so databases of other names are kept apart.
+ */
+export class Database {
+  readonly name: string;
+  readonly #factory: () => IDBFactory;
+  /** The open connection, so a page being closed can start its last write before it returns. */
+  #connected: IDBDatabase | undefined;
+  #opening: Promise<IDBDatabase> | undefined;
+  #blocked = false;
+  readonly #blockedListeners = new Set<() => void>();
+  readonly #followers = new Map<string, Set<Follower>>();
+  readonly #watchers = new Set<() => void>();
+  #logChannel: BroadcastChannel | undefined;
+  #listChannel: BroadcastChannel | undefined;
+
+  /** `factory`: where IndexedDB comes from, the page's `indexedDB` by default. */
+  constructor(name: string, factory: () => IDBFactory = () => indexedDB) {
+    this.name = name;
+    this.#factory = factory;
+  }
+
+  /** Whether opening waits for other pages to let go of an older version. */
+  get upgradeBlocked(): boolean {
+    return this.#blocked;
+  }
+
+  /** Calls `listener` when `upgradeBlocked` changes. Answers a way to stop. */
+  onUpgradeBlocked(listener: () => void): () => void {
+    this.#blockedListeners.add(listener);
+    return () => {
+      this.#blockedListeners.delete(listener);
+    };
+  }
+
+  #setBlocked(blocked: boolean) {
+    if (this.#blocked === blocked) return;
+    this.#blocked = blocked;
+    for (const listener of this.#blockedListeners) listener();
+  }
+
+  #open(): Promise<IDBDatabase> {
+    if (this.#opening) return this.#opening;
+    const opening = new Promise<IDBDatabase>((resolve, reject) => {
+      const request = this.#factory().open(this.name, DB_VERSION);
+      request.addEventListener('upgradeneeded', (event) =>
+        upgrade(request.result, event.oldVersion, request.transaction),
+      );
+      // Keep this request pending so closing the other tab lets it finish without a retry.
+      request.addEventListener('blocked', () => this.#setBlocked(true));
+      request.addEventListener('success', () => {
+        const db = request.result;
+        this.#setBlocked(false);
+        // Closed while it opened: the uses waiting start their transactions, then it closes.
+        if (this.#opening !== opening) {
+          resolve(db);
+          queueMicrotask(() => db.close());
+          return;
+        }
+        db.addEventListener('versionchange', () => {
+          db.close();
+          if (this.#connected !== db) return;
+          this.#connected = undefined;
+          this.#opening = undefined;
+        });
+        this.#connected = db;
+        resolve(db);
+      });
+      request.addEventListener('error', () => {
+        if (this.#opening === opening) this.#opening = undefined;
+        this.#setBlocked(false);
+        reject(request.error);
+      });
     });
-  return connected ? start(connected) : open().then(start);
+    this.#opening = opening;
+    return opening;
+  }
+
+  /** Runs `fn` in a transaction over `stores`, answering what it gives once it is complete. */
+  run<T>(
+    mode: IDBTransactionMode,
+    fn: (tx: IDBTransaction) => () => T,
+    stores: readonly string[],
+    options?: IDBTransactionOptions,
+  ): Promise<T> {
+    const storeList = [...stores];
+    const start = (db: IDBDatabase) =>
+      new Promise<T>((resolve, reject) => {
+        const tx = db.transaction(storeList, mode, options);
+        const result = fn(tx);
+        tx.addEventListener('complete', () => resolve(result()));
+        tx.addEventListener('abort', () =>
+          reject(tx.error ?? new Error('File transaction aborted')),
+        );
+      });
+    return this.#connected ? start(this.#connected) : this.#open().then(start);
+  }
+
+  /** Tells this page's logs of `book`, but `from`, of changes it accepted. */
+  #tell(book: string, accepted: Accepted[], from?: object) {
+    for (const follower of this.#followers.get(book) ?? [])
+      if (follower.session !== from) follower.listener(structuredClone(accepted));
+  }
+
+  #logs(): BroadcastChannel {
+    if (!this.#logChannel) {
+      this.#logChannel = new BroadcastChannel(`${this.name}:log`);
+      this.#logChannel.addEventListener('message', ({ data }: MessageEvent<LogMessage>) =>
+        this.#tell(data.book, data.accepted),
+      );
+    }
+    return this.#logChannel;
+  }
+
+  #list(): BroadcastChannel {
+    if (!this.#listChannel) {
+      this.#listChannel = new BroadcastChannel(`${this.name}:list`);
+      this.#listChannel.addEventListener('message', () => {
+        for (const watcher of this.#watchers) watcher();
+      });
+    }
+    return this.#listChannel;
+  }
+
+  /** Tells this page's logs of `book` but `from`, and the device's other pages, of changes it
+   * accepted. */
+  told(book: string, accepted: Accepted[], from?: object): void {
+    const message: LogMessage = { book, accepted };
+    // BroadcastChannel sends only to listeners in this origin.
+    // oxlint-disable-next-line unicorn/require-post-message-target-origin
+    this.#logs().postMessage(message);
+    this.#tell(book, accepted, from);
+    this.listChanged();
+  }
+
+  /** Calls `listener` with the changes `book` accepts here or in another page, but those
+   * `session` commits itself. Answers a way to stop. */
+  follow(book: string, session: object, listener: Follower['listener']): () => void {
+    this.#logs();
+    const follower = { session, listener };
+    const all = this.#followers.get(book) ?? new Set();
+    this.#followers.set(book, all);
+    all.add(follower);
+    return () => {
+      all.delete(follower);
+      if (!all.size && this.#followers.get(book) === all) this.#followers.delete(book);
+    };
+  }
+
+  /** Tells the watchers of the list here and in the device's other pages that it changed. */
+  listChanged(): void {
+    // oxlint-disable-next-line unicorn/require-post-message-target-origin
+    this.#list().postMessage(null);
+    for (const watcher of this.#watchers) watcher();
+  }
+
+  /** Calls `listener` when the list of workbooks may have changed, here or in another page. */
+  watchList(listener: () => void): () => void {
+    this.#list();
+    this.#watchers.add(listener);
+    return () => {
+      this.#watchers.delete(listener);
+    };
+  }
+
+  /** Lets go of the connection and the channels to other pages. A later use opens them again. */
+  close(): void {
+    this.#connected?.close();
+    this.#connected = undefined;
+    this.#opening = undefined;
+    this.#setBlocked(false);
+    this.#logChannel?.close();
+    this.#listChannel?.close();
+    this.#logChannel = undefined;
+    this.#listChannel = undefined;
+  }
 }
 
 /**

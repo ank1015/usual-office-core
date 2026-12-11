@@ -7,7 +7,7 @@ import { indexedDbBackend } from '../src/indexeddb/backend.ts';
 import { memoryBackend } from '../src/memory.ts';
 import { installFakeIndexedDb, resetFakeIndexedDb } from './fakeIndexedDb.ts';
 
-/** A new, empty database for each check: the page's, as the tests' setup names it. */
+/** A new, empty database for each check. */
 function freshIndexedDb() {
   installFakeIndexedDb();
   return indexedDbBackend({ name: 'usual-office-documents' });

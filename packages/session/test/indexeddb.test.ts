@@ -1,8 +1,9 @@
 // The IndexedDB backend beyond the backend contract (`backends.test.ts`): a session over it that
 // folds binary checkpoints and recovers kept changes, asset bytes kept and let go, the list
-// watched from another page, and the upgrade from the database the app shipped (v2).
+// watched from another page, databases of two names kept apart on one page, and the upgrade
+// from the database the app shipped (v2).
 
-import { afterAll, afterEach, expect, test, vi } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 
 import { Document } from '@usual-office/core';
 import { Canvas } from '@usual-office/core/canvas';
@@ -12,7 +13,7 @@ import type { BookValue, Change } from '@usual-office/core/book';
 import { Sheets } from '@usual-office/core/sheets';
 
 import { withLocalCache } from '../src/cache.ts';
-import { indexedDbBackend } from '../src/indexeddb/backend.ts';
+import { indexedDbBackend, type IndexedDbOptions } from '../src/indexeddb/backend.ts';
 import { DB_VERSION, upgrade } from '../src/indexeddb/db.ts';
 import { pageKeep } from '../src/indexeddb/pageKeep.ts';
 import { memoryBackend } from '../src/memory.ts';
@@ -20,7 +21,19 @@ import { openWorkbook } from '../src/session.ts';
 import { installFakeIndexedDb, resetFakeIndexedDb } from './fakeIndexedDb.ts';
 import { fakeLocks, fakeStorage } from './fakeLocks.ts';
 
-afterEach(resetFakeIndexedDb);
+/** The backends a test made, closed after it. */
+const made: { close(): void }[] = [];
+afterEach(() => {
+  for (const backend of made.splice(0)) backend.close();
+  resetFakeIndexedDb();
+});
+
+/** A backend closed after the test. */
+const backendOf = (options: IndexedDbOptions) => {
+  const backend = indexedDbBackend(options);
+  made.push(backend);
+  return backend;
+};
 
 const NAME = 'usual-office-documents';
 const ana = { id: 'u1', kind: 'person', name: 'Ana' } as const;
@@ -42,7 +55,7 @@ function workbook(id: string, ...tabs: string[]) {
 
 const fresh = () => {
   installFakeIndexedDb();
-  return indexedDbBackend({ name: NAME });
+  return backendOf({ name: NAME });
 };
 
 const text = (doc: Document | undefined) =>
@@ -314,26 +327,11 @@ test('deleting a workbook deletes its content, versions and assets', async () =>
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
 
-/** Each page's way to close its connection. */
-const closers: (() => void)[] = [];
-afterAll(() => {
-  for (const close of closers) close();
-  vi.resetModules();
-});
-
 test('a page’s list watcher is told of what another page of the device creates, changes, opens and deletes', async () => {
   installFakeIndexedDb();
-  const factory = globalThis.indexedDB;
-  const page = async () => {
-    vi.resetModules();
-    const core = await import('@usual-office/core');
-    await core.load({ engines: ['book'] });
-    const { indexedDbBackend: make } = await import('../src/indexeddb/backend.ts');
-    closers.push((await import('../src/indexeddb/db.ts')).resetDbForTests);
-    return make({ name: NAME, indexedDB: () => factory });
-  };
-  const one = await page();
-  const two = await page();
+  // Two backends of one name: two pages of the device.
+  const one = backendOf({ name: NAME });
+  const two = backendOf({ name: NAME });
   let told = 0;
   const stop = two.watch(() => told++);
   const { book, contents } = workbook('w-watched', 'x1');
@@ -356,6 +354,105 @@ test('a page’s list watcher is told of what another page of the device creates
     await settle();
     expect(told).toBeGreaterThan(at);
   }
+  stop();
+});
+
+test('databases of two names on one page keep their own workbooks and lists, and tell only their own watchers and logs', async () => {
+  installFakeIndexedDb();
+  const one = backendOf({ name: 'app-one' });
+  const two = backendOf({ name: 'app-two' });
+  const told = { one: 0, two: 0 };
+  const stops = [one.watch(() => told.one++), two.watch(() => told.two++)];
+  const first = workbook('w-one', 'one-1');
+  await one.create(first.book, first.contents);
+  await settle();
+  expect(told).toEqual({ one: told.one, two: 0 });
+  expect(told.one).toBeGreaterThan(0);
+
+  // A workbook of the same ID in the other: each keeps its own.
+  const second = workbook('w-one', 'two-1');
+  second.book.name = 'Other';
+  await two.create(second.book, second.contents);
+  await settle();
+  expect(told.two).toBeGreaterThan(0);
+  expect((await one.list()).map((w) => [w.id, w.name, w.tabs?.map((t) => t.id)])).toEqual([
+    ['w-one', 'Notes', ['one-1']],
+  ]);
+  expect((await two.list()).map((w) => [w.id, w.name, w.tabs?.map((t) => t.id)])).toEqual([
+    ['w-one', 'Other', ['two-1']],
+  ]);
+
+  // A change one's log accepts is not told to the other's log of the same ID, nor its watchers.
+  await using logOne = one.open('w-one');
+  await using logTwo = two.open('w-one');
+  await logOne.open();
+  await logTwo.open();
+  const followed = { one: 0, two: 0 };
+  const sameOne = one.open('w-one');
+  sameOne.follow(() => followed.one++);
+  logTwo.follow(() => followed.two++);
+  const atTwo = told.two;
+  expect(
+    await logOne.commit(0, [
+      change('c1', [{ kind: 'book', ops: [{ type: 'renameBook', name: 'Renamed' }] }]),
+    ]),
+  ).toEqual({ accepted: 1 });
+  await settle();
+  expect(followed).toEqual({ one: 1, two: 0 });
+  expect(told.two).toBe(atTwo);
+  expect((await one.list())[0]?.name).toBe('Renamed');
+  expect((await two.list())[0]).toMatchObject({ name: 'Other', revision: 0 });
+  await sameOne[Symbol.asyncDispose]();
+
+  // Deleting from one leaves the other's.
+  await one.delete('w-one');
+  expect(await one.list()).toEqual([]);
+  expect((await two.list()).map((w) => w.id)).toEqual(['w-one']);
+  for (const stop of stops) stop();
+});
+
+test('an upgrade waiting for other pages is told by its own backend only', async () => {
+  installFakeIndexedDb();
+  const fake = globalThis.indexedDB;
+  // Opening is blocked by another page until `release`.
+  let release: (() => void) | undefined;
+  const blocked = {
+    open(name: string, version: number) {
+      let real: IDBOpenDBRequest | undefined;
+      const listeners: [string, (event: unknown) => void][] = [];
+      queueMicrotask(() => {
+        for (const [type, listener] of listeners) if (type === 'blocked') listener({});
+      });
+      release = () => {
+        real = fake.open(name, version);
+        for (const [type, listener] of listeners) real.addEventListener(type, listener);
+      };
+      return {
+        get result() {
+          return real?.result;
+        },
+        get transaction() {
+          return real?.transaction ?? null;
+        },
+        get error() {
+          return real?.error ?? null;
+        },
+        addEventListener: (type: string, listener: (event: unknown) => void) =>
+          listeners.push([type, listener]),
+      };
+    },
+  };
+  const waiting = backendOf({ name: 'waiting', indexedDB: () => blocked as unknown as IDBFactory });
+  const other = backendOf({ name: 'other' });
+  let told = 0;
+  const stop = waiting.onUpgradeBlocked(() => told++);
+  const listed = waiting.list();
+  expect(await other.list()).toEqual([]);
+  await settle();
+  expect([waiting.upgradeBlocked, other.upgradeBlocked, told]).toEqual([true, false, 1]);
+  release?.();
+  expect(await listed).toEqual([]);
+  expect([waiting.upgradeBlocked, told]).toEqual([false, 2]);
   stop();
 });
 
@@ -416,7 +513,7 @@ test('[storage] the database the app shipped (v2) is upgraded: the tabs store go
     tx.addEventListener('complete', () => resolve());
   });
 
-  const backend = indexedDbBackend({ name: NAME });
+  const backend = backendOf({ name: NAME });
   const [listed] = await backend.list();
   expect(listed).toMatchObject({ id: 'w-old', openedAt: now });
   expect(listed?.tabs?.map((t) => t.id)).toEqual(['o1', 'o2']);

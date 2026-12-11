@@ -1,6 +1,6 @@
 // Workbooks kept on the device, in IndexedDB (spec/changes "The backend", decision 0038): each
 // workbook's log, its engines' checkpoints, versions and asset bytes, in the database the
-// backend names. A page keeps one database, as a page is one device.
+// backend names. Backends of other names, or over another IndexedDB, keep apart on one page.
 
 import type {
   CachingBackend,
@@ -17,19 +17,16 @@ import {
   BY_BOOK,
   CHECKPOINTS,
   CHUNKS,
+  Database,
   deleteByIndex,
   LOGS,
   logRange,
-  run,
-  useDatabase,
   VERSIONS,
   WORKBOOKS,
 } from './db.ts';
 import {
   isBook,
-  listChanged,
   LocalSession,
-  watchList,
   type BookRecord,
   type CheckpointRecord,
   type ChunkRecord,
@@ -61,16 +58,37 @@ const summaryOf = (r: BookRecord): WorkbookSummary => ({
 });
 
 export class IndexedDbBackend implements CachingBackend {
-  readonly name: string;
+  readonly #db: Database;
 
   constructor({ name, indexedDB: factory }: IndexedDbOptions) {
-    this.name = name;
-    useDatabase(name, factory);
+    this.#db = new Database(name, factory);
+  }
+
+  /** The database's name. */
+  get name(): string {
+    return this.#db.name;
+  }
+
+  /** Whether the database waits for the device's other pages to close, or reload, before it
+   * upgrades: until they do, nothing opens. */
+  get upgradeBlocked(): boolean {
+    return this.#db.upgradeBlocked;
+  }
+
+  /** Calls `listener` when `upgradeBlocked` changes. Answers a way to stop. */
+  onUpgradeBlocked(listener: () => void): () => void {
+    return this.#db.onUpgradeBlocked(listener);
+  }
+
+  /** Lets go of the database's connection and the channels to the device's other pages. Using
+   * the backend again opens them again. */
+  close(): void {
+    this.#db.close();
   }
 
   /** The workbooks on the device, with when each was last opened here and its tabs. */
   async list(): Promise<WorkbookSummary[]> {
-    const records = await run(
+    const records = await this.#db.run(
       'readonly',
       (tx) => {
         const req: IDBRequest<(BookRecord | DeletedBook)[]> = tx.objectStore(WORKBOOKS).getAll();
@@ -82,7 +100,7 @@ export class IndexedDbBackend implements CachingBackend {
   }
 
   async create(book: BookValue, contents: Content[]): Promise<WorkbookSummary> {
-    await new LocalSession(book.id).write({
+    await new LocalSession(this.#db, book.id).write({
       revision: 0,
       book,
       bookRevision: 0,
@@ -96,7 +114,7 @@ export class IndexedDbBackend implements CachingBackend {
 
   /** Deletes a workbook from every store in one transaction, leaving a tombstone. */
   async delete(id: string): Promise<void> {
-    await run(
+    await this.#db.run(
       'readwrite',
       (tx) => {
         for (const store of [CHECKPOINTS, CHUNKS, VERSIONS, ASSETS])
@@ -111,13 +129,13 @@ export class IndexedDbBackend implements CachingBackend {
       },
       ALL_STORES,
     );
-    listChanged();
+    this.#db.listChanged();
   }
 
   /** Marks a workbook opened on the device now, showing `tab` (`WorkbookSummary.openedAt`,
    * `lastTab`). */
   async opened(id: string, tab?: string): Promise<void> {
-    const changed = await run(
+    const changed = await this.#db.run(
       'readwrite',
       (tx) => {
         const workbooks = tx.objectStore(WORKBOOKS);
@@ -136,18 +154,18 @@ export class IndexedDbBackend implements CachingBackend {
       },
       [WORKBOOKS],
     );
-    if (changed) listChanged();
+    if (changed) this.#db.listChanged();
   }
 
   /** Calls `listener` when a workbook is created, deleted, changed or opened, by this page or
    * another of the device's. */
   watch(listener: () => void): () => void {
-    return watchList(listener);
+    return this.#db.watchList(listener);
   }
 
   /** How many bytes a workbook's content takes on the device: its checkpoints and their chunks. */
   async size(id: string): Promise<number> {
-    return run(
+    return this.#db.run(
       'readonly',
       (tx) => {
         const checkpoints: IDBRequest<CheckpointRecord[]> = tx
@@ -173,11 +191,11 @@ export class IndexedDbBackend implements CachingBackend {
   }
 
   open(id: string): LocalSession {
-    return new LocalSession(id);
+    return new LocalSession(this.#db, id);
   }
 
   cache(id: string, remote: Upstream): LocalSession {
-    return new LocalSession(id, remote);
+    return new LocalSession(this.#db, id, remote);
   }
 }
 
