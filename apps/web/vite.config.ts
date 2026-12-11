@@ -72,6 +72,7 @@ export default defineConfig({
         'canvas-panels': 'harness/canvas-panels.html',
         'two-editors': 'harness/two-editors.html',
         embed: 'harness/embed.html',
+        'custom-extension': 'harness/custom-extension.html',
       },
     },
   },

@@ -56,6 +56,10 @@ export type ExtensionContext = {
   openLink(href: string): void;
   /** Goes to another tab or place in the workbook. */
   navigate(address: Omit<Address, 'book'>): void;
+  /** Types text at the selection, as the person would (one undo step, tracked when
+   * suggesting). Answers whether the tab shown took it: a document does, while it may be
+   * changed. */
+  insertText(text: string): boolean;
 };
 
 export type ExtensionCommand =

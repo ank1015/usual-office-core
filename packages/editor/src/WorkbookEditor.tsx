@@ -151,8 +151,20 @@ export function WorkbookEditor({
       ...(onClose && { onClose }),
     };
   });
+  // Where the editor is: where the host last put it (`tab`), then wherever the person goes, which
+  // the host is told (`onTabChange`) and may follow or not.
+  const tabKey = JSON.stringify(tab ?? {});
+  const [place, setPlace] = useState(() => ({ given: tabKey, address: parseAddress(tabKey) }));
+  if (place.given !== tabKey) setPlace({ given: tabKey, address: parseAddress(tabKey) });
+  const address = place.given === tabKey ? place.address : parseAddress(tabKey);
   const navigate = useCallback(
-    (route: Route, going?: Going) => navigatorFor(book, events.current)(route, going),
+    (route: Route, going?: Going) => {
+      if (route.page === 'doc' && route.book === book) {
+        const { page: _page, book: _book, ...moved } = route;
+        setPlace((now) => ({ given: now.given, address: moved }));
+      }
+      navigatorFor(book, events.current)(route, going);
+    },
     [book],
   );
   // The host's latest services, behind functions that stay the same while it offers each.
@@ -169,7 +181,7 @@ export function WorkbookEditor({
       ...(fonts && { fonts }),
       ...(openLink && { openLink: (href: string) => latest.current.openLink?.(href) }),
       ...(print && { print: () => latest.current.print?.() }),
-      ...(linkTo && { linkTo: (address: Address) => latest.current.linkTo?.(address) ?? '' }),
+      ...(linkTo && { linkTo: (to: Address) => latest.current.linkTo?.(to) ?? '' }),
     }),
     [fonts, openLink, print, linkTo],
   );
@@ -181,8 +193,6 @@ export function WorkbookEditor({
     () => ({ ...DEFAULT_CHROME, ...(JSON.parse(chromeKey) as EditorChrome) }),
     [chromeKey],
   );
-  const tabKey = JSON.stringify(tab ?? {});
-  const address = useMemo(() => JSON.parse(tabKey) as Omit<Address, 'book'>, [tabKey]);
   const host = useMemo<EditorHost>(
     () => ({
       route: { page: 'doc', book, ...address },
@@ -279,3 +289,7 @@ function useStable<T>(items: readonly T[] | undefined): readonly T[] {
 }
 
 const NONE: readonly never[] = [];
+
+function parseAddress(key: string): Omit<Address, 'book'> {
+  return JSON.parse(key) as Omit<Address, 'book'>;
+}

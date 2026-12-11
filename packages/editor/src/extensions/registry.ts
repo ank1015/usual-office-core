@@ -54,6 +54,8 @@ function slug(text: string): string {
 
 class Extensions {
   list: readonly Extension[] = BUILT_INS;
+  /** Types text at the selection: the tab shown sets it (a document's, `DocChunk`). */
+  insertText: ((text: string) => boolean) | undefined;
   host: EditorHost | undefined;
   kind: EditorKind | undefined;
   readonly #listeners = new Set<() => void>();
@@ -167,6 +169,7 @@ class Extensions {
       toast: (message) => showToast(message, editor),
       openLink: (href) => openLink(host, href),
       navigate: (address) => host?.navigate({ page: 'doc', book: host.route.book, ...address }),
+      insertText: (text) => this.insertText?.(text) ?? false,
     };
   }
 

@@ -20,12 +20,13 @@ export function insertTarget(docState: DocState = currentDocState()) {
 
 export function insertEdit(
   make: (index: DocIndex, documentId: string, at: DocSelection) => Edit | undefined,
-) {
-  const target = insertTarget();
+  docState: DocState = currentDocState(),
+): boolean {
+  const target = insertTarget(docState);
   if (target === undefined) return false;
   const { finder, index, documentId, selection } = target;
   const edit = make(index, documentId, selection);
-  return edit !== undefined && finder.perform(edit, () => insertEdit(make));
+  return edit !== undefined && finder.perform(edit, () => insertEdit(make, docState));
 }
 
 /** Formatting at the insertion point, including marks chosen for the next typed character. */

@@ -49,6 +49,9 @@ import { DocTabBody, DocTabRibbon, DocTabStatus } from './DocTab.tsx';
 import { DocumentBook } from './DocumentBook.ts';
 import { findOf } from './findState.ts';
 import { selectBand } from './table/commands.ts';
+import { extensionsOf } from '../extensions/registry.ts';
+import { typeText } from './edits.ts';
+import { insertEdit, insertionMarks } from './insert/insertEdit.ts';
 
 export { DocTabBody, DocTabRibbon, DocTabStatus, DocumentBook, SearchBox, Tooltips };
 
@@ -130,6 +133,21 @@ export const DocumentSession = memo(function DocumentSession({
   // The host's `mode` bounds the modes the person may choose.
   const hostMode = useEditorHost().mode;
   useLayoutEffect(() => docStateOf(instance).allow(modesFor(hostMode)), [instance, hostMode]);
+  // Extensions type into the document shown (`ExtensionContext.insertText`).
+  useLayoutEffect(() => {
+    const registry = extensionsOf(instance);
+    const docState = docStateOf(instance);
+    const insert = (text: string) =>
+      docState.view().mode !== 'Viewing' &&
+      insertEdit(
+        (index, _documentId, at) => typeText(index, at, text, insertionMarks(index, at, docState)),
+        docState,
+      );
+    registry.insertText = insert;
+    return () => {
+      if (registry.insertText === insert) registry.insertText = undefined;
+    };
+  }, [instance]);
   const model = book.model;
   const requestedName = useRef(file.bookName);
   // Volatile save status / modified timestamp / history live in an external store so
