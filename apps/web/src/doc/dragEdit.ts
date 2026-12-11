@@ -64,7 +64,9 @@ export function dragEdit(
     : (tableId ? removeTable(index, tableId) : cutSelection(index, source))?.ops;
   if (!removed) return;
   const dest = moveSelection(index, caretAt(target), removed);
-  using draft = removed.length ? LocalDocument.fromJson(book.toJson()) : undefined;
+  using draft = removed.length
+    ? LocalDocument.fromCheckpointPacked(book.checkpointPacked())
+    : undefined;
   let after = index;
   if (draft) {
     const trailing = tableEndOp(index.doc);

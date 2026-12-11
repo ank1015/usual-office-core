@@ -12,6 +12,7 @@ import {
   Document,
   loadCore,
   namedAssets,
+  unpackCheckpoint,
   type CheckpointDelta,
 } from '@usual-office/core';
 import type {
@@ -40,7 +41,13 @@ import {
   type Op as SlidesOp,
 } from '@usual-office/core/slides';
 
-import { awaitPluginsReady, plugins, type Snapshot, type Upstream } from '../plugins.ts';
+import {
+  awaitPluginsReady,
+  plugins,
+  type Snapshot,
+  type SnapshotContent,
+  type Upstream,
+} from '../plugins.ts';
 import {
   announce,
   assetTabKind,
@@ -205,10 +212,10 @@ function addObjectAssets(value: unknown, out: Set<string>): void {
 }
 
 function addContentAssets(
-  content: { json: string; assets?: CanvasAsset[] },
+  content: { json?: string; assets?: CanvasAsset[] },
   out: Set<string>,
 ): void {
-  addJsonAssets(content.json, out);
+  if (content.json) addJsonAssets(content.json, out);
   if (content.assets) {
     for (const entry of content.assets) {
       if (ASSET_ID.test(entry.asset)) out.add(entry.asset);
@@ -251,7 +258,7 @@ export function collectAcceptedAssets(entries: readonly Accepted[]): string[] {
 }
 
 function collectSnapshotAssets(
-  contents: readonly { json: string; assets?: CanvasAsset[] }[],
+  contents: readonly { json?: string; assets?: CanvasAsset[] }[],
   changes: readonly Accepted[],
 ): string[] {
   const out = new Set<string>();
@@ -431,16 +438,70 @@ export function saveVersionInTx(
   };
 }
 
+type ContentLike = (Content | SnapshotContent) & { revision?: number };
+
+/** Writes a `Content` (binary checkpoint delta/packed blob or JSON fallback) to IDB v2 stores. */
+function writeContentCheckpoint(
+  checkpointsStore: IDBObjectStore,
+  chunksStore: IDBObjectStore,
+  owner: string,
+  bookId: string,
+  engine: CheckpointEngine,
+  revision: number,
+  content: ContentLike,
+  now: number,
+): StoredCheckpoint {
+  const rev = content.revision ?? revision;
+  const binary = content.checkpoint ?? ('packed' in content ? content.packed : undefined);
+  deleteByIndex(chunksStore, BY_OWNER, owner);
+  if (binary !== undefined) {
+    const delta: CheckpointDelta = binary instanceof Uint8Array ? unpackCheckpoint(binary) : binary;
+    const cp: CheckpointRecord = {
+      id: owner,
+      book: bookId,
+      engine,
+      revision: rev,
+      manifest: delta.manifest,
+      ...(content.assets && { assets: content.assets }),
+      updatedAt: now,
+    };
+    checkpointsStore.put(cp);
+    const chunkMap = new Map<string, Uint8Array<ArrayBuffer>>();
+    for (const [key, data] of delta.dirty) {
+      chunkMap.set(key, data);
+      chunksStore.put({
+        id: chunkKey(owner, key),
+        owner,
+        book: bookId,
+        key,
+        data,
+      } satisfies ChunkRecord);
+    }
+    return { ...cp, chunks: chunkMap, history: [] };
+  }
+  const cp: CheckpointRecord = {
+    id: owner,
+    book: bookId,
+    engine,
+    revision: rev,
+    json: content.json ?? '',
+    ...(content.assets && { assets: content.assets }),
+    updatedAt: now,
+  };
+  checkpointsStore.put(cp);
+  return { ...cp, history: [] };
+}
+
 /**
  * Syncs `TABS`, `CHECKPOINTS`, `CHUNKS`, and `VERSIONS` with the book value after a structural
  * change or snapshot write. Only writes lightweight metadata to `TABS`; created tab contents go to
- * `CHECKPOINTS`.
+ * `CHECKPOINTS` (+ `CHUNKS` when binary checkpoints are provided).
  */
 function syncRecords(
   tx: IDBTransaction,
   value: BookValue,
   existingTabs: TabRecord[],
-  created: ReadonlyMap<string, Content>,
+  created: ReadonlyMap<string, ContentLike>,
   revision: number,
   create = true,
 ): { notices: SaveNotice[]; createdCheckpoints: Map<string, StoredCheckpoint> } {
@@ -481,21 +542,17 @@ function syncRecords(
       tabsStore.put(record);
       if (t.kind !== 'sheet' && content !== undefined) {
         const engine = engineForKind(t.kind);
-        const cp: CheckpointRecord = {
-          id: t.id,
-          book: value.id,
+        const stored = writeContentCheckpoint(
+          checkpointsStore,
+          chunksStore,
+          t.id,
+          value.id,
           engine,
           revision,
-          json: content.json,
-          ...(content.assets && { assets: content.assets }),
-          updatedAt: now,
-        };
-        checkpointsStore.put(cp);
-        deleteByIndex(chunksStore, BY_OWNER, t.id);
-        createdCheckpoints.set(t.id, {
-          ...cp,
-          history: [],
-        });
+          content,
+          now,
+        );
+        createdCheckpoints.set(t.id, stored);
       }
       notices.push({ file: record.id, book: value.id, updatedAt: now, ...fields });
       continue;
@@ -526,17 +583,17 @@ function syncRecords(
   const grids = created.get('sheets');
   const sId = sheetsId(value.id);
   if (grids !== undefined) {
-    const cp: CheckpointRecord = {
-      id: sId,
-      book: value.id,
-      engine: 'sheets',
+    const stored = writeContentCheckpoint(
+      checkpointsStore,
+      chunksStore,
+      sId,
+      value.id,
+      'sheets',
       revision,
-      json: grids.json,
-      updatedAt: now,
-    };
-    checkpointsStore.put(cp);
-    deleteByIndex(chunksStore, BY_OWNER, sId);
-    createdCheckpoints.set('sheets', { ...cp, history: [] });
+      grids,
+      now,
+    );
+    createdCheckpoints.set('sheets', stored);
   } else if (!value.tabs.some((t) => t.kind === 'sheet')) {
     checkpointsStore.delete(sId);
     deleteByIndex(chunksStore, BY_OWNER, sId);
@@ -932,7 +989,12 @@ export class LocalSession implements WorkbookSession {
     };
   }
 
-  /** `WorkbookSession.content`: materializes JSON when needed (upstream snapshots, etc.). */
+  /** Whether this workbook session follows a hosted upstream (Cloudflare DO / sync server). */
+  get hasUpstream(): boolean {
+    return this.#up !== undefined;
+  }
+
+  /** `WorkbookSession.content`: materializes JSON when needed and preserves binary checkpoint deltas. */
   async content(of: string) {
     const cp = await this.checkpoint(of);
     if (!cp) return undefined;
@@ -940,9 +1002,17 @@ export class LocalSession implements WorkbookSession {
     if (cp.engine === 'document' || cp.engine === 'sheets') {
       await loadPictureAssetIds(this.id, cp.assetIds ?? namedAssets(json));
     }
+    const checkpoint: CheckpointDelta | undefined = cp.manifest
+      ? {
+          manifest: cp.manifest,
+          dirty: cp.chunks ?? new Map<string, Uint8Array<ArrayBuffer>>(),
+          deleted: [],
+        }
+      : undefined;
     return {
       revision: cp.revision,
       json,
+      ...(checkpoint && { checkpoint }),
       ...(cp.assets && { assets: cp.assets }),
       history: cp.history,
     };
@@ -1227,9 +1297,11 @@ export class LocalSession implements WorkbookSession {
       assetIds?: string[];
       lastVersionAt?: number | undefined;
       keepVersion?: boolean;
-      versionJson?: () => string;
+      versionJson?: string;
     } = {},
-  ): Promise<{ versions?: SheetVersion[]; history: HistoryEntry[] } | undefined> {
+  ): Promise<
+    { versions?: SheetVersion[]; history: HistoryEntry[]; needsVersion?: boolean } | undefined
+  > {
     this.#clearWarm();
     const now = Date.now();
     const owner = sheetsId(this.id);
@@ -1244,7 +1316,9 @@ export class LocalSession implements WorkbookSession {
         const chunks = tx.objectStore(CHUNKS);
         const logs = tx.objectStore(LOGS);
         const assetsStore = tx.objectStore(ASSETS);
-        let result: { versions?: SheetVersion[]; history: HistoryEntry[] } | undefined;
+        let result:
+          | { versions?: SheetVersion[]; history: HistoryEntry[]; needsVersion?: boolean }
+          | undefined;
         const req: IDBRequest<BookRecord | DeletedBook | undefined> = workbooks.get(
           bookKey(this.id),
         );
@@ -1302,19 +1376,22 @@ export class LocalSession implements WorkbookSession {
                 (p) => p.kind === 'sheets' && p.ops.some((op) => op.type === 'replaceWorkbook'),
               ),
             );
-            if ((maybeVersion || replaced) && extra.versionJson) {
-              const json = extra.versionJson();
-              saveVersionInTx(
-                tx.objectStore(VERSIONS),
-                owner,
-                this.id,
-                json,
-                now,
-                undefined,
-                (res) => {
-                  if (result) result.versions = res.versions;
-                },
-              );
+            if (maybeVersion || replaced) {
+              if (extra.versionJson !== undefined) {
+                saveVersionInTx(
+                  tx.objectStore(VERSIONS),
+                  owner,
+                  this.id,
+                  extra.versionJson,
+                  now,
+                  undefined,
+                  (res) => {
+                    if (result) result.versions = res.versions;
+                  },
+                );
+              } else if (replaced) {
+                result.needsVersion = true;
+              }
             }
           };
         };
@@ -1521,6 +1598,25 @@ export class LocalSession implements WorkbookSession {
     });
   }
 
+  /** Uploads missing asset bytes to `up` in parallel with bounded concurrency (matching downloads). */
+  async #uploadMissingAssets(up: Upstream, named: readonly string[]): Promise<void> {
+    if (!named.length) return;
+    const have = await up.assets.has(named);
+    const missing = named.filter((asset) => !have.has(asset));
+    if (!missing.length) return;
+    const concurrency = Math.min(6, missing.length);
+    let next = 0;
+    const worker = async () => {
+      while (next < missing.length) {
+        const asset = missing[next++];
+        if (!asset) continue;
+        const bytes = await this.#localAsset(asset);
+        if (bytes) await up.assets.put(asset, bytes);
+      }
+    };
+    await Promise.all(Array.from({ length: concurrency }, worker));
+  }
+
   /** The device's workbook as a snapshot, to start the upstream's log from. */
   async #snapshot(up: Upstream, record: BookRecord): Promise<Snapshot> {
     const contents: Snapshot['contents'] = [];
@@ -1528,18 +1624,19 @@ export class LocalSession implements WorkbookSession {
       if (of === 'book') continue;
       const content = await this.content(of);
       if (!content) continue;
-      const { revision, json, assets } = content;
-      contents.push({ of, json, revision, ...(assets && { assets }) });
+      const { revision, json, checkpoint, assets } = content;
+      contents.push({
+        of,
+        json,
+        revision,
+        ...(checkpoint && { checkpoint }),
+        ...(assets && { assets }),
+      });
     }
     const from = Math.min(record.revision, ...contents.map((c) => c.revision));
     const changes = (await this.changesAfter(from)) ?? [];
     const named = collectSnapshotAssets(contents, changes);
-    const have = named.length ? await up.assets.has(named) : new Set<string>();
-    for (const asset of named)
-      if (!have.has(asset)) {
-        const bytes = await this.#localAsset(asset);
-        if (bytes) await up.assets.put(asset, bytes);
-      }
+    await this.#uploadMissingAssets(up, named);
     return {
       revision: record.revision,
       book: record.book,
@@ -1728,14 +1825,7 @@ export class LocalSession implements WorkbookSession {
   ): Promise<CommitResult> {
     if (this.#pulling) await this.#pulling;
     const named = collectCommitAssets(changes, notes);
-    if (named.length) {
-      const have = await up.assets.has(named);
-      for (const asset of named)
-        if (!have.has(asset)) {
-          const bytes = await this.#localAsset(asset);
-          if (bytes) await up.assets.put(asset, bytes);
-        }
-    }
+    await this.#uploadMissingAssets(up, named);
     const result = await up.commit(revision, changes, notes);
     if ('accepted' in result) {
       const sent = result.changes ?? changes;
@@ -1777,6 +1867,7 @@ export function slidesEngine(deck: Deck): SlidesEngine {
   return {
     apply: (ops, context) => deck.apply(ops, context as unknown as SlidesContext),
     toJsonWithAssets: () => deck.toJson(),
+    checkpointPacked: () => deck.checkpointPacked(),
   };
 }
 
@@ -2111,6 +2202,249 @@ export async function latestGrids(book: string): Promise<StoredDocument | undefi
     ...(cp.history ?? []),
   ].slice(0, 100);
   return { ...base, content: grids.toJson(), history };
+}
+
+/**
+ * Hydrates a document tab directly from its IDB v2 binary checkpoint (+ trailing log), avoiding
+ * `checkpointToJson()` -> `Document.fromJson()` double-hydration. Caller owns and must `free()`.
+ */
+export async function openLatestDocument(
+  id: string,
+): Promise<{ model: Document; record: StoredDocument } | undefined> {
+  const read = await run(
+    'readonly',
+    (tx) => {
+      const tabReq: IDBRequest<TabRecord | undefined> = tx.objectStore(TABS).get(id);
+      const cpReq: IDBRequest<CheckpointRecord | undefined> = tx.objectStore(CHECKPOINTS).get(id);
+      const chunksReq: IDBRequest<ChunkRecord[]> = tx
+        .objectStore(CHUNKS)
+        .index(BY_OWNER)
+        .getAll(IDBKeyRange.only(id));
+      let logReq: IDBRequest<LogRecord[]> | undefined;
+      tabReq.onsuccess = () => {
+        const tab = tabReq.result;
+        if (!tab) return;
+        const bookReq: IDBRequest<BookRecord | DeletedBook | undefined> = tx
+          .objectStore(WORKBOOKS)
+          .get(bookKey(tab.book));
+        bookReq.onsuccess = () => {
+          if (isBook(bookReq.result)) {
+            logReq = tx
+              .objectStore(LOGS)
+              .getAll(logAfter(tab.book, bookReq.result.contents[id] ?? 0));
+          }
+        };
+      };
+      return () => ({
+        tab: tabReq.result,
+        cp: cpReq.result,
+        chunks: chunksReq.result,
+        log: logReq?.result ?? [],
+      });
+    },
+    [WORKBOOKS, TABS, CHECKPOINTS, CHUNKS, LOGS],
+  );
+  if (!read.tab || !read.cp || read.cp.engine !== 'document') return undefined;
+  const cp = read.cp;
+  const book = read.tab.book;
+  const chunkMap = new Map<string, Uint8Array<ArrayBuffer>>();
+  for (const c of read.chunks) chunkMap.set(c.key, c.data);
+  const changes = read.log
+    .filter((a) => a.change.parts.some((p) => partOf(p) === id))
+    .map((a) => a.change);
+  await loadCore();
+  const neededAssets = [
+    ...(cp.assetIds ?? (cp.json ? namedAssets(cp.json) : [])),
+    ...collectChangeAssets(changes),
+  ];
+  if (neededAssets.length) await loadPictureAssetIds(book, neededAssets);
+  const model = cp.manifest
+    ? Document.fromCheckpoint(cp.manifest, chunkMap)
+    : Document.fromJson(cp.json ?? '');
+  if (changes.length) {
+    const holder = {
+      book: scratchBook(book, id),
+      document: (tab: string) => (tab === id ? model : undefined),
+      sheets: none,
+      canvas: none,
+    };
+    const only = { only: (engine: string) => engine === id, accepted: true };
+    try {
+      for (const change of changes) applyChange(change, holder, only);
+    } catch (error) {
+      model.free();
+      throw error;
+    } finally {
+      holder.book.free();
+    }
+  }
+  const base = tabToFileRecord(read.tab);
+  return {
+    model,
+    record: { ...base, updatedAt: Math.max(base.updatedAt, cp.updatedAt) },
+  };
+}
+
+/**
+ * Hydrates a workbook's sheets engine directly from its IDB v2 binary checkpoint (+ batched
+ * `applyAccepted` replay of trailing log), avoiding `checkpointToJson()` -> `Workbook.fromJson()`.
+ * Caller owns and must `free()`.
+ */
+export async function openLatestGrids(book: string): Promise<Workbook | undefined> {
+  const owner = sheetsId(book);
+  const read = await run(
+    'readonly',
+    (tx) => {
+      const cpReq: IDBRequest<CheckpointRecord | undefined> = tx
+        .objectStore(CHECKPOINTS)
+        .get(owner);
+      const chunksReq: IDBRequest<ChunkRecord[]> = tx
+        .objectStore(CHUNKS)
+        .index(BY_OWNER)
+        .getAll(IDBKeyRange.only(owner));
+      const bookReq: IDBRequest<BookRecord | DeletedBook | undefined> = tx
+        .objectStore(WORKBOOKS)
+        .get(bookKey(book));
+      let logReq: IDBRequest<LogRecord[]> | undefined;
+      bookReq.onsuccess = () => {
+        if (isBook(bookReq.result)) {
+          logReq = tx.objectStore(LOGS).getAll(logAfter(book, bookReq.result.contents.sheets ?? 0));
+        }
+      };
+      return () => ({
+        cp: cpReq.result,
+        chunks: chunksReq.result,
+        log: logReq?.result ?? [],
+      });
+    },
+    [WORKBOOKS, CHECKPOINTS, CHUNKS, LOGS],
+  );
+  if (!read.cp) return undefined;
+  const cp = read.cp;
+  const chunkMap = new Map<string, Uint8Array<ArrayBuffer>>();
+  for (const c of read.chunks) chunkMap.set(c.key, c.data);
+  await loadCore();
+  const assetIds = [
+    ...(cp.assetIds ?? (cp.json ? namedAssets(cp.json) : [])),
+    ...collectAcceptedAssets(read.log),
+  ];
+  if (assetIds.length) await loadPictureAssetIds(book, assetIds);
+  const grids = cp.manifest
+    ? Workbook.fromCheckpoint(cp.manifest, chunkMap)
+    : Workbook.fromJson(cp.json ?? '');
+  try {
+    if (read.log.length) applySheets(grids, read.log);
+  } catch (error) {
+    grids.free();
+    throw error;
+  }
+  return grids;
+}
+
+/**
+ * Hydrates a canvas/HTML tab directly from its IDB v2 binary checkpoint (+ trailing log),
+ * avoiding `checkpointToJson()` -> `Canvas.fromJson()` double-hydration. Caller owns and must `free()`.
+ */
+export async function openLatestCanvas(
+  id: string,
+  { withAssets = true }: { withAssets?: boolean } = {},
+): Promise<{ canvas: Canvas; record: StoredDocument } | undefined> {
+  const read = await run(
+    'readonly',
+    (tx) => {
+      const tabReq: IDBRequest<TabRecord | undefined> = tx.objectStore(TABS).get(id);
+      const cpReq: IDBRequest<CheckpointRecord | undefined> = tx.objectStore(CHECKPOINTS).get(id);
+      const chunksReq: IDBRequest<ChunkRecord[]> = tx
+        .objectStore(CHUNKS)
+        .index(BY_OWNER)
+        .getAll(IDBKeyRange.only(id));
+      let logReq: IDBRequest<LogRecord[]> | undefined;
+      tabReq.onsuccess = () => {
+        const tab = tabReq.result;
+        if (!tab) return;
+        const bookReq: IDBRequest<BookRecord | DeletedBook | undefined> = tx
+          .objectStore(WORKBOOKS)
+          .get(bookKey(tab.book));
+        bookReq.onsuccess = () => {
+          if (isBook(bookReq.result)) {
+            logReq = tx
+              .objectStore(LOGS)
+              .getAll(logAfter(tab.book, bookReq.result.contents[id] ?? 0));
+          }
+        };
+      };
+      return () => ({
+        tab: tabReq.result,
+        cp: cpReq.result,
+        chunks: chunksReq.result,
+        log: logReq?.result ?? [],
+      });
+    },
+    [WORKBOOKS, TABS, CHECKPOINTS, CHUNKS, LOGS],
+  );
+  if (!read.tab || !read.cp || read.cp.engine !== 'canvas') return undefined;
+  const cp = read.cp;
+  const book = read.tab.book;
+  const chunkMap = new Map<string, Uint8Array<ArrayBuffer>>();
+  for (const c of read.chunks) chunkMap.set(c.key, c.data);
+  const changes = read.log
+    .filter((a) => a.change.parts.some((p) => partOf(p) === id))
+    .map((a) => a.change);
+  await loadCore();
+  const neededChangeAssets = collectChangeAssets(changes);
+  if (neededChangeAssets.length) await loadPictureAssetIds(book, neededChangeAssets);
+  const storedCp: StoredCheckpoint = {
+    id: cp.id,
+    book: cp.book,
+    engine: 'canvas',
+    revision: cp.revision,
+    ...(cp.manifest && { manifest: cp.manifest, chunks: chunkMap }),
+    ...(cp.json !== undefined && { json: cp.json }),
+    ...(cp.assets && { assets: cp.assets }),
+    history: cp.history ?? [],
+    updatedAt: cp.updatedAt,
+  };
+  let canvas: Canvas;
+  if (withAssets) {
+    canvas = await hydrateCanvas(book, id, storedCp);
+  } else if (storedCp.manifest) {
+    canvas = Canvas.fromCheckpoint(storedCp.manifest, chunkMap);
+  } else {
+    canvas = Canvas.fromJson(storedCp.json ?? '', undefined, { loading: true });
+  }
+  if (changes.length) {
+    const holder = {
+      book: scratchBook(book, id),
+      document: none,
+      sheets: none,
+      canvas: (tab: string) =>
+        tab === id
+          ? {
+              apply: (ops: CanvasOp[], context: Parameters<Canvas['apply']>[1]) =>
+                canvas.apply(ops, context),
+            }
+          : undefined,
+    };
+    const only = { only: (engine: string) => engine === id, accepted: true };
+    try {
+      for (const change of changes) applyChange(change, holder, only);
+    } catch (error) {
+      canvas.free();
+      throw error;
+    } finally {
+      holder.book.free();
+    }
+  }
+  const assets = [...(cp.assets ?? []), ...addedAssets(canvasOps(changes, id))];
+  const base = tabToFileRecord(read.tab);
+  return {
+    canvas,
+    record: {
+      ...base,
+      ...(assets.length && { assets }),
+      updatedAt: Math.max(base.updatedAt, cp.updatedAt),
+    },
+  };
 }
 
 /** The book record of a new workbook, worked out from its records (CHANGE-LOG-001). */

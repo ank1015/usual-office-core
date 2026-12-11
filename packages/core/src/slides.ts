@@ -476,8 +476,8 @@ export class Deck implements Disposable {
   }
 
   /** An asset's bytes, when the deck has them. */
-  assetBytes(asset: string): Uint8Array | undefined {
-    return this.#inner.assetBytes(asset);
+  assetBytes(asset: string): Uint8Array<ArrayBuffer> | undefined {
+    return this.#inner.assetBytes(asset) as Uint8Array<ArrayBuffer> | undefined;
   }
 
   /** The embedded fonts' faces the deck can be drawn with (SLIDES-MODEL-016). */

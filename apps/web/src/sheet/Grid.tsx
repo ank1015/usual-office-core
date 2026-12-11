@@ -338,9 +338,14 @@ export function Grid({ readOnly: history = false }: { readOnly?: boolean }) {
   const cellsVersion = editor.parts.cells;
   const activeRow = active.row;
   const activeCol = active.col;
+  const hasSpills = editor.sheets.find((s) => s.id === sheet)?.hasSpills ?? true;
+  const isBlockedSpill = current?.value.type === 'error' && current.value.value === '#SPILL!';
   const spill = useMemo(
-    () => (isEditing ? undefined : readSpill(workbook, sheet, cellsVersion, activeRow, activeCol)),
-    [isEditing, workbook, sheet, cellsVersion, activeRow, activeCol],
+    () =>
+      isEditing || (!hasSpills && !isBlockedSpill)
+        ? undefined
+        : readSpill(workbook, sheet, cellsVersion, activeRow, activeCol),
+    [isEditing, hasSpills, isBlockedSpill, workbook, sheet, cellsVersion, activeRow, activeCol],
   );
   const ghost =
     spill !== undefined &&

@@ -1,4 +1,5 @@
-import { bodyParagraphs, Document } from '@usual-office/core';
+import { addAsset, assetBytes, bodyParagraphs, Document } from '@usual-office/core';
+import type { Accepted, CommitResult } from '@usual-office/core/backend';
 import { Canvas } from '@usual-office/core/canvas';
 import { Workbook } from '@usual-office/core/sheets';
 import { Deck } from '@usual-office/core/slides';
@@ -7,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { CanvasBook } from '../canvas/shell/canvasBook.ts';
 import { DocumentBook } from '../doc/DocumentBook.ts';
 import { shouldReloadOnSaveNotice } from '../file/FilePage.tsx';
+import type { Plugins, Snapshot, Upstream } from '../plugins.ts';
 import { SheetBook } from '../sheet/SheetBook.ts';
 import { SlidesBook } from '../slides/slidesBook.ts';
 import {
@@ -19,6 +21,7 @@ import {
   listFiles,
   readFile,
   sheetsId,
+  storeAsset,
 } from '../storage.ts';
 import {
   ASSETS,
@@ -31,6 +34,7 @@ import {
   VERSIONS,
   WORKBOOKS,
 } from './db.ts';
+import { openLatestDocument, openLatestGrids, type CheckpointRecord } from './local.ts';
 import { OpenWorkbook } from './workbook.ts';
 
 // ─── Minimal in-memory IndexedDB + BroadcastChannel harness for Node Vitest ───────────────────
@@ -624,5 +628,208 @@ describe('IndexedDB v2 chunked binary checkpoints & FilePage notice filtering', 
     reopenedSlides.close();
     reopenedSlides.engine.free();
     await wb2[Symbol.asyncDispose]();
+  });
+
+  test('Upstream binary checkpoint snapshot writes directly to IDB v2 CHECKPOINTS + CHUNKS and hydrates directly', async () => {
+    using srcDoc = Document.create();
+    const p0 = bodyParagraphs(srcDoc.view().blocks)[0]?.id;
+    if (!p0) throw new Error('expected first paragraph');
+    srcDoc.apply({ type: 'insertText', paragraph: p0, at: 0, text: 'Binary DO snapshot' });
+    const docDelta = srcDoc.checkpointFull();
+
+    using srcWb = Workbook.create();
+    const s0 = srcWb.sheets()[0]?.id;
+    if (!s0) throw new Error('expected first sheet');
+    srcWb.apply({ type: 'setCell', sheet: s0, row: 0, col: 0, input: '777' });
+    const wbDelta = srcWb.checkpointFull();
+
+    const bookId = 'book-bin-upstream';
+    const docId = 'tab-doc-1';
+    const sheetTabId = 'tab-sheet-1';
+    const snap: Snapshot = {
+      revision: 3,
+      bookRevision: 3,
+      book: {
+        id: bookId,
+        name: 'Binary Upstream Book',
+        timezone: 'UTC',
+        tabs: [
+          { id: docId, kind: 'document', name: 'Doc' },
+          { id: sheetTabId, kind: 'sheet', name: 'Sheet1', sheet: s0 },
+        ],
+      },
+      contents: [
+        { of: docId, revision: 3, checkpoint: docDelta },
+        { of: 'sheets', revision: 3, checkpoint: wbDelta },
+      ],
+      changes: [],
+    };
+
+    const g = globalThis as { usualOfficePlugins?: Plugins | undefined };
+    const prevPlugins = g.usualOfficePlugins;
+    const up: Upstream = {
+      snapshot: async () => snap,
+      seed: async () => true,
+      commit: async () => ({ accepted: 4 }),
+      changesAfter: async () => undefined,
+      follow: () => () => undefined,
+      assets: {
+        has: async () => new Set(),
+        put: async () => undefined,
+        get: async () => undefined,
+      },
+      close: () => undefined,
+    };
+    g.usualOfficePlugins = { upstream: (id) => (id === bookId ? up : undefined) };
+    try {
+      const wb = await OpenWorkbook.open(bookId);
+      // Verify IDB stored binary manifests + chunks (NOT JSON!).
+      const docCp = await run<CheckpointRecord | undefined>(
+        'readonly',
+        (tx) => {
+          const r = tx.objectStore(CHECKPOINTS).get(docId);
+          return () => r.result as CheckpointRecord | undefined;
+        },
+        [CHECKPOINTS],
+      );
+      expect(docCp?.manifest).toBeInstanceOf(Uint8Array);
+      expect(docCp?.json).toBeUndefined();
+
+      // Hydrate directly via binary helpers without checkpointToJson -> fromJson double-hydration.
+      const directDoc = await openLatestDocument(docId);
+      if (!directDoc) throw new Error('expected directDoc');
+      expect(bodyParagraphs(directDoc.model.view().blocks)[0]?.runs?.[0]?.text).toBe(
+        'Binary DO snapshot',
+      );
+      directDoc.model.free();
+
+      const directGrids = await openLatestGrids(bookId);
+      if (!directGrids) throw new Error('expected directGrids');
+      expect(directGrids.cells(s0)[0]?.input).toBe('777');
+      directGrids.free();
+
+      await wb[Symbol.asyncDispose]();
+    } finally {
+      g.usualOfficePlugins = prevPlugins;
+    }
+  });
+
+  test('Upstream asset uploads run in parallel (bounded concurrency <= 6) and rapid typing batches into 1 DO commit', async () => {
+    using doc = Document.create();
+    const p0 = bodyParagraphs(doc.view().blocks)[0]?.id;
+    if (!p0) throw new Error('expected first paragraph');
+    const created = await createWorkbook(doc.toJson(), 'Hosted Batch Test');
+
+    // Minimal valid 1x1 PNG (with unique trailing byte per image so each has a distinct SHA-256).
+    const basePng = new Uint8Array([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
+      0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x02, 0x00, 0x00, 0x00, 0x90,
+      0x77, 0x53, 0xde, 0x00, 0x00, 0x00, 0x0c, 0x49, 0x44, 0x41, 0x54, 0x08, 0xd7, 0x63, 0xf8,
+      0xcf, 0xc0, 0x00, 0x00, 0x03, 0x01, 0x01, 0x00, 0x18, 0xdd, 0x8d, 0xb0, 0x00, 0x00, 0x00,
+      0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+    ]);
+    // Store 10 distinct assets locally for this workbook.
+    const assetIds: string[] = [];
+    for (let i = 0; i < 10; i++) {
+      const bytes = new Uint8Array(basePng.length + 1);
+      bytes.set(basePng);
+      bytes[basePng.length] = i + 1;
+      const id = addAsset(bytes);
+      assetIds.push(id);
+      await storeAsset(created.book, id, bytes);
+    }
+
+    let inFlight = 0;
+    let peakConcurrency = 0;
+    const uploaded: string[] = [];
+    const commitBatches: number[] = [];
+    let nextRev = 1;
+
+    const up: Upstream = {
+      snapshot: async () => undefined,
+      seed: async () => true,
+      commit: async (_rev, changes): Promise<CommitResult> => {
+        commitBatches.push(changes.length);
+        const start = nextRev;
+        nextRev += changes.length;
+        return { accepted: start };
+      },
+      changesAfter: async () => [] as Accepted[],
+      follow: () => () => undefined,
+      assets: {
+        has: async () => new Set(),
+        put: async (asset) => {
+          inFlight++;
+          peakConcurrency = Math.max(peakConcurrency, inFlight);
+          await new Promise((r) => setTimeout(r, 15));
+          uploaded.push(asset);
+          inFlight--;
+        },
+        get: async () => undefined,
+      },
+      close: () => undefined,
+    };
+
+    const g = globalThis as { usualOfficePlugins?: Plugins | undefined };
+    const prevPlugins = g.usualOfficePlugins;
+    g.usualOfficePlugins = { upstream: (id) => (id === created.book ? up : undefined) };
+    try {
+      const wb = await OpenWorkbook.open(created.book);
+      const docBook = await DocumentBook.open(wb, created.id);
+      if (!docBook) throw new Error('expected DocumentBook');
+
+      // 5 consecutive rapid edits with upstream attached -> batched into 1 DO commit RPC!
+      for (let i = 0; i < 5; i++) {
+        wb.edit([
+          {
+            kind: 'document',
+            tab: created.id,
+            ops: [{ type: 'insertText', paragraph: p0, at: i, text: String.fromCharCode(97 + i) }],
+          },
+        ]);
+      }
+      // Wait past the 150ms typing batch window.
+      await new Promise((r) => setTimeout(r, 220));
+      await wb.flush();
+      expect(commitBatches).toEqual([5]);
+
+      // Commit a batch referencing all 10 assets -> uploaded in parallel with concurrency <= 6!
+      wb.edit(
+        assetIds.map((asset, i) => ({
+          kind: 'document' as const,
+          tab: created.id,
+          ops: [
+            {
+              type: 'insertText' as const,
+              paragraph: p0,
+              at: 5 + i,
+              text: '\uFFFC',
+              marks: {
+                object: {
+                  kind: 'picture' as const,
+                  asset,
+                  format: 'png' as const,
+                  width: 10,
+                  height: 10,
+                },
+              },
+            },
+          ],
+        })),
+      );
+      await wb.flush();
+      expect(uploaded).toHaveLength(10);
+      expect(peakConcurrency).toBeGreaterThan(1);
+      expect(peakConcurrency).toBeLessThanOrEqual(6);
+
+      // Closing the last open workbook evicts page assets.
+      await docBook.close();
+      await wb[Symbol.asyncDispose]();
+      const firstAsset = assetIds[0];
+      if (!firstAsset) throw new Error('expected first asset id');
+      expect(assetBytes(firstAsset)).toBeUndefined();
+    } finally {
+      g.usualOfficePlugins = prevPlugins;
+    }
   });
 });

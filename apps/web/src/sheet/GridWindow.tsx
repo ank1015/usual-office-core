@@ -96,15 +96,64 @@ export function stabilizeRanges(prev: Range[], next: Range[]): Range[] {
 type RowConditions = ReadonlyMap<number, ConditionalFormat>;
 const EMPTY_ROW_CONDITIONS = new Map<number, Map<number, ConditionalFormat>>();
 
+function sameShallowValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (!sameShallowValue(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  if (Array.isArray(b)) return false;
+  const aRec = a as Record<string, unknown>;
+  const bRec = b as Record<string, unknown>;
+  let aCount = 0;
+  for (const key in aRec) {
+    if (aRec[key] === undefined) continue;
+    aCount++;
+    if (!sameShallowValue(aRec[key], bRec[key])) return false;
+  }
+  let bCount = 0;
+  for (const key in bRec) {
+    if (bRec[key] !== undefined) bCount++;
+  }
+  return aCount === bCount;
+}
+
 function sameConditionalFormat(a: ConditionalFormat, b: ConditionalFormat): boolean {
   if (a === b) return true;
-  if (a.hideValue !== b.hideValue) return false;
-  return (
-    JSON.stringify(a.format) === JSON.stringify(b.format) &&
-    JSON.stringify(a.border) === JSON.stringify(b.border) &&
-    JSON.stringify(a.dataBar) === JSON.stringify(b.dataBar) &&
-    JSON.stringify(a.icon) === JSON.stringify(b.icon)
-  );
+  if (a.hideValue !== b.hideValue || a.shown !== b.shown) return false;
+  if (a.icon !== b.icon) {
+    if (!a.icon || !b.icon || a.icon.set !== b.icon.set || a.icon.index !== b.icon.index) {
+      return false;
+    }
+  }
+  if (a.dataBar !== b.dataBar) {
+    if (
+      !a.dataBar ||
+      !b.dataBar ||
+      a.dataBar.color !== b.dataBar.color ||
+      a.dataBar.gradient !== b.dataBar.gradient ||
+      a.dataBar.fraction !== b.dataBar.fraction ||
+      a.dataBar.axis !== b.dataBar.axis ||
+      a.dataBar.legacy !== b.dataBar.legacy
+    ) {
+      return false;
+    }
+  }
+  if (a.border !== b.border) {
+    if (
+      !a.border ||
+      !b.border ||
+      a.border.style !== b.border.style ||
+      a.border.color !== b.border.color
+    ) {
+      return false;
+    }
+  }
+  return sameShallowValue(a.format, b.format);
 }
 
 function sameRowConditions(a: RowConditions | undefined, b: RowConditions | undefined): boolean {

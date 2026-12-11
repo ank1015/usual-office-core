@@ -6,11 +6,47 @@ const decoded = new WeakMap<
   Deck,
   Map<string, ImageBitmap | HTMLImageElement | 'loading' | 'failed'>
 >();
+const assetTypes = new WeakMap<Deck, Map<string, string>>();
+const svgUrls = new WeakMap<Deck, Set<string>>();
 const listeners = new Set<() => void>();
 
 export function subscribeImages(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
+}
+
+function mimeTypeOf(deck: Deck, asset: string): string {
+  let types = assetTypes.get(deck);
+  if (!types) {
+    types = new Map();
+    assetTypes.set(deck, types);
+  }
+  const cached = types.get(asset);
+  if (cached !== undefined) return cached;
+  // Populate/refresh once per deck (or when a newly added asset isn't cached yet).
+  for (const entry of deck.assets()) types.set(entry.id, entry.type);
+  return types.get(asset) ?? '';
+}
+
+/** Releases decoded ImageBitmaps and revokes SVG object URLs held for a closed deck. */
+export function disposeDeckImages(deck: Deck): void {
+  const urls = svgUrls.get(deck);
+  if (urls) {
+    for (const url of urls) URL.revokeObjectURL(url);
+    urls.clear();
+    svgUrls.delete(deck);
+  }
+  const images = decoded.get(deck);
+  if (images) {
+    for (const value of images.values()) {
+      if (typeof ImageBitmap !== 'undefined' && value instanceof ImageBitmap) {
+        value.close();
+      }
+    }
+    images.clear();
+    decoded.delete(deck);
+  }
+  assetTypes.delete(deck);
 }
 
 /** The asset's bitmap when it is decoded; else starts decoding it. */
@@ -25,26 +61,49 @@ export function imageOf(deck: Deck, asset: string): ImageBitmap | HTMLImageEleme
   if (known) return undefined;
   const bytes = deck.assetBytes(asset);
   if (!bytes) return undefined;
-  const type = deck.assets().find((a) => a.id === asset)?.type ?? '';
+  const type = mimeTypeOf(deck, asset);
   images.set(asset, 'loading');
   const map = images;
-  const blob = new Blob([bytes.slice()], { type });
+  // `deck.assetBytes` already returns a standalone Uint8Array<ArrayBuffer> copy from WASM.
+  const blob = new Blob([bytes], { type });
   // SVG does not decode as a bitmap: as an image element instead.
   const decode =
     type === 'image/svg+xml'
       ? (async () => {
           const img = new Image();
-          img.src = URL.createObjectURL(blob);
-          await img.decode();
+          const url = URL.createObjectURL(blob);
+          let urls = svgUrls.get(deck);
+          if (!urls) {
+            urls = new Set();
+            svgUrls.set(deck, urls);
+          }
+          urls.add(url);
+          img.src = url;
+          try {
+            await img.decode();
+          } catch (error) {
+            URL.revokeObjectURL(url);
+            urls.delete(url);
+            throw error;
+          }
           return img;
         })()
       : createImageBitmap(blob);
   void decode.then(
     (bitmap) => {
+      // If the deck was disposed while decoding, close/discard immediately.
+      if (decoded.get(deck) !== map) {
+        if (typeof ImageBitmap !== 'undefined' && bitmap instanceof ImageBitmap) {
+          bitmap.close();
+        }
+        return;
+      }
       map.set(asset, bitmap);
       for (const listener of listeners) listener();
     },
-    () => map.set(asset, 'failed'),
+    () => {
+      if (decoded.get(deck) === map) map.set(asset, 'failed');
+    },
   );
   return undefined;
 }

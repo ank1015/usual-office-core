@@ -1,36 +1,82 @@
-import { loadCore, loadIo, pageAssets } from '@usual-office/core';
-import { Workbook } from '@usual-office/core/sheets';
-import { importDocx } from './docx.ts';
+import {
+  CoreError,
+  importDocxSnapshotWithAssets,
+  importXlsxWithAssets,
+  loadIo,
+} from '@usual-office/core/io';
+import { leftOutNote } from './docxNote.ts';
 
 /** The file read, with the bytes of the pictures it names: they are this worker's alone. */
 export type ImportResult =
-  (NonNullable<ReturnType<typeof importDocx>> & { assets: [string, Uint8Array][] }) | undefined;
+  | {
+      content: string;
+      note: string | undefined;
+      assets: [string, Uint8Array<ArrayBuffer>][];
+    }
+  | undefined;
 export type ImportMessage = { stage: string } | { result: ImportResult } | { error: string };
 
-function withAssets(read: ReturnType<typeof importDocx>): ImportResult {
-  return read && { ...read, assets: pageAssets(read.content) };
+function assetEntries(assets: Record<string, Uint8Array<ArrayBuffer>>): {
+  entries: [string, Uint8Array<ArrayBuffer>][];
+  transfer: ArrayBuffer[];
+} {
+  const entries = Object.entries(assets) as [string, Uint8Array<ArrayBuffer>][];
+  const buffers = new Set<ArrayBuffer>();
+  for (const [, data] of entries) {
+    if (data.byteOffset === 0 && data.byteLength === data.buffer.byteLength) {
+      buffers.add(data.buffer);
+    }
+  }
+  return { entries, transfer: [...buffers] };
 }
 
-const send = (message: ImportMessage) => self.postMessage(message, { transfer: [] });
+const send = (message: ImportMessage, transfer: Transferable[] = []) =>
+  self.postMessage(message, { transfer });
+
 self.addEventListener('message', async ({ data: file }: MessageEvent<File>) => {
   try {
-    const [bytes] = await Promise.all([file.arrayBuffer(), loadCore(), loadIo()]);
+    const [bytes] = await Promise.all([file.arrayBuffer(), loadIo()]);
     if (file.name.toLowerCase().endsWith('.xlsx')) {
       send({ stage: 'Opening Excel workbook…' });
-      const { content, leftOut } = Workbook.readXlsx(
+      const { content, leftOut, assets } = importXlsxWithAssets(
         new Uint8Array(bytes),
         crypto.randomUUID() + '-',
       );
-      send({
-        result: withAssets({
-          content,
-          note: leftOut.length ? 'Left out: ' + leftOut.join(', ') + '.' : undefined,
-        }),
-      });
+      const { entries, transfer } = assetEntries(assets);
+      send(
+        {
+          result: {
+            content,
+            note: leftOut.length ? 'Left out: ' + leftOut.join(', ') + '.' : undefined,
+            assets: entries,
+          },
+        },
+        transfer,
+      );
       return;
     }
     send({ stage: 'Converting Word document…' });
-    send({ result: withAssets(importDocx(new Uint8Array(bytes))) });
+    let read;
+    try {
+      read = importDocxSnapshotWithAssets(new Uint8Array(bytes));
+    } catch (error) {
+      if (error instanceof CoreError && error.code === 'invalid_docx') {
+        send({ result: undefined });
+        return;
+      }
+      throw error;
+    }
+    const { entries, transfer } = assetEntries(read.assets);
+    send(
+      {
+        result: {
+          content: read.content,
+          note: leftOutNote(read.leftOut),
+          assets: entries,
+        },
+      },
+      transfer,
+    );
   } catch (error) {
     send({ error: error instanceof Error ? error.message : String(error) });
   }

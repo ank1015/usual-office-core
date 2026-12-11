@@ -133,6 +133,7 @@ export class CanvasMirror {
   #linksByFrame: ReadonlyMap<string, readonly LinkView[]> = new Map();
   #linksByPage = new Map<string, readonly LinkView[]>();
   #anchors: readonly Anchor[] = [];
+  #loadingAssets: ReadonlySet<string> = new Set();
 
   // Tier 2 version clocks + lazy scoped caches.
   #commentsVersion = 0;
@@ -199,6 +200,7 @@ export class CanvasMirror {
     this.#linksByFrame = groupLinksByFrame(snap.links);
     this.#linksByPage.clear();
     this.#anchors = snap.anchors;
+    this.#loadingAssets = new Set(snap.loadingAssets);
 
     this.#commentsVersion++;
     this.#protoVersion++;
@@ -386,6 +388,11 @@ export class CanvasMirror {
       changed = true;
     }
 
+    if (delta.loadingAssets !== undefined) {
+      this.#loadingAssets = new Set(delta.loadingAssets);
+      changed = true;
+    }
+
     if (delta.commentsDirty) {
       this.#commentsVersion++;
       this.#pageCommentsCache.clear();
@@ -523,6 +530,9 @@ export class CanvasMirror {
   }
   get anchors(): readonly Anchor[] {
     return this.#anchors;
+  }
+  get loadingAssets(): ReadonlySet<string> {
+    return this.#loadingAssets;
   }
 
   // Tier 2 lazy caches (fetched at most once per version / frame revision).

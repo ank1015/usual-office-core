@@ -378,7 +378,7 @@ export class FrameHost {
     if (known) return known;
     const entry = this.session.mirror.asset(assetId);
     // A video opened loading has no bytes yet: they are sent once it is filled in.
-    if (!entry || this.session.canvas.loadingAssets().includes(assetId)) return undefined;
+    if (!entry || this.session.mirror.loadingAssets.has(assetId)) return undefined;
     const bytes = this.session.canvas.assetBytes(assetId);
     const data = { mime: entry.mime, bytes };
     this.#assetBytes.set(assetId, data);

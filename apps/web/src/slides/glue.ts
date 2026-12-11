@@ -1,9 +1,33 @@
 // Lines and connectors as Shapes › Lines draws them (SLIDES-RIBBON-002), and their glue to
 // other objects' connection sites (SLIDES-SHAPE-014).
-import type { ObjectView, Op } from '@usual-office/core/slides';
+import type { Deck, HandleView, ObjectView, Op } from '@usual-office/core/slides';
 
 import type { Point } from './geometry.ts';
 import type { SlidesBook } from './slidesBook.ts';
+
+const connectionSitesCache = new WeakMap<
+  Deck,
+  { version: number; sites: Map<string, HandleView[]> }
+>();
+
+function cachedConnectionSites(book: SlidesBook, id: string): HandleView[] {
+  const deck = book.deck;
+  let entry = connectionSitesCache.get(deck);
+  if (!entry || entry.version !== book.version) {
+    entry = { version: book.version, sites: new Map() };
+    connectionSitesCache.set(deck, entry);
+  }
+  const cached = entry.sites.get(id);
+  if (cached !== undefined) return cached;
+  let own: HandleView[];
+  try {
+    own = deck.connectionSites(id);
+  } catch {
+    own = [];
+  }
+  entry.sites.set(id, own);
+  return own;
+}
 
 /** A Lines tool: its geometry, and its arrowheads (`arrow` at the end, `double` at both). */
 export type LineTool = { geometry: string; ends: 'none' | 'arrow' | 'double' };
@@ -32,12 +56,8 @@ export type Site = { shape: string; site: number; x: number; y: number };
 
 /** An object's connection sites in slide px. */
 export function sitesOf(book: SlidesBook, o: ObjectView): Site[] {
-  let own;
-  try {
-    own = book.deck.connectionSites(o.id);
-  } catch {
-    return [];
-  }
+  const own = cachedConnectionSites(book, o.id);
+  if (own.length === 0) return [];
   const cx = o.width / 2;
   const cy = o.height / 2;
   const a = (o.rotation * Math.PI) / 180;

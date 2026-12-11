@@ -361,7 +361,7 @@ export class DocController {
   #perform(
     edit: Edit | undefined,
     group?: { id: string; time: number },
-    alternative?: { group: string; snapshot?: string | undefined },
+    alternative?: { group: string; snapshot?: Uint8Array | undefined },
     afterMarks?: MarkChanges,
     cut?: CutThreads,
     blocks?: ReadonlyMap<string, Place>,
@@ -376,7 +376,7 @@ export class DocController {
     if (docView().mode === 'Reviewing') {
       try {
         using original = alternative?.snapshot
-          ? LocalDocument.fromJson(alternative.snapshot)
+          ? LocalDocument.fromCheckpointPacked(alternative.snapshot)
           : undefined;
         const author = this.#drawn?.author?.() ?? 'You';
         const kind =
@@ -407,7 +407,9 @@ export class DocController {
       }
     }
     if (cut) {
-      using base = alternative?.snapshot ? LocalDocument.fromJson(alternative.snapshot) : undefined;
+      using base = alternative?.snapshot
+        ? LocalDocument.fromCheckpointPacked(alternative.snapshot)
+        : undefined;
       edit = {
         ...edit,
         ops: [...edit.ops, ...pastedAnchors(base ?? editor.model, edit, cut, blocks)],
@@ -732,7 +734,8 @@ export class DocController {
         };
 
         const group = { id: `paste:${crypto.randomUUID()}`, time: Date.now() };
-        const snapshot = (suggesting || cut) && chip ? this.#editor?.model.toJson() : undefined;
+        const snapshot =
+          (suggesting || cut) && chip ? this.#editor?.model.checkpointPacked() : undefined;
         const initialEdit = edit(how);
         if (
           !initialEdit ||

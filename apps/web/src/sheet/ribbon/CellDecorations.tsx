@@ -145,13 +145,23 @@ function createConditionalWindowReader() {
   };
 }
 
+const EMPTY_RULES_INFO: CachedRules = {
+  workbook: undefined as unknown as Workbook,
+  sheet: '',
+  rulesVersion: -1,
+  rules: EMPTY_RULES,
+  readsOutside: false,
+  targets: [],
+};
+
 export function useConditionalWindow(window: Range | undefined) {
-  const { workbook, sheet, parts } = useEditor();
+  const { workbook, sheet, sheets, parts } = useEditor();
+  const sheetHasRules = sheets.find((s) => s.id === sheet)?.hasConditionalRules ?? true;
   const rulesVersion = parts.conditionalRules;
   const cellsVersion = parts.cells;
   const formatsVersion = parts.formats;
-  const rulesInfo = cachedRules(workbook, sheet, rulesVersion);
-  const hasRules = rulesInfo.rules.length > 0;
+  const rulesInfo = sheetHasRules ? cachedRules(workbook, sheet, rulesVersion) : EMPTY_RULES_INFO;
+  const hasRules = sheetHasRules && rulesInfo.rules.length > 0;
   const startRow = window?.startRow;
   const endRow = window?.endRow;
   const startCol = window?.startCol;
@@ -228,12 +238,21 @@ export function withConditionalNumber(
 ) {
   const format = condition?.format?.numberFormat;
   if (!cell || cell.value.type !== 'number' || format === undefined) return cell;
-  const shown = formatNumber(cell.value.value, format ?? undefined);
   const { color: _color, fill: _fill, ...view } = cell;
+  const formattedNumber =
+    (format?.kind ?? 'automatic') !== 'automatic' || format?.pattern !== undefined;
+  if (condition?.shown !== undefined) {
+    return {
+      ...view,
+      display: condition.shown,
+      formattedNumber,
+    };
+  }
+  const shown = formatNumber(cell.value.value, format ?? undefined);
   return {
     ...view,
     display: shown.text,
-    formattedNumber: (format?.kind ?? 'automatic') !== 'automatic' || format?.pattern !== undefined,
+    formattedNumber,
     ...(shown.color === undefined ? {} : { color: shown.color }),
     ...(shown.fill === undefined ? {} : { fill: shown.fill }),
   };

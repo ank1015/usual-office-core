@@ -2,6 +2,7 @@ import type { Accepted } from '@usual-office/core/backend';
 import type { BookOp, Change, Part } from '@usual-office/core/book';
 import type { Op, Summary, Workbook } from '@usual-office/core/sheets';
 import { saveSheetVersion, type HistoryEntry, type SheetVersion } from '../storage.ts';
+import { VERSION_MS } from '../store/local.ts';
 import {
   bookOpsForGrids,
   GONE,
@@ -53,6 +54,8 @@ export class SheetBook {
   private unfolded = false;
   /** Whether the next fold must emit a full binary checkpoint (e.g. after a failed fold). */
   private needsFull = false;
+  /** Whether a `replaceWorkbook` op happened since the last version snapshot. */
+  private replacedSinceFold = false;
   /** Each own change not yet accepted: its grids' reverse, as the editor's undo keeps it. */
   private reverses = new Map<string, string>();
   undo: GridsUndo | undefined;
@@ -129,6 +132,15 @@ export class SheetBook {
         (a.history ?? []).flatMap((h) => (h.tab === 'sheets' ? (h.entries as HistoryEntry[]) : [])),
       );
     if (entries.length) this.history = [...entries, ...this.history].slice(0, 100);
+    if (
+      applied.some(({ change }) =>
+        change.parts.some(
+          (p) => p.kind === 'sheets' && p.ops.some((op) => op.type === 'replaceWorkbook'),
+        ),
+      )
+    ) {
+      this.replacedSinceFold = true;
+    }
     this.refreshView();
     this.notify();
   }
@@ -178,6 +190,7 @@ export class SheetBook {
     );
     this.reverses.set(envelope.id, JSON.stringify(reverse));
     this.unfolded = true;
+    if (ops.some((op) => op.type === 'replaceWorkbook')) this.replacedSinceFold = true;
     this.history = [...entries, ...this.history].slice(0, 100);
     this.notify();
     return bookReverse;
@@ -258,22 +271,34 @@ export class SheetBook {
       const started = performance.now();
       const delta = this.needsFull ? this.model.checkpointFull() : this.model.checkpointDirty();
       const assetIds = this.model.assetIds();
+      const wasReplaced = this.replacedSinceFold;
+      const needsVersion =
+        wasReplaced || Date.now() - (this.versions[0]?.at ?? -Infinity) >= VERSION_MS;
+      // Compute any 5-minute or replaceWorkbook snapshot BEFORE opening the IDB write tx so
+      // WASM serialization never stalls an active IndexedDB transaction callback.
+      const versionJson = needsVersion ? this.model.toJson() : undefined;
       this.needsFull = false;
+      this.replacedSinceFold = false;
       this.snapshotMs = performance.now() - started;
       let changed = false;
       try {
         const folded = await this.workbook.session.foldGridsCheckpoint(revision, delta, {
           assetIds,
           lastVersionAt: this.versions[0]?.at,
-          versionJson: () => this.model.toJson(),
+          ...(versionJson !== undefined && { versionJson }),
         });
         if (folded?.versions) {
           this.versions = folded.versions;
+          changed = true;
+        } else if (folded?.needsVersion) {
+          const saved = await saveSheetVersion(this.id, this.workbook.id, this.model.toJson());
+          this.versions = saved.versions;
           changed = true;
         }
       } catch (error) {
         this.unfolded = true;
         this.needsFull = true;
+        if (wasReplaced) this.replacedSinceFold = true;
         changed = true;
         throw error;
       } finally {

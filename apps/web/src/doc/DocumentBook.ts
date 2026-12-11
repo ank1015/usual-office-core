@@ -128,6 +128,7 @@ export class DocumentBook {
           return engine.apply(ops);
         },
         toJsonWithAssets: () => engine.toJsonWithAssets(),
+        checkpointPacked: () => engine.checkpointPacked(),
       };
     });
     if (!opened) return undefined;

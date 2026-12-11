@@ -226,7 +226,7 @@ export function GoToDialog({ close }: { close: () => void }) {
     view = useDocView();
   const [kind, setKind] = useState('Page'),
     [which, setWhich] = useState(0);
-  const groups = view.body ? goToDestinations(view.body, editor.model.comments()) : {};
+  const groups = view.body ? goToDestinations(view.body, editor.model.editorView().comments) : {};
   const items = groups[kind] ?? [],
     target = items[which];
   return (

@@ -4,7 +4,7 @@
 // folded into the tab's record after each accepted change paints and when the page is hidden
 // or closed (CHANGE-LOG-006). A link's update in Viewing is shown and not saved
 // (CANVAS-LINK-004): the canvas has it, the log does not, until Viewing is left.
-import type { Author, Op } from '@usual-office/core/canvas';
+import type { AssetEntry, Author, Op } from '@usual-office/core/canvas';
 import type { CanvasAsset } from '@usual-office/core/backend';
 import type { Change, Part } from '@usual-office/core/book';
 
@@ -53,6 +53,9 @@ export class CanvasBook {
   #folding: Promise<void> | undefined;
   #unfolded = false;
   #needsFull = false;
+  #lastAssets: CanvasAsset[] = [];
+  #lastMirrorAssets: readonly AssetEntry[] | undefined;
+  #assetsDirty = false;
   #closed: Promise<void> | undefined;
   #stop: () => void;
   #unwatch: (() => void) | undefined;
@@ -125,6 +128,7 @@ export class CanvasBook {
           return {
             apply: (ops, context) => book.#follow(ops, context),
             toJsonWithAssets: () => canvas.toJsonWithAssets(),
+            checkpointPacked: () => canvas.checkpointPacked(),
           };
         },
         { loading: true },
@@ -135,8 +139,11 @@ export class CanvasBook {
         return undefined;
       }
       book.#opened = opened;
+      book.#lastAssets = opened.assets;
+      book.#lastMirrorAssets = book.#session?.mirror.assets;
       // The tab's record is behind the log: it is brought up to it once (CHANGE-LOG-006).
       if (opened.applied) {
+        book.#assetsDirty = true;
         book.#unfolded = true;
         book.#schedule();
       }
@@ -278,10 +285,19 @@ export class CanvasBook {
     this.#unfolded = false;
     const revision = this.workbook.copy.revision;
     const full = this.#needsFull;
+    const assetsDirty =
+      this.#assetsDirty || this.#shown.size > 0 || session.mirror.assets !== this.#lastMirrorAssets;
+    this.#assetsDirty = false;
     // Read without what is only shown: the checkpoint never has it.
     const { delta, assetsPromise } = this.#shown.without(() => ({
       delta: full ? session.canvas.checkpointFull() : session.canvas.checkpointDirty(),
-      assetsPromise: canvasAssets(this.workbook.session, session.canvas, this.#known),
+      assetsPromise: assetsDirty
+        ? canvasAssets(this.workbook.session, session.canvas, this.#known).then((assets) => {
+            this.#lastAssets = assets;
+            this.#lastMirrorAssets = session.mirror.assets;
+            return assets;
+          })
+        : Promise.resolve(this.#lastAssets),
     }));
     this.#needsFull = false;
     this.#folding = assetsPromise
@@ -293,6 +309,7 @@ export class CanvasBook {
         (error: unknown) => {
           this.#unfolded = true;
           this.#needsFull = true;
+          if (assetsDirty) this.#assetsDirty = true;
           throw error;
         },
       )

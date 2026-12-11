@@ -248,7 +248,12 @@ function bumpAllParts(p: PartVersions, delta = 1): PartVersions {
   };
 }
 
-function bumpAppliedParts(prev: PartVersions, changed: Changed, reverse: Op[]): PartVersions {
+function bumpAppliedParts(
+  prev: PartVersions,
+  changed: Changed,
+  reverse: Op[],
+  ops?: readonly Op[],
+): PartVersions {
   const anyNonRestore = reverse.some(
     (op) =>
       op.type !== 'restore' ||
@@ -335,21 +340,40 @@ function bumpAppliedParts(prev: PartVersions, changed: Changed, reverse: Op[]): 
   if (mergesBumped) next.merges++;
   if (formatsBumped) next.formats++;
   if (bordersBumped) next.borders++;
-  if (validationBumped) next.validation++;
+  if (validationBumped) {
+    next.validation++;
+    next.sheets++;
+  }
   if (linksBumped) next.links++;
   if (notesBumped) next.notes++;
   if (protectionBumped || bumpedNamed.has('protection')) next.protection++;
   if (bumpedNamed.has('protection')) next.sheets++;
   if (bumpedNamed.has('pageLayout')) next.pageLayout++;
-  if (bumpedNamed.has('tables')) next.tables++;
+  if (bumpedNamed.has('tables')) {
+    next.tables++;
+    next.sheets++;
+  }
   if (bumpedNamed.has('charts')) next.charts++;
   if (bumpedNamed.has('drawings')) next.drawings++;
   if (bumpedNamed.has('filter')) next.filter++;
   if (bumpedNamed.has('comments')) next.comments++;
   if (bumpedNamed.has('outlines')) next.outlines++;
-  if (bumpedNamed.has('conditionalRules')) next.conditionalRules++;
+  if (bumpedNamed.has('conditionalRules')) {
+    next.conditionalRules++;
+    next.sheets++;
+  }
   if (bumpedNamed.has('pivots')) next.pivots++;
   if (bumpedNamed.has('slicers')) next.slicers++;
+  const mayChangeSpills =
+    changed.workbook ||
+    changed.on.some(
+      (c) =>
+        c.cells !== undefined &&
+        (c.cells.startRow !== c.cells.endRow || c.cells.startCol !== c.cells.endCol),
+    ) ||
+    (ops !== undefined &&
+      ops.some((op) => op.type !== 'setCell' || op.input.trimStart().startsWith('=')));
+  if (mayChangeSpills && next.sheets === prev.sheets) next.sheets++;
   return next;
 }
 
@@ -658,7 +682,7 @@ export function useEditorState(
         : [{ type: 'setWorksheetView', sheet: id, view: { zoom: level, gridlines } }];
     });
     if (!ops.length) return book.toXlsx();
-    using copy = Workbook.fromJson(book.toJson());
+    using copy = Workbook.fromCheckpointPacked(book.checkpointPacked());
     copy.apply(ops);
     return copy.toXlsx();
   }
@@ -693,8 +717,11 @@ export function useEditorState(
   ): { applied: Applied; book: BookOp[] | undefined } | { refused: unknown } {
     try {
       const change = latest().begin?.();
-      const before = book.lastChange();
-      const { applied, summary } = book.applySummarized(ops, undo, change?.time, change?.id);
+      const {
+        applied,
+        summary,
+        previousChange: before,
+      } = book.applySummarized(ops, undo, change?.time, change?.id);
       const putBack = () => {
         book.apply(applied.reverse);
         book.setLastChange(before);
@@ -742,7 +769,7 @@ export function useEditorState(
       ) || what.on.some((c) => c.all || c.parts.includes('charts'));
     markWorkbookMutated(book, chartsChanged, what);
 
-    setLocalParts((p) => bumpAppliedParts(p, what, reverse));
+    setLocalParts((p) => bumpAppliedParts(p, what, reverse, ops));
     setVersion((v) => v + 1);
     const added = ops.findLast(
       (op) => op.type === 'addSheet' || op.type === 'pasteSheet' || op.type === 'duplicateSheet',
@@ -776,9 +803,11 @@ export function useEditorState(
     if (Array.isArray(input) && input.length === 0) return true;
     const entered = Array.isArray(input) ? input : [input];
     const typed = options?.typedEntry ? entered.find((op) => op.type === 'setCell') : undefined;
+    const typedSheetHasTables =
+      typed !== undefined ? (sheets.find((s) => s.id === typed.sheet)?.hasTables ?? true) : false;
     // Read from the workbook, not this render's view: an earlier change in the same event may
     // already have changed it.
-    const ops = typed && !guarded ? growTables(book, entered) : [...entered];
+    const ops = typed && !guarded && typedSheetHasTables ? growTables(book, entered) : [...entered];
     const resize = typed ? ops.find((op) => op.type === 'resizeTable') : undefined;
     const table =
       typed && resize
@@ -856,7 +885,7 @@ export function useEditorState(
     record({ undos: policyChange ? [] : joined, redos: [] });
     if (policyChange) edit.set(undefined);
     changed(result.applied.changed, result.applied.reverse, ops, sheet);
-    const fill = typed && !guarded ? calculatedColumn(book, typed) : [];
+    const fill = typed && !guarded && typedSheetHasTables ? calculatedColumn(book, typed) : [];
     const filled = fill.length > 0 && apply(fill);
     if (typed && table && resize) {
       const undo: Op[] = [{ type: 'resizeTable', table: table.id, range: table.range }];
@@ -884,8 +913,11 @@ export function useEditorState(
     try {
       const saved = sheetMode() !== 'Viewing';
       const change = saved ? latest().begin?.() : undefined;
-      const before = book.lastChange();
-      const { applied, summary } = book.applySummarized(ops, false, change?.time, change?.id);
+      const {
+        applied,
+        summary,
+        previousChange: before,
+      } = book.applySummarized(ops, false, change?.time, change?.id);
       if (!applied.reverse.length) {
         book.setLastChange(before);
         return false;

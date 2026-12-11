@@ -17,6 +17,7 @@ import type { CommentThread, Doc } from '../wasm/usual_wasm.js';
 import { packEntries, unpackEntries } from './checkpoint.ts';
 import { call, CoreError } from './errors.ts';
 import { parseJson } from './json.ts';
+export { CoreError };
 
 /** What a `.docx` file held that could not be represented directly. */
 export interface DocxLeftOut {

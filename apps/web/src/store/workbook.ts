@@ -3,7 +3,13 @@
 // log and applies the changes other pages commit. The tab structure functions of storage.ts and
 // the sheet editor both change the workbook through it.
 
-import { addAsset, assetBytes, Document } from '@usual-office/core';
+import {
+  addAsset,
+  assetBytes,
+  clearPageAssets,
+  Document,
+  evictPageAssets,
+} from '@usual-office/core';
 import type {
   Accepted,
   CanvasAsset,
@@ -31,6 +37,7 @@ import { Access, Workbook } from '@usual-office/core/sheets';
 import { Deck, type Op as SlidesOp } from '@usual-office/core/slides';
 
 import { withEdit } from '../doc/changes/history.ts';
+import { revokeImageUrls } from '../image.ts';
 import { forgetAdded } from './addedTab.ts';
 import { currentAuthor } from '../editor/comments/author.ts';
 import {
@@ -45,6 +52,7 @@ import {
   addedAssets,
   applySheets,
   collectAcceptedAssets,
+  collectChangeAssets,
   hydrateCanvas,
   LocalSession,
   slidesEngine,
@@ -514,6 +522,14 @@ export type WorkbookEvents = {
   tabs?(reverse: Change): void;
 };
 
+/** Consecutive typing window (ms) batched into one upstream DO commit RPC. */
+const UPSTREAM_BATCH_MS = 150;
+/** Max continuous typing burst (ms) before flushing upstream even without a pause. */
+const UPSTREAM_BATCH_MAX_MS = 500;
+
+/** Live open workbooks in this page, used to evict unreferenced page assets on close. */
+const liveWorkbooks = new Set<OpenWorkbook>();
+
 /** One open workbook of this page: its book, grids and copy. */
 export class OpenWorkbook {
   readonly id: string;
@@ -527,8 +543,12 @@ export class OpenWorkbook {
   /** The localStorage key each own change not yet accepted is kept under. */
   #kept = new Map<string, string | undefined>();
   #committing: Promise<void> | undefined;
+  #commitTimer: ReturnType<typeof setTimeout> | undefined;
+  #burstStart: number | undefined;
+  #stopFlushEvents: (() => void) | undefined;
   /** The document, canvas and HTML tabs' engines this page has open, by tab. */
   #documents = new Map<string, DocumentEngine>();
+  #docModels = new Map<string, Document>();
   #canvases = new Map<string, CanvasEngine>();
   #slides = new Map<string, SlidesEngine>();
   failed = false;
@@ -537,6 +557,23 @@ export class OpenWorkbook {
     this.id = id;
     this.session = session;
     this.book = book;
+    liveWorkbooks.add(this);
+    if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+      const flushIfPending = () => {
+        if (this.#commitTimer !== undefined) void this.flush().catch(() => undefined);
+      };
+      const onVisibility = () => {
+        if (document.visibilityState === 'hidden') flushIfPending();
+      };
+      window.addEventListener('blur', flushIfPending);
+      window.addEventListener('pagehide', flushIfPending);
+      document.addEventListener('visibilitychange', onVisibility);
+      this.#stopFlushEvents = () => {
+        window.removeEventListener('blur', flushIfPending);
+        window.removeEventListener('pagehide', flushIfPending);
+        document.removeEventListener('visibilitychange', onVisibility);
+      };
+    }
     const holder: ChangeHolder = {
       book,
       document: (tab) => this.#documents.get(tab),
@@ -555,10 +592,19 @@ export class OpenWorkbook {
               grids.swapAccess(own).free();
             }
           },
+          applyAccepted: (changes) => {
+            const own = grids.swapAccess(Access.accepted());
+            try {
+              grids.applyAccepted(changes);
+            } finally {
+              grids.swapAccess(own).free();
+            }
+          },
           lastChange: () => grids.lastChange(),
           setLastChange: (last) => grids.setLastChange(last),
           sheets: () => grids.sheets(),
           toJsonWithAssets: () => grids.toJsonWithAssets(),
+          checkpointPacked: () => grids.checkpointPacked(),
         };
       },
     };
@@ -612,14 +658,7 @@ export class OpenWorkbook {
     const opened = await session.open();
     const book = Book.from(opened.book);
     for (const accepted of opened.changes)
-      applyChange(
-        accepted.change,
-        { book, document: () => undefined, sheets: () => undefined, canvas: () => undefined },
-        {
-          only: (e) => e === 'book',
-          accepted: true,
-        },
-      );
+      for (const part of accepted.change.parts) if (part.kind === 'book') book.apply(part.ops);
     return new OpenWorkbook(id, session, book, opened.revision);
   }
 
@@ -651,7 +690,7 @@ export class OpenWorkbook {
     const change: Change = { ...this.envelope(), parts };
     const reverse = this.copy.edit(change, note);
     this.#kept.set(change.id, keep(this.id, { change, note }));
-    this.#commit();
+    this.#commit(parts.some((p) => p.kind === 'book'));
     return reverse;
   }
 
@@ -660,7 +699,7 @@ export class OpenWorkbook {
     forgetAdded();
     this.copy.record(change, reverse, before, note);
     this.#kept.set(change.id, keep(this.id, { change, note }));
-    this.#commit();
+    this.#commit(change.parts.some((p) => p.kind === 'book'));
   }
 
   /** Tells the sheet editor of a tab structure change's reverse, for its undo. */
@@ -668,12 +707,43 @@ export class OpenWorkbook {
     for (const listener of this.#listeners) listener.tabs?.(reverse);
   }
 
-  #commit(): void {
-    queueMicrotask(() => void this.flush().catch(() => undefined));
+  #commit(immediate = false): void {
+    if (immediate || !this.session.hasUpstream) {
+      if (this.#commitTimer !== undefined) {
+        clearTimeout(this.#commitTimer);
+        this.#commitTimer = undefined;
+      }
+      this.#burstStart = undefined;
+      queueMicrotask(() => void this.flush().catch(() => undefined));
+      return;
+    }
+    const now = Date.now();
+    this.#burstStart ??= now;
+    if (this.#commitTimer !== undefined) {
+      clearTimeout(this.#commitTimer);
+      this.#commitTimer = undefined;
+    }
+    const elapsed = now - this.#burstStart;
+    if (elapsed >= UPSTREAM_BATCH_MAX_MS) {
+      this.#burstStart = undefined;
+      queueMicrotask(() => void this.flush().catch(() => undefined));
+      return;
+    }
+    const delay = Math.min(UPSTREAM_BATCH_MS, UPSTREAM_BATCH_MAX_MS - elapsed);
+    this.#commitTimer = setTimeout(() => {
+      this.#commitTimer = undefined;
+      this.#burstStart = undefined;
+      void this.flush().catch(() => undefined);
+    }, delay);
   }
 
   /** Commits every own change, until each is accepted or dropped. */
   flush(): Promise<void> {
+    if (this.#commitTimer !== undefined) {
+      clearTimeout(this.#commitTimer);
+      this.#commitTimer = undefined;
+    }
+    this.#burstStart = undefined;
     this.#committing ??= this.copy
       .flush()
       .then(
@@ -784,11 +854,13 @@ export class OpenWorkbook {
         );
         const applied = attach(engine);
         this.#documents.set(tab, applied);
+        this.#docModels.set(tab, engine);
         opened = {
           engine,
           ...read,
           close: () => {
             if (this.#documents.get(tab) === applied) this.#documents.delete(tab);
+            if (this.#docModels.get(tab) === engine) this.#docModels.delete(tab);
           },
         };
       },
@@ -1113,13 +1185,48 @@ export class OpenWorkbook {
     });
   }
 
+  /** Asset IDs still referenced by this workbook's open engines or pending changes. */
+  #activeAssetIds(into: Set<string>): void {
+    if (this.#grids) {
+      for (const id of this.#grids.assetIds()) into.add(id);
+    }
+    for (const doc of this.#docModels.values()) {
+      for (const id of doc.assetIds()) into.add(id);
+    }
+    if (this.copy.pending.length > 0) {
+      for (const id of collectChangeAssets(this.copy.pending)) into.add(id);
+    }
+  }
+
   async [Symbol.asyncDispose](): Promise<void> {
+    if (this.#commitTimer !== undefined) {
+      clearTimeout(this.#commitTimer);
+      this.#commitTimer = undefined;
+    }
+    this.#burstStart = undefined;
+    this.#stopFlushEvents?.();
+    this.#stopFlushEvents = undefined;
+    liveWorkbooks.delete(this);
     this.copy[Symbol.dispose]();
     await this.session[Symbol.asyncDispose]();
     this.dropGrids();
     this.#documents.clear();
+    this.#docModels.clear();
     this.#canvases.clear();
     this.#slides.clear();
+    try {
+      if (liveWorkbooks.size === 0) {
+        clearPageAssets();
+        revokeImageUrls();
+      } else {
+        const keepIds = new Set<string>();
+        for (const wb of liveWorkbooks) wb.#activeAssetIds(keepIds);
+        evictPageAssets([...keepIds]);
+        revokeImageUrls(keepIds);
+      }
+    } catch {
+      // WASM may not be initialized in pure-JS unit tests.
+    }
   }
 }
 

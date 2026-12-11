@@ -603,7 +603,7 @@ export class Workbook implements Disposable {
     undo = false,
     clock: Clock = clockNow(),
     change?: string,
-  ): Summarized {
+  ): Summarized & { previousChange?: string } {
     const [unixMs, offset] = checkClock(clock);
     const single = Array.isArray(input) ? (input.length === 1 ? input[0] : undefined) : input;
     if (
@@ -639,12 +639,15 @@ export class Workbook implements Disposable {
       return {
         applied: { reverse: res.reverse, changed: res.changed },
         summary: res.summary,
+        ...(res.previousChange !== undefined ? { previousChange: res.previousChange } : {}),
       };
     }
+    const previousChange = this.#inner.lastChange();
     const ops = toJson(Array.isArray(input) ? input : [input]);
-    return readJson<Summarized>(() =>
+    const res = readJson<Summarized>(() =>
       this.#inner.applySummarized(ops, undo, unixMs, offset, change),
     );
+    return previousChange !== undefined ? { ...res, previousChange } : res;
   }
 
   /** The ID of the latest change applied, which random numbers start from. */

@@ -7,7 +7,7 @@
 
 import type { DocBlock, DocStyle, Marks, Op, Paragraph, Run } from '@usual-office/core';
 
-import { dataUrlForImage } from '../image.ts';
+import { inlineDataUrlForImage } from '../image.ts';
 import { externalAddress } from './insert/linkAddress.ts';
 import type { Picture } from './picture/files.ts';
 import { cssFontName } from './font.ts';
@@ -116,7 +116,7 @@ const escapeAttribute = (text: string) => escapeText(text).replace(/"/g, '&quot;
 function runHtml(run: Run, style: DocStyle): string {
   if (run.object?.kind === 'picture') {
     const { width, height, alt } = run.object;
-    const src = escapeAttribute(dataUrlForImage(run.object));
+    const src = escapeAttribute(inlineDataUrlForImage(run.object));
     return `<img src="${src}" alt="${escapeAttribute(alt ?? '')}" style="width:${width}pt;height:${height}pt">`;
   }
   let html = escapeText(run.text);

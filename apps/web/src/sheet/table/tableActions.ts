@@ -123,17 +123,19 @@ function cachedTables(
 
 /** The open sheet's tables, as of the last change. */
 export function useSheetTables(): TableView[] {
-  const { workbook, sheet, parts } = useEditor();
+  const { workbook, sheet, sheets, parts } = useEditor();
+  const hasTables = sheets.find((s) => s.id === sheet)?.hasTables ?? true;
   const tablesVersion = parts.tables;
   const cellsVersion = parts.cells;
   return useMemo(
-    () => cachedTables(workbook, sheet, tablesVersion, cellsVersion),
-    [workbook, sheet, tablesVersion, cellsVersion],
+    () => (hasTables ? cachedTables(workbook, sheet, tablesVersion, cellsVersion) : EMPTY_TABLES),
+    [hasTables, workbook, sheet, tablesVersion, cellsVersion],
   );
 }
 
 export function sheetTables(editor: Editor) {
-  return editor.workbook.tables(editor.sheet);
+  const hasTables = editor.sheets.find((s) => s.id === editor.sheet)?.hasTables ?? true;
+  return hasTables ? editor.workbook.tables(editor.sheet) : EMPTY_TABLES;
 }
 
 export function findTable(editor: Editor, id: string) {
@@ -142,7 +144,9 @@ export function findTable(editor: Editor, id: string) {
 
 /** Every table name in the workbook. */
 function tableNames(editor: Editor) {
-  return editor.sheets.flatMap((s) => editor.workbook.tables(s.id).map((t) => t.name));
+  return editor.sheets.flatMap((s) =>
+    s.hasTables === false ? [] : editor.workbook.tables(s.id).map((t) => t.name),
+  );
 }
 
 /** How big an empty table Convert to table makes where there is no data. */

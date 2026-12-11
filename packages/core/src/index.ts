@@ -22,9 +22,11 @@ import init, {
 import {
   consumeCheckpointDelta,
   packChunks,
+  unpackCheckpoint,
   type CheckpointDelta,
   type ChunkSource,
 } from './checkpoint.ts';
+export { unpackCheckpoint };
 import { call } from './errors.ts';
 import { updateView, type EditorView } from './editorView.ts';
 import {

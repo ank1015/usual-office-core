@@ -97,7 +97,7 @@ export function pivotOps(workbook: Workbook, sheet: string, pivot: PivotTable): 
   let after: ReportLayout;
   let layout: SheetLayout;
   try {
-    using copy = Workbook.fromJson(workbook.toJson());
+    using copy = Workbook.fromCheckpointPacked(workbook.checkpointPacked());
     copy.apply(change);
     after = reportLayout(pivot, copy.pivotData(sheet, pivot.id));
     layout = copy.layout(sheet);

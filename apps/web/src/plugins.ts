@@ -3,9 +3,20 @@
 // script runs; the app reads it each time it opens a workbook, so a plugin may finish loading
 // later, behind `ready`.
 
+import type { CheckpointDelta } from '@usual-office/core';
 import type { Accepted, CommitNote, CommitResult, Content } from '@usual-office/core/backend';
 import type { BookValue, Change } from '@usual-office/core/book';
 import type { MoveOwn } from '@usual-office/core/copy';
+
+/** One engine's snapshot content from an upstream: JSON, binary checkpoint, or packed UOCK blob. */
+export type SnapshotContent = Omit<Content, 'json'> & {
+  revision: number;
+  json?: string;
+  /** Chunked binary checkpoint (`CheckpointDelta`) or packed UOCK `0x01` blob. */
+  checkpoint?: Uint8Array | CheckpointDelta;
+  /** Alias for a packed UOCK `0x01` binary checkpoint blob (as emitted by `WorkerRuntime`). */
+  packed?: Uint8Array;
+};
 
 /** A workbook as a log elsewhere keeps it: its latest `revision`, the book at `bookRevision`,
  * each engine's content at its own revision, and the changes after the earliest of those. */
@@ -13,7 +24,7 @@ export type Snapshot = {
   revision: number;
   book: BookValue;
   bookRevision: number;
-  contents: (Content & { revision: number })[];
+  contents: SnapshotContent[];
   changes: Accepted[];
 };
 
