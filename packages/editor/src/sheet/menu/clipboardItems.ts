@@ -20,9 +20,24 @@ import type { MenuEntry } from './entries.ts';
 // write the system clipboard without asking.
 export const clipboardShortcuts: Shortcut[] = [
   // ⌥V types √ on a Mac.
-  { keys: ['mod+alt+v', 'mod+alt+√'], run: (editor) => pasteKept(editor, 'format') },
-  { keys: 'mod+\\', run: clearFormatting },
-  { keys: 'escape', run: (editor) => void dismiss(editor) },
+  {
+    command: 'home.paste-formatting',
+    label: 'Paste Formatting',
+    keys: ['mod+alt+v', 'mod+alt+√'],
+    run: (editor) => pasteKept(editor, 'format'),
+  },
+  {
+    command: 'home.clear-formatting',
+    label: 'Clear Formatting',
+    keys: 'mod+\\',
+    run: clearFormatting,
+  },
+  {
+    command: 'home.cancel-copy',
+    label: 'Cancel copy or cut',
+    keys: 'escape',
+    run: (editor) => void dismiss(editor),
+  },
 ];
 
 export function clipboardItems(editor: Editor): MenuEntry[] {

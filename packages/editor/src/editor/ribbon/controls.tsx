@@ -85,6 +85,9 @@ import { isDialogBackdrop, trapDialogTab, useDialogDrag } from '../../ui/dialogB
 import { EditorContext } from '../editor.tsx';
 import { useEditorFocus } from '../editorFocus.ts';
 import { type Command, registerCommand } from './commands.ts';
+import { commandId } from '../../extensions/commandId.ts';
+import { physicalChord, sheetChord } from '../../keymap/chords.ts';
+import { useKeymap } from '../../keymap/keymap.ts';
 import { useRibbonEnv } from './env.ts';
 import { Icon, type IconRef } from './Icon.tsx';
 import {
@@ -141,6 +144,26 @@ function useCommand(command: Omit<Command, 'tab' | 'group'>) {
     if (place === 'menu' || tab === '') return;
     return registerCommand(() => latest.current, editor);
   }, [place, tab, editor]);
+}
+
+/**
+ * A control's shortcut as the editor's keymap has it now: the keys of its command (its tab and
+ * label, `home.bold`) when the kind shown has that shortcut or a host gave it keys, else the
+ * document shortcut of its name, else what the control says.
+ */
+function useShortcut(label: string, given: string | undefined): string | undefined {
+  const { shortcutForLabel } = useRibbonEnv();
+  const tab = useContext(TabContext);
+  const keymap = useKeymap();
+  if (tab !== '') {
+    const id = commandId(tab, label);
+    if (keymap.knows(id)) {
+      const first = keymap.keysOf(id)[0];
+      // A sheet's controls write keys as Excel shows them; the others as Word does.
+      return first && (shortcutForLabel ? physicalChord(first) : sheetChord(first));
+    }
+  }
+  return shortcutForLabel?.(label) ?? given;
 }
 
 /** Shows a control's tooltip: its name, then its shortcut. See `Tooltips.tsx`. */
@@ -231,8 +254,7 @@ export function Button({
   onClick?: () => void;
   onDoubleClick?: (() => void) | undefined;
 }) {
-  const { shortcutForLabel } = useRibbonEnv();
-  shortcut = shortcutForLabel?.(label) ?? shortcut;
+  shortcut = useShortcut(label, shortcut);
   const place = useContext(PlaceContext);
   const off = disabled === true || onClick === undefined;
   useCommand({ label, icon, shortcut, keywords, disabled: off, run: onClick });
@@ -317,8 +339,7 @@ export function SplitButton({
     /** For the main part: `--swatch` colours the bar under Fill Color's icon. */
     style?: CSSProperties | undefined;
   }) {
-  const { shortcutForLabel } = useRibbonEnv();
-  shortcut = shortcutForLabel?.(label) ?? shortcut;
+  shortcut = useShortcut(label, shortcut);
   const place = useContext(PlaceContext);
   const state = useDropdown();
   const arrow = useRef<HTMLButtonElement>(null);
@@ -400,8 +421,7 @@ export function MenuButton({
   menuClassName,
   chevron = true,
 }: Common & MenuProps & { chevron?: boolean }) {
-  const { shortcutForLabel } = useRibbonEnv();
-  shortcut = shortcutForLabel?.(label) ?? shortcut;
+  shortcut = useShortcut(label, shortcut);
   const place = useContext(PlaceContext);
   const state = useDropdown();
   const button = useRef<HTMLButtonElement>(null);

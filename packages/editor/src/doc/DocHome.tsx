@@ -21,6 +21,7 @@ import {
 } from '../editor/ribbon/controls.tsx';
 import { fontListEntries, rememberFont } from '../editor/ribbon/home/fonts.tsx';
 import { shortcutForLabel } from '../editor/shortcuts.ts';
+import { useKeymap } from '../keymap/keymap.ts';
 import { fontKey, fontsRevision, subscribeFonts } from '../fonts/provided.ts';
 import { CASE_OPTIONS } from './changeCase.ts';
 import { focusedParagraph, useDocView, useDocState } from './docState.ts';
@@ -94,6 +95,9 @@ function watchHomeWidth(notify: () => void) {
 // Options, then "More Paragraph Options"; the Styles box; and Find. Word's Checklist, Editor,
 // Dictate, Add-ins and Copilot are its online services, and left out.
 export function DocHome() {
+  // The keys as the host's keymap has them now.
+  const keymap = useKeymap();
+  const shortcutFor = (label: string) => shortcutForLabel(label, keymap);
   const docState = useDocState();
   const searching = useBuiltIn('usual-office.find');
   const { state, actions } = useDocRibbon();
@@ -101,7 +105,7 @@ export function DocHome() {
     {
       label: 'Select All',
       icon: 'doc:select',
-      shortcut: shortcutForLabel('Select All'),
+      shortcut: shortcutFor('Select All'),
       run: actions.selectAll,
     },
   ];
@@ -139,7 +143,7 @@ export function DocHome() {
     ALIGNMENTS.map(({ label, icon, value }) => ({
       label,
       icon,
-      shortcut: shortcutForLabel(label),
+      shortcut: shortcutFor(label),
       checked: state.align === value,
       run: () => actions.setAlign(value),
     }));
@@ -163,13 +167,13 @@ export function DocHome() {
           {
             label: 'Decrease Indent',
             icon: 'indent-decrease',
-            shortcut: shortcutForLabel('Decrease Indent'),
+            shortcut: shortcutFor('Decrease Indent'),
             run: () => actions.indent(-1),
           },
           {
             label: 'Increase Indent',
             icon: 'indent-increase',
-            shortcut: shortcutForLabel('Increase Indent'),
+            shortcut: shortcutFor('Increase Indent'),
             run: () => actions.indent(1),
           },
           {
@@ -257,13 +261,13 @@ export function DocHome() {
         <Button
           label="Grow Font Size"
           icon="grow-font"
-          shortcut={shortcutForLabel('Increase Font Size')}
+          shortcut={shortcutFor('Increase Font Size')}
           onClick={() => actions.stepSize(1)}
         />
         <Button
           label="Shrink Font Size"
           icon="shrink-font"
-          shortcut={shortcutForLabel('Decrease Font Size')}
+          shortcut={shortcutFor('Decrease Font Size')}
           onClick={() => actions.stepSize(-1)}
         />
         <Button
@@ -338,7 +342,7 @@ export function DocHome() {
             {
               label: 'Subscript',
               icon: 'subscript',
-              shortcut: shortcutForLabel('Subscript'),
+              shortcut: shortcutFor('Subscript'),
               checked: state.script === 'sub',
               checkRole: 'menuitemcheckbox',
               run: () => actions.toggleScript('sub'),
@@ -346,7 +350,7 @@ export function DocHome() {
             {
               label: 'Superscript',
               icon: 'superscript',
-              shortcut: shortcutForLabel('Superscript'),
+              shortcut: shortcutFor('Superscript'),
               checked: state.script === 'super',
               checkRole: 'menuitemcheckbox',
               run: () => actions.toggleScript('super'),
@@ -499,7 +503,7 @@ export function DocHome() {
             {
               label: 'Show/Hide ¶',
               icon: 'doc:show-marks',
-              shortcut: shortcutForLabel('Show/Hide ¶'),
+              shortcut: shortcutFor('Show/Hide ¶'),
               checked: showMarks,
               checkRole: 'menuitemcheckbox',
               run: () => docState.set({ showMarks: !showMarks }),
@@ -535,7 +539,7 @@ export function DocHome() {
               {
                 label: 'Find',
                 icon: 'find',
-                shortcut: shortcutForLabel('Find'),
+                shortcut: shortcutFor('Find'),
                 run: actions.find,
               },
               { label: 'Replace', icon: 'replace', run: actions.replace },

@@ -1,6 +1,7 @@
 // The caret, the selection and the hidden text field of text edited in place (SLIDES-EDIT-007).
 // The field takes the keyboard, IME, dictation and the clipboard; the engine's lines place the
 // caret and selection, drawn over the slide.
+import { slideKeyBlocked } from './shortcuts.ts';
 import type { GlyphRun, Op, RunSet, TextField, TextItem } from '@usual-office/core/slides';
 import {
   type ClipboardEvent,
@@ -285,12 +286,18 @@ export function TextEditing({
       return;
     }
     // Insert Link ⌘K and New Comment ⌘⇧M, as the right-click menu shows them.
-    if (mod && !e.shiftKey && k.toLowerCase() === 'k' && linksAreBuiltIn(book)) {
+    if (
+      mod &&
+      !e.shiftKey &&
+      k.toLowerCase() === 'k' &&
+      linksAreBuiltIn(book) &&
+      !slideKeyBlocked(e, 'insert.link')
+    ) {
       openLink(book, view);
       handled();
       return;
     }
-    if (mod && e.shiftKey && e.code === 'KeyM') {
+    if (mod && e.shiftKey && e.code === 'KeyM' && !slideKeyBlocked(e, 'insert.new-comment')) {
       newComment(book, view);
       handled();
       return;
@@ -342,7 +349,7 @@ export function TextEditing({
       )?.focus({ preventScroll: true });
       endEditing(book, view);
       handled();
-    } else if (mod && !e.altKey) {
+    } else if (mod && !e.altKey && !slideKeyBlocked(e, textCommand(e))) {
       const lower = k.toLowerCase();
       const [from, to] = ordered(editing);
       let fmt;
@@ -521,4 +528,29 @@ function runNear(item: TextItem, line: number, at: number): GlyphRun | undefined
     runs.at(-1) ??
     item.lines[lineOf(item, at) - 1]?.runs.at(-1)
   );
+}
+
+/** The command a ⌘ key does in a slide's text, by its key (`shortcuts.ts`). */
+function textCommand(e: { key: string; code: string; shiftKey: boolean }): string {
+  const lower = e.key.toLowerCase();
+  if (e.shiftKey) {
+    const shifted: Record<string, string> = {
+      Minus: 'home.subscript',
+      Equal: 'home.superscript',
+      Period: 'home.grow-font-size',
+      Comma: 'home.shrink-font-size',
+    };
+    return shifted[e.code] ?? '';
+  }
+  const plain: Record<string, string> = {
+    a: 'home.select-all',
+    b: 'home.bold',
+    i: 'home.italic',
+    u: 'home.underline',
+    e: 'home.center',
+    l: 'home.align-left',
+    r: 'home.align-right',
+    j: 'home.justify',
+  };
+  return plain[lower] ?? '';
 }

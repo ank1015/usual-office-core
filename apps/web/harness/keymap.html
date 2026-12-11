@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Keys and commands harness</title>
+    <style>
+      body {
+        margin: 0;
+      }
+      #root {
+        display: grid;
+        grid-template-rows: auto 1fr;
+        height: 100dvh;
+      }
+      #calls {
+        white-space: pre;
+        font: 12px monospace;
+      }
+      .embed-editor {
+        position: relative;
+        min-height: 0;
+        overflow: hidden;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="../../../packages/editor/src/harness/keymap.tsx"></script>
+  </body>
+</html>

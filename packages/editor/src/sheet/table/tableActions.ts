@@ -321,13 +321,22 @@ export function toggleCheckboxes(editor: Editor, cells: { row: number; col: numb
 
 export const tableShortcuts: Shortcut[] = [
   // On a Mac, Option+T types †.
-  { keys: ['mod+alt+t', 'mod+alt+†'], run: convertToTable },
   {
+    command: 'insert.table',
+    label: 'Table',
+    keys: ['mod+alt+t', 'mod+alt+†'],
+    run: convertToTable,
+  },
+  {
+    command: 'data.open-dropdown',
+    label: 'Open a dropdown',
     keys: 'enter',
     when: (editor) => dropdownTable(editor, editor.selection.active) !== undefined,
     run: (editor) => openPickerAt(editor, editor.selection.active),
   },
   {
+    command: 'insert.toggle-checkboxes',
+    label: 'Check or clear checkboxes',
     keys: ' ',
     when: isActiveCheckbox,
     run: (editor) => toggleCheckboxes(editor, selectedCheckboxes(editor)),

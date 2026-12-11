@@ -30,7 +30,9 @@ export function openSpelling(editor: Editor) {
   });
 }
 
-export const spellingShortcuts: Shortcut[] = [{ keys: 'f7', run: openSpelling }];
+export const spellingShortcuts: Shortcut[] = [
+  { command: 'review.spelling', label: 'Spelling', keys: 'f7', run: openSpelling },
+];
 
 function SpellingPane({
   sheet,

@@ -4,6 +4,7 @@
 import { instanceIn, type InScope, perEditor, Store, useSheetScope, useStore } from './scope.ts';
 import { isBuiltIn } from '../extensions/registry.ts';
 import type { Shortcut } from './shortcuts.ts';
+import { keymapBlocks } from '../keymap/keymap.ts';
 
 export type Panel = 'find' | 'replace' | 'find-all' | 'print' | 'chart' | 'function';
 
@@ -58,21 +59,43 @@ export function usePanel(): State {
 }
 
 export const panelShortcuts: Shortcut[] = [
-  { keys: 'mod+f', run: (editor) => openPanel(editor, 'find'), when: findIsBuiltIn },
+  {
+    command: 'home.find',
+    label: 'Find',
+    keys: 'mod+f',
+    run: (editor) => openPanel(editor, 'find'),
+    when: findIsBuiltIn,
+  },
   // Ctrl+H elsewhere, ⌘+Shift+H on a Mac (where ⌘+H hides the app).
   {
+    command: 'home.replace',
+    label: 'Replace',
     keys: ['mod+h', 'mod+shift+h'],
     run: (editor) => openPanel(editor, 'replace'),
     when: findIsBuiltIn,
   },
-  { keys: 'mod+p', run: (editor) => openPanel(editor, 'print'), whileEditing: true },
+  {
+    command: 'file.print',
+    label: 'Print',
+    keys: 'mod+p',
+    run: (editor) => openPanel(editor, 'print'),
+    whileEditing: true,
+  },
 ];
 
 /** The keys `panelShortcuts` handle, for presses outside the cells (in the find box, say). */
 export function panelOfKeys(e: KeyboardEvent): Panel | undefined {
   if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
   const key = e.key.toLowerCase();
-  if (key === 'p' && !e.shiftKey) return 'print';
-  if (key === 'f' && !e.shiftKey) return 'find';
-  if (key === 'h') return 'replace';
+  const panel: Panel | undefined =
+    key === 'p' && !e.shiftKey
+      ? 'print'
+      : key === 'f' && !e.shiftKey
+        ? 'find'
+        : key === 'h'
+          ? 'replace'
+          : undefined;
+  const command = { print: 'file.print', find: 'home.find', replace: 'home.replace' } as const;
+  // Unless the host's keymap took the keys or the command away.
+  return panel && !keymapBlocks(e, command[panel as keyof typeof command]) ? panel : undefined;
 }

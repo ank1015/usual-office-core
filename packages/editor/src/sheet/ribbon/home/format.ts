@@ -97,40 +97,58 @@ export function stepFont(editor: Editor, direction: 1 | -1, editing = false) {
  * registry runs the first that applies, so the one without `whileEditing` comes first.
  */
 function onSelectionOrEditedCell(
+  command: string,
+  label: string,
   keys: string[],
   run: (editor: Editor, editing: boolean) => void,
 ): Shortcut[] {
   return [
-    { keys, run: (editor) => run(editor, false) },
-    { keys, run: (editor) => run(editor, true), whileEditing: true },
+    { command, label, keys, run: (editor) => run(editor, false) },
+    { command, label, keys, run: (editor) => run(editor, true), whileEditing: true },
   ];
 }
 
 export const textShortcuts: Shortcut[] = [
-  ...onSelectionOrEditedCell(['mod+b'], (e, editing) => toggle(e, 'bold', editing)),
-  ...onSelectionOrEditedCell(['mod+i'], (e, editing) => toggle(e, 'italic', editing)),
-  ...onSelectionOrEditedCell(['mod+u'], (e, editing) => toggle(e, 'underline', editing)),
+  ...onSelectionOrEditedCell('home.bold', 'Bold', ['mod+b'], (e, editing) =>
+    toggle(e, 'bold', editing),
+  ),
+  ...onSelectionOrEditedCell('home.italic', 'Italic', ['mod+i'], (e, editing) =>
+    toggle(e, 'italic', editing),
+  ),
+  ...onSelectionOrEditedCell('home.underline', 'Underline', ['mod+u'], (e, editing) =>
+    toggle(e, 'underline', editing),
+  ),
   // Alt+Shift+5 gives `%` (or `5`, on some layouts); a Mac's is ⌘+Shift+X.
   ...onSelectionOrEditedCell(
+    'home.strikethrough',
+    'Strikethrough',
     ['mod+5', 'alt+shift+%', 'alt+shift+5', ...(IS_MAC ? ['mod+shift+x'] : [])],
     (e, editing) => toggle(e, 'strikethrough', editing),
   ),
   // With Shift, `.` and `,` are `>` and `<` on most layouts.
-  ...onSelectionOrEditedCell(['mod+shift+>', 'mod+shift+.'], (e, editing) =>
-    stepFont(e, 1, editing),
+  ...onSelectionOrEditedCell(
+    'home.grow-font-size',
+    'Grow Font Size',
+    ['mod+shift+>', 'mod+shift+.'],
+    (e, editing) => stepFont(e, 1, editing),
   ),
-  ...onSelectionOrEditedCell(['mod+shift+<', 'mod+shift+,'], (e, editing) =>
-    stepFont(e, -1, editing),
+  ...onSelectionOrEditedCell(
+    'home.shrink-font-size',
+    'Shrink Font Size',
+    ['mod+shift+<', 'mod+shift+,'],
+    (e, editing) => stepFont(e, -1, editing),
   ),
 ];
 
 export const alignShortcuts: Shortcut[] = (
   [
     // Not L: Ctrl+Shift+L is Excel's Filter (`filterShortcuts`).
-    ['e', 'center'],
-    ['r', 'right'],
+    ['e', 'center', 'home.center', 'Center'],
+    ['r', 'right', 'home.align-right', 'Align Right'],
   ] as const
-).map(([key, value]) => ({
+).map(([key, value, command, label]) => ({
+  command,
+  label,
   keys: `mod+shift+${key}`,
   run: (editor) => formatSelection(editor, { horizontalAlign: value }),
 }));
@@ -158,14 +176,16 @@ export function changePlaces(editor: Editor, more: boolean) {
 // keyboard.
 export const numberShortcuts: Shortcut[] = (
   [
-    ['1', '!', 'number'],
-    ['2', '@', 'time'],
-    ['3', '#', 'date'],
-    ['4', '$', 'currency'],
-    ['5', '%', 'percent'],
-    ['6', '^', 'scientific'],
+    ['1', '!', 'number', 'Number'],
+    ['2', '@', 'time', 'Time'],
+    ['3', '#', 'date', 'Date'],
+    ['4', '$', 'currency', 'Currency'],
+    ['5', '%', 'percent', 'Percentage'],
+    ['6', '^', 'scientific', 'Scientific'],
   ] as const
-).map(([digit, symbol, kind]) => ({
+).map(([digit, symbol, kind, name]) => ({
+  command: `home.apply-${name.toLowerCase()}-format`,
+  label: `Apply ${name} Format`,
   keys: [`mod+shift+${digit}`, `mod+shift+${symbol}`],
   run: (editor) => setKind(editor, kind),
 }));

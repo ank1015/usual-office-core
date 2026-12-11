@@ -6,6 +6,7 @@ import type {
   EditorChrome,
   EditorMode,
   Extension,
+  KeyBinding,
   Selected,
   WorkbookChange,
 } from '@usual-office/editor';
@@ -46,6 +47,9 @@ export type EmbedOptions = {
   chrome?: EditorChrome;
   /** Not across `frame`: functions do not cross to an iframe. */
   extensions?: readonly Extension[];
+  /** Keys for commands over the editor's own (`WorkbookEditor`'s `keymap`):
+   * `[{ keys: 'Mod+Shift+B', command: 'home.bold' }]`. Crosses to `frame`. */
+  keymap?: readonly KeyBinding[];
   onChange?: (change: WorkbookChange) => void;
   onSelection?: (selected: Selected | undefined) => void;
 };

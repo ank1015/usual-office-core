@@ -1,3 +1,86 @@
+// A document's keyboard shortcuts, as Word's: each a command (`commandId`), which the editor's
+// keymap lists, a host may give other keys, and the ribbon's control of the same name runs too.
+
+import { commandId } from '../extensions/commandId.ts';
+import { macPlatform as keysOnMac, normalChords } from '../keymap/chords.ts';
+import { currentEditor } from '../host.tsx';
+import { type KeyCommand, keymapBlocks, type Keymap, keymapOf } from '../keymap/keymap.ts';
+
+/**
+ * The ribbon tab of Word's each command is on, where that is not its group here: a command's ID
+ * is its tab and label (`home.bold`), as a ribbon control's is.
+ */
+const TABS: Record<string, string> = {
+  goTo: 'home',
+  find: 'home',
+  replace: 'home',
+  marks: 'home',
+  wordCount: 'review',
+  shortcuts: 'help',
+  tracking: 'review',
+  comment: 'insert',
+  columnBreak: 'layout',
+  updateField: 'references',
+  footnote: 'references',
+  endnote: 'references',
+  spelling: 'review',
+};
+for (const command of [
+  'bold',
+  'italic',
+  'underline',
+  'fontDialog',
+  'fontBox',
+  'sizeBox',
+  'caps',
+  'smallCaps',
+  'double',
+  'words',
+  'sub',
+  'super',
+  'cycleCase',
+  'clearChars',
+  'growPoint',
+  'shrinkPoint',
+  'copyFormat',
+  'left',
+  'center',
+  'right',
+  'justify',
+  'indent',
+  'outdent',
+  'hanging',
+  'unhang',
+  'clearPara',
+  'bullets',
+  'applyStyles',
+  'stylesPane',
+  'normal',
+  'heading1',
+  'heading2',
+  'heading3',
+  'undo',
+  'redo',
+  'redoRepeat',
+  'repeat',
+  'selectAll',
+  'cut',
+  'copy',
+  'paste',
+  'pasteSpecial',
+  'pasteFormatOrText',
+])
+  TABS[command] = 'home';
+
+/** IDs that are not the tab and label: the ribbon's control of another name, or a shorter one. */
+const IDS: Record<string, string> = {
+  search: 'file.search',
+  grow: 'home.grow-font-size',
+  shrink: 'home.shrink-font-size',
+  bookmark: 'insert.bookmarks',
+  cancel: 'navigation.cancel',
+};
+
 /** Physical chords, in modifier order. Space-separated chords are alternatives. */
 export type Scope = 'document' | 'table' | 'picture' | 'global';
 function binding<T extends string>(
@@ -10,6 +93,8 @@ function binding<T extends string>(
 ) {
   return {
     id: scope + '.' + command,
+    /** The command it runs (`home.bold`): `commands.run`'s ID, and the host's keymap's. */
+    commandId: IDS[command] ?? commandId(TABS[command] ?? group, label),
     command,
     label,
     group,
@@ -323,9 +408,46 @@ for (const entry of shortcuts) {
   const symbol = insertedSymbols[entry.command];
   if (symbol) byLabel.set(symbol, entry);
 }
-export function shortcutForLabel(label: string) {
-  const entry = byLabel.get(label.toLowerCase());
-  return entry && (chordOf(entry).split(' ')[0] || undefined);
+/**
+ * The first keys of the shortcut of that name (or of the symbol it types), as the menus and
+ * tooltips draw them (`Meta+B`): the keys it has now in `keymap`, by default the keymap of the
+ * editor the person works in.
+ */
+export function shortcutForLabel(label: string, keymap: Keymap = keymapOf(currentEditor())) {
+  const entry = byLabel.get(label) ?? byLabel.get(label.toLowerCase());
+  return entry && keymap.shortcutOf(entry.commandId, ownKeys(entry));
+}
+
+/** A shortcut's own keys on this platform, normal (`Mod+B`). */
+function ownKeys(entry: Shortcut, mac = keysOnMac()) {
+  return normalChords(chordOf(entry, mac).split(' '), mac);
+}
+
+const keyCommands = new Map<boolean, KeyCommand[]>();
+/**
+ * A document's shortcuts as the keymap lists them: one command for each ID, with the keys of
+ * every scope it has (Word's tables and pictures have some of their own).
+ */
+export function documentKeyCommands(mac = keysOnMac()): readonly KeyCommand[] {
+  const made = keyCommands.get(mac);
+  if (made) return made;
+  const byId = new Map<string, KeyCommand & { keys: string[] }>();
+  for (const entry of shortcuts) {
+    const keys = ownKeys(entry, mac);
+    if (keys.length === 0) continue;
+    const known = byId.get(entry.commandId);
+    if (known) known.keys.push(...keys.filter((chord) => !known.keys.includes(chord)));
+    else
+      byId.set(entry.commandId, {
+        id: entry.commandId,
+        label: entry.label,
+        group: entry.group,
+        keys,
+      });
+  }
+  const list = [...byId.values()];
+  keyCommands.set(mac, list);
+  return list;
 }
 function indexChords(platform: 'mac' | 'windows') {
   const bindings = new Map<string, Shortcut>();
@@ -351,5 +473,6 @@ export function matchShortcut(event: KeyboardEvent, scope: Scope, mac = macPlatf
     modifiers.push(key?.length === 1 ? key.toUpperCase() : key);
   const chord = modifiers.join('+');
   const entry = (mac ? macChords : windowsChords).get(scope + ' ' + chord);
-  return entry && chordOf(entry, mac) ? entry : undefined;
+  // Keys a host gave elsewhere, or a command it gave other keys, are not this shortcut's.
+  return entry && chordOf(entry, mac) && !keymapBlocks(event, entry.commandId) ? entry : undefined;
 }

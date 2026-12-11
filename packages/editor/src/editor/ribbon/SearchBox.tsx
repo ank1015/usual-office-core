@@ -9,7 +9,8 @@ import { useBuiltIn } from '../../extensions/registry.ts';
 import { type Action, rankActions, type Vocabulary, withRecent, WORD } from './commandSearch.ts';
 import { allCommands, type Command, setRibbonTab } from './commands.ts';
 import { Icon } from './Icon.tsx';
-import { chordWords, shortcutForLabel } from '../shortcuts.ts';
+import { chordWords } from '../shortcuts.ts';
+import { type Keymap, keymapBlocks, useKeymap } from '../../keymap/keymap.ts';
 import { searchableItems, shortcutText } from './menu.tsx';
 
 const MOST_ACTIONS = 8;
@@ -117,6 +118,8 @@ export function CommandSearchBox({
     const onKey = (e: KeyboardEvent) => {
       if (!e.altKey || e.ctrlKey || e.metaKey || e.code !== 'KeyQ' || !isEventFor(editor, e))
         return;
+      // Unless the host's keymap gave the keys or the command elsewhere.
+      if (keymapBlocks(e, SEARCH)) return;
       e.preventDefault();
       e.stopPropagation();
       input.current?.focus();
@@ -319,13 +322,21 @@ export function CommandSearchBox({
   );
 }
 
+/** The search box's command, and its placeholder with its keys now (`Option + Q`). */
+export const SEARCH = 'file.search';
+export function searchPlaceholder(keymap: Keymap): string {
+  const keys = keymap.shortcutOf(SEARCH, ['Alt+Q']);
+  return `Search for tools, help, and more${keys ? ` (${chordWords(keys)})` : ''}`;
+}
+
 export function SearchBox() {
   const finding = useFinding();
+  const keymap = useKeymap();
   // Finding in the document is the built-in Find's (extensions/builtIns.ts); tools stay.
   const searching = useBuiltIn('usual-office.find');
   return (
     <CommandSearchBox
-      placeholder={`Search for tools, help, and more (${chordWords(shortcutForLabel('Search for tools, help, and more') ?? '')})`}
+      placeholder={searchPlaceholder(keymap)}
       extraHeading="Find in document"
       extraOptions={(query, leave) =>
         !searching

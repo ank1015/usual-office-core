@@ -1,6 +1,8 @@
 // The canvas's commands (CANVAS-STAGE-002, -031, -033): one registry that the menubar, the
 // context menus, the search box and the Keyboard Shortcuts dialog read, and the stage's key
 // handler matches. Every builder registers its commands here. See README.md.
+import { normalChords } from '../keymap/chords.ts';
+import { type KeyCommand, keymapBlocks, keymapOf } from '../keymap/keymap.ts';
 import type { CanvasSession } from './session.ts';
 
 /** The menubar's menus (CANVAS-STAGE-002). File opens the File view and holds no items. */
@@ -206,9 +208,38 @@ export function keyCaps(spec: string, mac = isMac): string[] | undefined {
   return [...caps.filter((c): c is string => typeof c === 'string'), keyName(key)];
 }
 
-/** The first shortcut of an action for this platform, formatted. */
-export function shortcutOf(action: CanvasAction, mac = isMac): string | undefined {
-  for (const spec of action.keys ?? []) {
+/**
+ * An action's keys now: its own, or those the host's keymap gives it (`Mod+Shift+H`, which
+ * `parseKey` reads too), in the editor `cx` is of.
+ */
+export function keysNow(action: CanvasAction, cx?: ActionContext): readonly string[] {
+  if (cx) {
+    const keymap = keymapOf(cx.session.editor);
+    if (keymap.builtIn(action.id)) return keymap.keysOf(action.id);
+  }
+  return action.keys ?? [];
+}
+
+/** An action's own keys on this platform as chords (`chords.ts`). */
+export function chordsOf(action: CanvasAction, mac = isMac): string[] {
+  return normalChords(
+    (action.keys ?? []).flatMap((spec) => {
+      if (spec.startsWith('mac:')) return mac ? [spec.slice(4)] : [];
+      if (spec.startsWith('other:')) return mac ? [] : [spec.slice(6)];
+      return [spec];
+    }),
+    mac,
+  );
+}
+
+/** The first shortcut of an action for this platform, formatted: as the keymap of `cx`'s
+ * editor has it, when given. */
+export function shortcutOf(
+  action: CanvasAction,
+  mac = isMac,
+  cx?: ActionContext,
+): string | undefined {
+  for (const spec of keysNow(action, cx)) {
     const text = formatKey(spec, mac);
     if (text !== undefined) return text;
   }
@@ -280,7 +311,7 @@ export class ActionRegistry {
     return {
       action,
       label: this.label(action, cx),
-      shortcut: shortcutOf(action, mac),
+      shortcut: shortcutOf(action, mac, cx),
       enabled: this.enabled(action, cx),
       checked: action.checked?.(cx),
     };
@@ -334,6 +365,11 @@ export class ActionRegistry {
     for (const action of this.#actions.values()) {
       for (const spec of action.keys ?? []) {
         if (!keyMatches(spec, event, mac)) continue;
+        // Keys a host gave elsewhere, or a command it gave other keys.
+        if (
+          cx ? keymapOf(cx.session.editor).blocks(event, action.id) : keymapBlocks(event, action.id)
+        )
+          break;
         if (where.inField && !action.anywhere) continue;
         if (isBareKey(spec, mac) && !where.inStage) continue;
         if (!cx || this.enabled(action, cx)) return action;
@@ -369,3 +405,27 @@ export function offInPage(action: CanvasAction, cx: ActionContext): boolean {
 // Shared by every editor on the page: the commands, run with each editor's own session (`cx`).
 /** The canvas editor's commands. Every part registers its own at load (`register.ts`). */
 export const actions = new ActionRegistry();
+
+/**
+ * A canvas's commands as the keymap lists them, in `session`'s editor: every action, with its
+ * own keys on this platform. Made again when the actions change.
+ */
+export function canvasKeyCommands(session: CanvasSession): readonly KeyCommand[] {
+  const version = actions.version();
+  const kept = madeCommands.get(session);
+  if (kept?.version === version) return kept.list;
+  const cx: ActionContext = { session, source: 'menu' };
+  const list = actions
+    .all()
+    .filter((action) => !offInPage(action, cx))
+    .map((action) => ({
+      id: action.id,
+      label: actions.label(action, cx),
+      group: action.group ?? MENUS.find((menu) => menu.id === action.menu)?.label ?? 'Canvas',
+      keys: chordsOf(action),
+    }));
+  madeCommands.set(session, { version, list });
+  return list;
+}
+
+const madeCommands = new WeakMap<CanvasSession, { version: number; list: KeyCommand[] }>();

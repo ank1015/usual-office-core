@@ -7,6 +7,8 @@ import type { Session } from '@usual-office/session';
 import type { ReactNode } from 'react';
 
 import type { Address, EditorKind, EditorMode } from '../host.tsx';
+import { normalChord } from '../keymap/chords.ts';
+import type { KeyBinding } from '../keymap/keymap.ts';
 import type { Selected } from '../selection.ts';
 
 /** A command as a host or an extension sees it (`commands.list()`). */
@@ -19,11 +21,14 @@ export type CommandInfo = {
   tab?: string | undefined;
   group?: string | undefined;
   disabled: boolean;
+  /** Its keys now (`Mod+B`), as the kind of tab shown has them, with the host's keymap. */
+  keys: string[];
   /** The extension it comes from; none for the editor's own. */
   extension?: string | undefined;
 };
 
-/** An editor's commands: every ribbon control of the tab shown, and every extension's. */
+/** An editor's commands: every ribbon control of the tab shown, its kind's keyboard shortcuts,
+ * and every extension's. */
 export interface Commands {
   /** Runs a command; answers whether there was one to run (enabled). */
   run(id: string): boolean;
@@ -89,7 +94,8 @@ export type RibbonContribution = {
   tab: string;
   group: string;
   items: RibbonItem[];
-  /** The kinds of tab whose ribbon shows it; all with a ribbon when absent. */
+  /** The kinds of tab that show it; all when absent. A canvas (and an HTML tab) has no ribbon:
+   * its menubar shows the group in the menu of the tab's name, or in a menu of its own. */
   kinds?: readonly EditorKind[] | undefined;
 };
 
@@ -116,6 +122,9 @@ export type Extension = {
   ribbon?: readonly RibbonContribution[] | undefined;
   contextMenu?: readonly ContextMenuContribution[] | undefined;
   panels?: readonly PanelContribution[] | undefined;
+  /** Keys for its commands (`{ keys: 'Mod+Alt+J', command: 'acme.crm.insertContact' }`), unless
+   * the host's keymap gives them others. They take the place of a built-in's same keys. */
+  keys?: readonly KeyBinding[] | undefined;
   /** Told when the selection or the workbook changes, while the editor is shown. */
   on?:
     | {
@@ -141,5 +150,13 @@ export function defineExtension<E extends Extension>(extension: E): E {
   for (const { command } of extension.contextMenu ?? [])
     if (!commands.has(command))
       throw new Error(`${extension.name}: the context menu names no command "${command}".`);
+  for (const { keys, command } of extension.keys ?? []) {
+    if (command === null || !commands.has(command))
+      throw new Error(`${extension.name}: keys name no command "${String(command)}".`);
+    const list = keys === null ? [] : typeof keys === 'string' ? [keys] : keys;
+    for (const chord of list)
+      if (normalChord(chord) === undefined)
+        throw new Error(`${extension.name}: "${chord}" names no key.`);
+  }
   return extension;
 }

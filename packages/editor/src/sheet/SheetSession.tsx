@@ -23,6 +23,8 @@ import {
   setSheetAppearance,
 } from '../workbook/tabOps.ts';
 import { useEditorInstance, useNavigate } from '../host.tsx';
+import { keymapOf } from '../keymap/keymap.ts';
+import { sheetKeyCommands } from './shortcuts.ts';
 import { type FileInfo, publishFileStatus, type SaveState } from '../editor/fileInfo.ts';
 import { saveBlob, fileName } from '../editor/ribbon/download.ts';
 import { openDialog } from '../editor/ribbon/hosts.tsx';
@@ -71,6 +73,8 @@ export const SheetSession = memo(function SheetSession({
   useLayoutEffect(() => {
     session.editor = instance;
   }, [session, instance]);
+  // Its shortcuts, as commands the editor lists and a host may give other keys.
+  useEffect(() => keymapOf(instance).provide('sheet', { commands: sheetKeyCommands }), [instance]);
   const report = useCallback(
     (error: unknown) => showToast(error instanceof Error ? error.message : String(error), instance),
     [instance],
