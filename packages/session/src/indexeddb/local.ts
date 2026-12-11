@@ -1123,7 +1123,7 @@ export class LocalSession implements WorkbookLog {
     else {
       const snapshot = await up.snapshot();
       if (snapshot) await this.#write(up, snapshot);
-      else if (!record || !(await up.seed(await this.#snapshot(up, record))))
+      else if (!record || !(await this.#seed(up, record)))
         throw new Error('There is no such workbook.');
     }
     this.#unfollowUp ??= up.follow((accepted) => {
@@ -1159,9 +1159,21 @@ export class LocalSession implements WorkbookLog {
     })().catch(() => undefined);
   }
 
-  /** The device's workbook as a snapshot, to start the upstream's log from: each content as
-   * JSON, and the assets they and the changes name sent first. */
-  async #snapshot(up: Upstream, record: BookRecord): Promise<Snapshot> {
+  /**
+   * Starts the upstream's log from the device's workbook; false when it has one already. The
+   * bytes of the assets it names are sent before, for an upstream that checks them, and after,
+   * for one that keeps no bytes for a workbook it lacks.
+   */
+  async #seed(up: Upstream, record: BookRecord): Promise<boolean> {
+    const { snapshot, named } = await this.#snapshot(record);
+    await this.#sendAssets(up, named).catch(() => undefined);
+    if (!(await up.seed(snapshot))) return false;
+    await this.#sendAssets(up, named).catch(() => undefined);
+    return true;
+  }
+
+  /** The device's workbook as a snapshot, each content as JSON, and the assets it names. */
+  async #snapshot(record: BookRecord): Promise<{ snapshot: Snapshot; named: string[] }> {
     const contents: Snapshot['contents'] = [];
     const named = new Set<string>();
     for (const of of engines(record.book)) {
@@ -1182,13 +1194,15 @@ export class LocalSession implements WorkbookLog {
     const from = Math.min(record.revision, ...contents.map((c) => c.revision));
     const changes = (await this.changesAfter(from)) ?? [];
     for (const id of collectAssets(contents, changes)) named.add(id);
-    await this.#sendAssets(up, [...named]);
     return {
-      revision: record.revision,
-      book: record.book,
-      bookRevision: record.revision,
-      contents,
-      changes,
+      snapshot: {
+        revision: record.revision,
+        book: record.book,
+        bookRevision: record.revision,
+        contents,
+        changes,
+      },
+      named: [...named],
     };
   }
 
