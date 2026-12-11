@@ -24,7 +24,8 @@ script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; worker-src 'self' blob:;
 img-src 'self' blob: data:; font-src 'self' data:; connect-src 'self' blob: data:
 ```
 
-with `'self'` standing for wherever the files are served (`frame-src` too, for `frame`). The
+with `'self'` standing for wherever the files are served (`frame-src` too, for `frame`). A canvas tab also
+needs `'unsafe-inline'` in `script-src` for now: its frames' script is inline in their `srcdoc`. The
 editor uses no inline script and no inline `<style>`; it sets styles through the CSSOM, which
 the policy allows.
 

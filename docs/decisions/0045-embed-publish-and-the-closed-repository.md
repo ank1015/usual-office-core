@@ -34,8 +34,15 @@ contracts a host relies on, and moves the closed repository onto them.
   `packages/embed/e2e/embed.spec.ts` edits a `.docx` on it with one script tag, and drives a
   frame from another origin, failing on any policy violation.
 
-- **The editor works inside a shadow root.** _To be completed with the Shadow DOM work's
-  merge._
+- **The editor works inside a shadow root.** A shadow root answers what a page's document
+  does differently: the selection, the focused element, the element under a point, an event's
+  target, scrolls and hovers inside it, ID lookups. `editor/src/shadow.ts` asks the root the
+  editor is in (`selectionIn`, `caretAt`, `deepActiveElement`, `isEventIn`, `elementAt`,
+  `byId`, `listenInShadow`…), and outside a shadow root each gives the document's answer.
+  Portals and print roots go to the editor's root (`usePortalRoot()`), where its styles apply;
+  the element prints only them. `packages/embed/e2e/element.spec.ts` edits a document, a sheet,
+  a presentation and a canvas through the element, with menus, dialogs, shortcuts, Find and
+  printing, and checks that a page's loud styles do not reach the editor.
 
 - **The packages are packed as npm would publish them.** The four share version `0.1.0`. In the
   workspace their `exports` name the TypeScript sources; `publishConfig.exports` names `dist/`,
@@ -86,5 +93,11 @@ Not done here, and why:
   it is `npm publish` of each tarball.
 - **The closed repository passes no `PresenceChannel`.** Its room sends only accepted changes;
   presence over it is its own work.
+- **A canvas's frames do not run under a strict policy.** A frame's script is inline in its
+  `srcdoc`, which `script-src 'self'` blocks, with or without a shadow root; so are the print
+  `@page` sizes and a few inline styles. A page that shows canvases allows them, until the
+  frames load their runtime from the embed's files.
+- **Only Chromium is tested.** Firefox passes by hand but for the test harness; WebKit reads
+  the selection, but Playwright's clicks on a custom element fail there.
 - **No `server.wasm` export.** The closed repository builds its own engine bundle, the
   documented way; its worker still bundles the built-in server's JavaScript.
