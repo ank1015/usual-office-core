@@ -13,6 +13,9 @@ This repository contains the local document, spreadsheet and canvas engines and 
 | `packages/core`    | Typed JavaScript interface and browser and Node loaders                     |
 | `packages/session` | An open workbook over any backend; the IndexedDB and memory backends        |
 | `packages/editor`  | The editors and the file list, as React components a host embeds            |
+| `packages/embed`   | The editor on any page: one script, a web component, an iframe              |
+| `contracts`        | The public contracts: operations, files, the backend, presence, the embed   |
+| `examples`         | Programs that use the packages as another project would                     |
 | `apps/web`         | The app: routing, the file list, a workbook's editor, offline support       |
 | `spec`             | Requirements, Word references and acceptance tests                          |
 | `scripts`          | Setup, builds and checks                                                    |

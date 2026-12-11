@@ -44,3 +44,10 @@
 - Browser tests: `apps/web/e2e/two-editors*.spec.ts` mount two editors on one page
   (`apps/web/harness/two-editors.html`, `src/harness/twoEditors.tsx`). Run them against a
   production build of the app.
+- Published built (`scripts/build-packages.ts`, decision 0045): every module is compiled to
+  `dist/` as JavaScript with declarations, and what modules import besides TypeScript
+  (stylesheets, `?raw` word lists, `?no-inline` pictures, JSON, workers by `new URL`) is
+  copied beside it for the host's Vite to handle. So file names in one folder must differ by
+  more than case (`player.ts` beside `Player.tsx` collides as `.js`), and an exported function
+  whose type names a core type needs that type exported by the core.
+  `scripts/check-packed.sh` (in `pnpm check:full`) builds a project from the packed packages.

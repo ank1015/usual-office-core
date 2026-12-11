@@ -273,23 +273,23 @@ so a host can replace any of them. Presence is drawn by the core from what the h
 ## Layer 5: `@usual-office/embed`, no build step, any framework
 
 ```html
-<script type="module" src="https://cdn.example/usual-office/embed.js"></script>
+<script type="module" src="/vendor/usual-office/embed.js"></script>
 
 <usual-office-workbook
   src="/files/q3.xlsx"
   storage="memory"
-  ribbon="simple"
+  ribbon="collapsed"
 ></usual-office-workbook>
 
 <script type="module">
-  const editor = UsualOffice.mount(document.querySelector('#app'), {
-    file: await fetch('/q3.docx').then((r) => r.arrayBuffer()),
-    backend: 'memory', // or 'indexeddb', or any Backend object
+  const editor = await UsualOffice.mount(document.querySelector('#app'), {
+    file: '/q3.docx', // a URL, bytes or a Blob
+    storage: 'memory', // or 'indexeddb', or { remote: aRemoteBackend }
     author: { id: 'u1', name: 'Ada' },
     assetsUrl: '/vendor/usual-office/', // self-host wasm, workers and fonts (works under strict CSP)
-    onChange: (changes) => save(changes),
+    onChange: (change) => console.log(change.parts),
   });
-  const bytes = await editor.export('docx');
+  const docx = await editor.export('docx');
 </script>
 ```
 
@@ -320,6 +320,7 @@ Kept in `contracts/`, versioned with semver:
 5. **The backend protocol:** commit, behind, folded, refused, follow, and assets by SHA-256.
 6. **The presence state shape.**
 7. **The extension API and CSS variables.**
+8. **The embed:** its options, its handle, the element and the frame's messages.
 
 All packages share one release version. Format versions move separately, with upgrades tested
 from every version shipped.
@@ -542,7 +543,7 @@ with comments replaced by a stub extension.
   edit only by `insertText` and commands until the editors run on `Session`; the canvas has no
   ribbon; the built-ins are gated behind their names, not rebuilt on `defineExtension`.
 
-### Phase 6: Embed, publish, and the closed repository on top
+### Phase 6: Embed, publish, and the closed repository on top ✓
 
 Anyone can use the core, and the closed repository is one more consumer of it.
 
@@ -560,6 +561,25 @@ Anyone can use the core, and the closed repository is one more consumer of it.
 
 **Done when** a plain HTML page with one script tag edits a `.docx`, the closed repository's
 end-to-end suite passes on the new core, and nothing there reads the core's internals.
+
+**Done** (decision 0045):
+
+- `@usual-office/embed`: `UsualOffice.mount`, `<usual-office-workbook>` in Shadow DOM and
+  `UsualOffice.frame` over a `MessagePort`, with one asynchronous handle; `embed.js` finds its
+  other files beside itself or at `assetsUrl`, and nothing is inline, so it runs under
+  `script-src 'self' 'wasm-unsafe-eval'; style-src 'self'`. `examples/embed-script` edits a
+  `.docx` with one script tag under that policy (`packages/embed/e2e`).
+- The four packages share version `0.1.0` and pack as npm would publish them (`dist/` builds,
+  `publishConfig`); `scripts/check-packed.sh` installs the tarballs into a new project, converts
+  files in Node and builds `examples/react-app`. They are not published: that waits on the
+  licence.
+- `contracts/` adds the backend protocol, the presence state, the extension API and CSS
+  variables, and the embed; `docs/api.md` maps every entry point.
+- `examples/` has `react-app`, `custom-backend` and `embed-script` beside the earlier three.
+- The closed repository's branch `phase-6/core-on-top` builds its app shell with
+  `@usual-office/editor` over `withLocalCache(roomBackend(), …)` and `move`, imports only the
+  packages' entry points, and passes its end-to-end suite; its HTML patching, inline prefetch
+  and guessed types are gone. It passes no `PresenceChannel` yet: its room carries none.
 
 ### To settle early
 

@@ -1,0 +1,25 @@
+# packages/embed
+
+`@usual-office/embed` puts the editor on any page without a build step (docs/vision.md, layer 5;
+decision 0045). Its options, handle, element and frame messages are a contract:
+`contracts/embed.md`. Change them together.
+
+- `src/mount.tsx` is the one way the editor is put on a page: `mount(element, options)`. The
+  element (`src/element.ts`) mounts into its shadow root; the frame (`src/frame.ts`) makes an
+  iframe of `frame.html`, whose page (`src/frameMain.ts`) mounts and answers calls over a
+  `MessagePort`. Keep the handle (`EmbedEditor`) asynchronous, so the three stay one API.
+- `src/embed.ts` is the script a page loads (`dist/embed.js`). It finds the other files beside
+  itself or at `assetsUrl` (`src/assets.ts`), through the runtime base `vite.config.ts` writes
+  into every URL the build makes (`renderBuiltUrl`). Keep `import.meta.url` read from a
+  variable: Vite takes a literal `new URL('./', import.meta.url)` for a file to bundle.
+- Strict Content Security Policy is a requirement: no inline script, no inline `<style>`, no
+  `eval`, workers and wasm from the files' origin. `e2e/embed.spec.ts` serves the example site
+  (`examples/embed-script`, `scripts/serve-embed.ts`) under such a policy and fails on any
+  violation.
+- In a shadow root, `@font-face` rules do not apply: `addFonts` adds the editor's fonts to
+  `document.fonts`. The build copies `:root` rules to `:host`, so the `--uo-*` variables reach
+  the editor inside the element. The editor's own Shadow DOM work (focus, selection, events,
+  portals) is the editor's; `e2e/element.spec.ts` tests it through the element.
+- `src/storage.ts` configures the session once per page. `memory` is a database of the page's
+  own, deleted when the page goes and swept by the next page if it could not be.
+- Never touch IndexedDB directly here (boundaries.json); use `@usual-office/session`.
