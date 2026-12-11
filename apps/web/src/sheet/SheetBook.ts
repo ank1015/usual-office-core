@@ -260,22 +260,27 @@ export class SheetBook {
       const assetIds = this.model.assetIds();
       this.needsFull = false;
       this.snapshotMs = performance.now() - started;
+      let changed = false;
       try {
         const folded = await this.workbook.session.foldGridsCheckpoint(revision, delta, {
           assetIds,
           lastVersionAt: this.versions[0]?.at,
           versionJson: () => this.model.toJson(),
         });
-        if (folded?.versions) this.versions = folded.versions;
+        if (folded?.versions) {
+          this.versions = folded.versions;
+          changed = true;
+        }
       } catch (error) {
         this.unfolded = true;
         this.needsFull = true;
+        changed = true;
         throw error;
+      } finally {
+        this.folding = undefined;
+        if (changed) this.notify();
       }
-    })().finally(() => {
-      this.folding = undefined;
-      this.notify();
-    });
+    })();
     await this.folding;
   };
   /** Commits every own change and folds them into the grids' record. */

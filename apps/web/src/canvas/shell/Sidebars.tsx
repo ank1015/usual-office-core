@@ -25,25 +25,35 @@ import {
   useSessionView,
 } from './prefs.ts';
 
-/** A drag on a sidebar's edge: the width follows the pointer within its limits. */
+/**
+ * A drag on a sidebar's edge: updates a CSS custom property directly during drag (zero React
+ * re-renders or localStorage writes per pixel) and persists once on `pointerup`.
+ */
 function resizeBy(
   e: React.PointerEvent,
   start: number,
   sign: 1 | -1,
   min: number,
   max: number,
-  set: (value: number) => void,
+  preview: (value: number) => void,
+  commit: (value: number) => void,
 ) {
   e.preventDefault();
   const x = e.clientX;
-  const move = (m: PointerEvent) =>
-    set(Math.round(Math.min(max, Math.max(min, start + sign * (m.clientX - x)))));
+  let current = start;
+  const move = (m: PointerEvent) => {
+    current = Math.round(Math.min(max, Math.max(min, start + sign * (m.clientX - x))));
+    preview(current);
+  };
   const up = () => {
     window.removeEventListener('pointermove', move);
     window.removeEventListener('pointerup', up);
+    window.removeEventListener('pointercancel', up);
+    commit(current);
   };
   window.addEventListener('pointermove', move);
   window.addEventListener('pointerup', up);
+  window.addEventListener('pointercancel', up);
 }
 
 export const LeftSidebar = memo(function LeftSidebar({
@@ -56,18 +66,28 @@ export const LeftSidebar = memo(function LeftSidebar({
   const prefs = useCanvasPrefs();
   const { leftTab } = useSessionView();
   const assetsWaiting = useAssetsWaiting(session);
+  const aside = useRef<HTMLElement>(null);
   const body = useRef<HTMLDivElement>(null);
-  const split = (value: number) => {
+  const clampSplit = (value: number) => {
     const total = body.current?.clientHeight ?? 600;
-    setCanvasPrefs({
-      pagesHeight: Math.round(Math.max(PAGES_MIN, Math.min(total - TABS_MIN, value))),
-    });
+    return Math.round(Math.max(PAGES_MIN, Math.min(total - TABS_MIN, value)));
+  };
+  const split = (value: number) => {
+    setCanvasPrefs({ pagesHeight: clampSplit(value) });
   };
   return (
-    <aside className="cv-left" aria-label="Pages and Layers" style={{ width: prefs.leftWidth }}>
+    <aside
+      ref={aside}
+      className="cv-left"
+      aria-label="Pages and Layers"
+      style={{ width: `var(--cv-left-w, ${prefs.leftWidth}px)` }}
+    >
       <div ref={body} className="cv-left-body">
         {session.page ? null : (
-          <div className="cv-left-pages" style={{ height: prefs.pagesHeight }}>
+          <div
+            className="cv-left-pages"
+            style={{ height: `var(--cv-pages-h, ${prefs.pagesHeight}px)` }}
+          >
             <PagesList session={session} />
           </div>
         )}
@@ -87,15 +107,23 @@ export const LeftSidebar = memo(function LeftSidebar({
           }}
           onPointerDown={(e) => {
             e.preventDefault();
-            const y = e.clientY,
-              start = prefs.pagesHeight;
-            const move = (m: PointerEvent) => split(start + m.clientY - y);
+            const y = e.clientY;
+            const start = prefs.pagesHeight;
+            let current = start;
+            const move = (m: PointerEvent) => {
+              current = clampSplit(start + m.clientY - y);
+              aside.current?.style.setProperty('--cv-pages-h', `${current}px`);
+            };
             const up = () => {
               window.removeEventListener('pointermove', move);
               window.removeEventListener('pointerup', up);
+              window.removeEventListener('pointercancel', up);
+              aside.current?.style.removeProperty('--cv-pages-h');
+              setCanvasPrefs({ pagesHeight: current });
             };
             window.addEventListener('pointermove', move);
             window.addEventListener('pointerup', up);
+            window.addEventListener('pointercancel', up);
           }}
         />
         <div className="cv-left-tabs">
@@ -130,8 +158,17 @@ export const LeftSidebar = memo(function LeftSidebar({
         aria-orientation="vertical"
         aria-label="Resize Pages and Layers"
         onPointerDown={(e) =>
-          resizeBy(e, prefs.leftWidth, 1, LEFT_MIN, LEFT_MAX, (leftWidth) =>
-            setCanvasPrefs({ leftWidth }),
+          resizeBy(
+            e,
+            prefs.leftWidth,
+            1,
+            LEFT_MIN,
+            LEFT_MAX,
+            (w) => aside.current?.style.setProperty('--cv-left-w', `${w}px`),
+            (leftWidth) => {
+              aside.current?.style.removeProperty('--cv-left-w');
+              setCanvasPrefs({ leftWidth });
+            },
           )
         }
       />
@@ -194,6 +231,7 @@ export const RightSidebar = memo(function RightSidebar({
   overlay?: ReactNode;
 }) {
   const prefs = useCanvasPrefs();
+  const aside = useRef<HTMLElement>(null);
   const mode = useCanvasView(session, (v) => v.mode);
   const hasPicked = useCanvasView(session, (v) => v.picked !== null);
   const hasSelection = useCanvasView(session, (v) => v.selection.length > 0);
@@ -207,15 +245,29 @@ export const RightSidebar = memo(function RightSidebar({
         ? 'design'
         : rightTab;
   return (
-    <aside className="cv-right" aria-label="Right sidebar" style={{ width: prefs.rightWidth }}>
+    <aside
+      ref={aside}
+      className="cv-right"
+      aria-label="Right sidebar"
+      style={{ width: `var(--cv-right-w, ${prefs.rightWidth}px)` }}
+    >
       <div
         className="cv-edge cv-edge-left"
         role="separator"
         aria-orientation="vertical"
         aria-label="Resize Right Sidebar"
         onPointerDown={(e) =>
-          resizeBy(e, prefs.rightWidth, -1, RIGHT_MIN, RIGHT_MAX, (rightWidth) =>
-            setCanvasPrefs({ rightWidth }),
+          resizeBy(
+            e,
+            prefs.rightWidth,
+            -1,
+            RIGHT_MIN,
+            RIGHT_MAX,
+            (w) => aside.current?.style.setProperty('--cv-right-w', `${w}px`),
+            (rightWidth) => {
+              aside.current?.style.removeProperty('--cv-right-w');
+              setCanvasPrefs({ rightWidth });
+            },
           )
         }
       />

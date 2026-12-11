@@ -2,9 +2,9 @@
 // preview: the link, Copy, Edit and Remove), and Ctrl/⌘+click opening a link.
 
 import { fromA1 } from '@usual-office/core/sheets';
-import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 
-import { cellKey, type Editor, useEditor } from '../editor.tsx';
+import { cellKey, useEditor, useEditorSelector, useEditorStore } from '../editor.tsx';
 import { LinkIcon } from './icons.tsx';
 import { hrefOf, linkLabel } from './linkUrl.ts';
 import { openInsertLink } from '../ribbon/insert/InsertLink.tsx';
@@ -16,6 +16,17 @@ const keepFocus = (e: { preventDefault: () => void }) => e.preventDefault();
 
 /** Shown while one cell with a link is selected, and not edited. */
 function LinkChip() {
+  const hasActiveLink = useEditorSelector((e) => {
+    const links = linksOf(e);
+    if (links.size === 0 || e.contextMenu !== undefined) return false;
+    const { active } = e.selection;
+    return links.has(cellKey(active.row, active.col));
+  });
+  if (!hasActiveLink) return null;
+  return <LinkChipOpen />;
+}
+
+function LinkChipOpen() {
   const editor = useEditor();
   const session = useSyncExternalStore(editor.edit.subscribe, editor.edit.get);
   const links = useLinks();
@@ -89,17 +100,13 @@ function LinkChip() {
 }
 
 /** Ctrl/⌘+click on a linked cell opens its link, in place of adding the cell to the selection. */
-function useOpenOnModClick(editor: Editor) {
-  const latest = useRef(editor);
-  // As soon as a change is drawn: a click on a cell just shown as a link finds it.
-  useLayoutEffect(() => {
-    latest.current = editor;
-  });
+function useOpenOnModClick() {
+  const store = useEditorStore();
   useEffect(() => {
     const onDown = (e: PointerEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.button !== 0) return;
-      const now = latest.current;
-      if (now.edit.get() !== undefined) return;
+      const now = store?.get();
+      if (!now || now.edit.get() !== undefined) return;
       const cell = e.target instanceof Element ? e.target.closest('.grid [role="gridcell"]') : null;
       const name = cell?.getAttribute('aria-label');
       if (name === null || name === undefined) return;
@@ -113,11 +120,10 @@ function useOpenOnModClick(editor: Editor) {
     };
     window.addEventListener('pointerdown', onDown, true);
     return () => window.removeEventListener('pointerdown', onDown, true);
-  }, []);
+  }, [store]);
 }
 
 export function LinkLayer() {
-  const editor = useEditor();
-  useOpenOnModClick(editor);
+  useOpenOnModClick();
   return <LinkChip />;
 }

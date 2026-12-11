@@ -59,7 +59,16 @@ export function canvasPrefs(): CanvasPrefs {
 }
 
 export function setCanvasPrefs(change: Partial<CanvasPrefs>): void {
-  prefs = { ...canvasPrefs(), ...change };
+  const current = canvasPrefs();
+  let dirty = false;
+  for (const key of Object.keys(change) as (keyof CanvasPrefs)[]) {
+    if (!Object.is(current[key], change[key])) {
+      dirty = true;
+      break;
+    }
+  }
+  if (!dirty) return;
+  prefs = { ...current, ...change };
   try {
     localStorage.setItem(KEY, JSON.stringify(prefs));
   } catch {

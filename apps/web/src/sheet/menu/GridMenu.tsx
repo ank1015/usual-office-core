@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 
 import { useFileInfo } from '../../editor/fileInfo.ts';
-import { useEditor } from '../editor.tsx';
+import { type Editor, useEditor, useEditorSelector } from '../editor.tsx';
 import { Icon } from '../../editor/ribbon/Icon.tsx';
 import type { Shortcut } from '../shortcuts.ts';
 import { MenuDivider } from '../toolbar/tools.tsx';
@@ -257,10 +257,14 @@ export function ContextMenu({
 }
 
 export function GridMenu() {
+  const at = useEditorSelector((e) => e.contextMenu);
+  if (!at) return null;
+  return <GridMenuOpen at={at} />;
+}
+
+function GridMenuOpen({ at }: { at: NonNullable<Editor['contextMenu']> }) {
   const editor = useEditor();
   const info = useFileInfo();
-  const at = editor.contextMenu;
-  if (!at) return null;
   const multi = editor.selection.prior.length > 0;
   const sections: MenuEntry[][] = [
     clipboardItems(editor),

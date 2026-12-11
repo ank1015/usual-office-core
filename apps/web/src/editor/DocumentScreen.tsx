@@ -23,7 +23,7 @@ import { hrefOf } from '../route.ts';
 import type { SheetFrame } from '../sheet/SheetChunk.tsx';
 import type { SlidesFrame } from '../slides/SlidesChunk.tsx';
 import type { SheetBook } from '../sheet/SheetBook.ts';
-import { EditorContext as SheetContext } from '../sheet/editorContext.ts';
+import { EditorStoreContext as SheetStoreContext } from '../sheet/editorContext.ts';
 import { canvasKind, dismissImportNote, type FileRecord, type StoredDocument } from '../storage.ts';
 import { getCanvasChunk, getDocChunk, getSheetChunk, getSlidesChunk } from './chunks.ts';
 import type { WorkbookUndo } from './editor.tsx';
@@ -111,8 +111,8 @@ export function DocumentScreen(props: {
   );
   const sheetFrame =
     publishedSheet &&
-    props.grids?.model === publishedSheet.editor.workbook &&
-    publishedSheet.editor.sheets.every((s) => ids?.has(s.id))
+    props.grids?.model === publishedSheet.workbook &&
+    publishedSheet.sheetIds.every((id) => ids?.has(id))
       ? publishedSheet
       : undefined;
   const titleRef = useRef<HTMLInputElement>(null);
@@ -147,7 +147,7 @@ export function DocumentScreen(props: {
     if (
       manageSheet.current &&
       props.file.sheet === manageSheet.current &&
-      sheetFrame?.editor.sheet === manageSheet.current &&
+      sheetFrame?.sheet === manageSheet.current &&
       props.contentReady
     ) {
       sheetChunk?.openProtection();
@@ -155,18 +155,13 @@ export function DocumentScreen(props: {
     }
   }, [props.file.sheet, props.contentReady, sheetFrame, sheetChunk]);
 
-  // The sheet's editor is made again on every change; what the ribbon reads of it is read
-  // through this, so that the ribbon's controls are not drawn again with each one.
-  const sheetEditor = useRef(sheetFrame?.editor);
+  // The sheet's editor lives in a stable EditorStore so edits/selections never re-render DocumentScreen.
+  const sheetStore = useRef(sheetFrame?.store);
   useLayoutEffect(() => {
-    sheetEditor.current = sheetFrame?.editor;
+    sheetStore.current = sheetFrame?.store;
   });
-  const focusSheet = useCallback(() => sheetEditor.current?.focusGrid(), []);
-  const protectedKey =
-    sheetFrame?.editor.sheets
-      .filter((s) => s.protection?.enabled)
-      .map((s) => s.id)
-      .join('\0') ?? '';
+  const focusSheet = useCallback(() => sheetStore.current?.get().focusGrid(), []);
+  const protectedKey = sheetFrame?.protectedKey ?? '';
   const protectedSheets = useMemo(
     () => (protectedKey ? protectedKey.split('\0') : NO_PROTECTED_SHEETS),
     [protectedKey],
@@ -183,11 +178,15 @@ export function DocumentScreen(props: {
       sheet
         ? {
             iconPrefix: '/sheet/ribbon',
-            undo: () => sheetEditor.current?.undo(),
-            redo: () => sheetEditor.current?.redo(),
+            undo: () => sheetStore.current?.get().undo(),
+            redo: () => sheetStore.current?.get().redo(),
           }
         : { iconPrefix: '/ribbon', shortcutForLabel, displayChord, wordMenus: true },
     [sheet],
+  );
+  const sheetSearch = useMemo(
+    () => (sheet && sheetFrame && sheetChunk ? <sheetChunk.SheetSearch /> : undefined),
+    [sheet, sheetFrame, sheetChunk],
   );
 
   const inner = (
@@ -203,7 +202,7 @@ export function DocumentScreen(props: {
               : (docFrame?.commands.focusEditor ?? noFocus)
         }
       >
-        <SheetContext value={sheet ? (sheetFrame?.editor ?? null) : null}>
+        <SheetStoreContext value={sheet ? (sheetFrame?.store ?? null) : null}>
           <FileInfoContext value={info}>
             <div
               className={
@@ -236,7 +235,9 @@ export function DocumentScreen(props: {
                     canvas || slides
                       ? (ownFrame?.focus ?? noFocus)
                       : sheet
-                        ? (sheetFrame?.editor.focusGrid ?? noFocus)
+                        ? sheetFrame
+                          ? focusSheet
+                          : noFocus
                         : (docFrame?.editor.focusEditor ?? noFocus)
                   }
                   search={
@@ -251,7 +252,7 @@ export function DocumentScreen(props: {
                             />
                           )
                         : sheet
-                          ? sheetFrame && sheetChunk && <sheetChunk.SheetSearch />
+                          ? sheetSearch
                           : docFrame && docChunk && <docChunk.SearchBox />
                   }
                   titleRef={titleRef}
@@ -369,7 +370,7 @@ export function DocumentScreen(props: {
               <Tooltips />
             </div>
           </FileInfoContext>
-        </SheetContext>
+        </SheetStoreContext>
       </EditorFocus>
     </RibbonEnvContext>
   );

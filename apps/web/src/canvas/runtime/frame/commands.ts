@@ -28,7 +28,14 @@ import { pathInfo } from './paths.ts';
 import { snapshot } from './snapshot.ts';
 import { editable, phase } from './styles.ts';
 import { endEdit, format, startEdit, styleTarget } from './text.ts';
-import { applyUnmarked, registerAsset, rememberLoaded, render, setGoogleFonts } from './morph.ts';
+import {
+  applyUnmarked,
+  patch,
+  registerAsset,
+  rememberLoaded,
+  render,
+  setGoogleFonts,
+} from './morph.ts';
 import { setCursor, setOutline } from './sheets.ts';
 import { setStandalone } from './state.ts';
 import { nextFrame } from './timers.ts';
@@ -48,6 +55,13 @@ export const handlers: { [K in RequestType]: Handler<K> } = {
       m.local === true,
       m.restore === true,
     );
+    rendered(m.basis);
+    afterRender();
+    return { applied: true };
+  },
+  'uo:patch': (m) => {
+    if (!current(m.basis) || !Array.isArray(m.ops)) return { applied: false };
+    if (!patch(m.ops)) return { applied: false };
     rendered(m.basis);
     afterRender();
     return { applied: true };
@@ -88,6 +102,21 @@ export const handlers: { [K in RequestType]: Handler<K> } = {
     return ops === undefined ? {} : { ops };
   },
   'uo:move-target': (m) => moveTarget(list(m.elements), Number(m.x), Number(m.y)),
+  'uo:drag-step': (m) => {
+    const targets = (Array.isArray(m.targets) ? m.targets : []).flatMap((t) => {
+      const element = byId(t.element);
+      return editable(element) ? [{ element, target: t }] : [];
+    });
+    phase(Number(m.gesture), 'preview', () => {
+      for (const { element, target } of targets) {
+        if (target.styles) styleTarget(element, target.styles, 'preview');
+        if (target.geometry && movable(element)) editGeometry(element, target.geometry);
+      }
+    });
+    const move = moveTarget(list(m.elements), Number(m.x), Number(m.y));
+    const located = locate(list(m.locate));
+    return { move, located };
+  },
   'uo:placements': (m) => placementsIn(list(m.elements), String(m.parent), placedAt(m.at)),
   'uo:edit': (m) => startEdit(m),
   'uo:edit-end': () => {

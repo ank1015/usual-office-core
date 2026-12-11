@@ -6,15 +6,8 @@
 import { CoreError, type Op } from '@usual-office/core/canvas';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import {
-  GESTURE_CONFLICT,
-  useCanvasSession,
-  useCanvasView,
-  type CanvasSession,
-  type CanvasView,
-} from '../session.ts';
-
-const selectGeneration = (view: CanvasView) => view.generation;
+import { useCanvasFrame } from '../mirror.ts';
+import { GESTURE_CONFLICT, useCanvasSession, type CanvasSession } from '../session.ts';
 import './design.css';
 
 const COMMIT_MS = 700;
@@ -80,8 +73,8 @@ function HtmlEditor({
   opened: string;
   onFollow: (frame: string, to: string, opened: string) => void;
 }) {
-  // The source is read again when the canvas changes, not when the stage pans or zooms.
-  useCanvasView(session, selectGeneration);
+  // The source is read again only when THIS frame's revision changes (not unrelated edits).
+  useCanvasFrame(session, target.frame);
   const [element, setElement] = useState(target.element);
   // One undo step for the whole session of typing, across a replacement's new id.
   const [join] = useState(() =>

@@ -1,12 +1,12 @@
 // The rulers and ruler guides (CANVAS-STAGE-019, -020): 20 px bands along the stage's top and
 // left, measured from the selection's top-left; guides dragged out of them, moved, and dropped
 // back to remove them.
-import { memo, useState, useSyncExternalStore } from 'react';
+import { memo, useState } from 'react';
 
 import { usePageGuides } from '../mirror.ts';
 import { useCanvasCamera, useCanvasSession } from '../session.ts';
 import { toDesign, unionBox, type Point } from './camera.ts';
-import type { StageController } from './controller.ts';
+import { useStageOverlay, type StageController } from './controller.ts';
 import { newId, pageFrames, selectedFrames } from './frames.ts';
 import { follow, SNAP_PX } from './gestures.ts';
 import { nearestSnap, shownBox } from './geometry.ts';
@@ -92,7 +92,11 @@ export const Rulers = memo(function Rulers({ stage }: { stage: StageController }
   const session = stage.session;
   const view = useCanvasSession(session);
   const camera = useCanvasCamera(session);
-  const overlay = useSyncExternalStore(stage.subscribeOverlay, stage.getOverlay);
+  const { guide: moving } = useStageOverlay(
+    stage,
+    (o) => ({ guide: o.guide, pickedTick: o.pickedTick }),
+    (a, b) => a.guide === b.guide && a.pickedTick === b.pickedTick,
+  );
   const [chosen, setChosen] = useState<string>();
   const rect = stage.rect();
   const width = rect?.width ?? 0,
@@ -109,7 +113,6 @@ export const Rulers = memo(function Rulers({ stage }: { stage: StageController }
   const sx = (v: number) => camera.x + (v + origin.x) * camera.zoom;
   const sy = (v: number) => camera.y + (v + origin.y) * camera.zoom;
   const guides = usePageGuides(session, view.page);
-  const moving = overlay.guide;
   return (
     <>
       {guides.map((g) => {

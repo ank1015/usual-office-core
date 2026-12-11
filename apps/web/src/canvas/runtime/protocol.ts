@@ -328,6 +328,18 @@ export interface FrameInspection {
 type None = Record<never, never>;
 type Ops = { ops?: FrameOp[] };
 
+/** One localized DOM mutation carried by `uo:patch`. */
+export type PatchOp =
+  | {
+      kind: 'setStyle';
+      element: string;
+      property: string;
+      value: string | null;
+      important?: boolean | undefined;
+    }
+  | { kind: 'setAttribute'; element: string; name: string; value: string | null }
+  | { kind: 'setText'; element: string; index: number; text: string };
+
 /** Requests from the editor: each is answered with `<type>-result` carrying `result`. */
 export interface Requests {
   'uo:render': {
@@ -338,6 +350,11 @@ export interface Requests {
     // other renders leave attributes the design did not change since the last one as they are
     // live, so a design script's classes, styles and variables stay (CANVAS-EDIT-004).
     send: { html: string; unmarked: Unmarked[]; basis: number; local?: boolean; restore?: boolean };
+    reply: { applied: boolean };
+  };
+  // Fast-path targeted DOM patch for localized single-element setStyle/setAttribute/setText edits.
+  'uo:patch': {
+    send: { basis: number; ops: PatchOp[] };
     reply: { applied: boolean };
   };
   // spec: `enter` asks for the hit one level into a picked group, for double-click (CANVAS-EDIT-009).
@@ -368,6 +385,21 @@ export interface Requests {
   'uo:move-target': {
     send: { elements: string[]; x: number; y: number };
     reply: { free: boolean } | { drop: Drop };
+  };
+  // Coalesced single-RTT drag preview step: applies preview styles, computes move target, and locates.
+  'uo:drag-step': {
+    send: {
+      gesture: number;
+      targets: StyleTarget[];
+      elements: string[];
+      x: number;
+      y: number;
+      locate: string[];
+    };
+    reply: {
+      move: { free: boolean } | { drop: Drop };
+      located: Located[];
+    };
   };
   // spec: rows dropped in the layers panel (CANVAS-EDIT-041): each element's placement styles in
   // `parent`, or null when the content rules keep them out. `at` gives where a floating element

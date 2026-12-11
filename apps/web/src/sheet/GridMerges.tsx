@@ -10,6 +10,7 @@ import {
   toA1,
 } from '@usual-office/core/sheets';
 
+import { memo } from 'react';
 import { useEditor } from './editor.tsx';
 import { FormulaErrorMark } from './FormulaErrorMark.tsx';
 import { CellFill } from './CellFill.tsx';
@@ -70,7 +71,7 @@ type Props = GridPlacement & {
   conditionAt: (row: number, col: number) => ConditionalFormat | undefined;
 };
 
-export function GridMerges({
+export const GridMerges = memo(function GridMerges({
   merges,
   ranges,
   active,
@@ -182,4 +183,4 @@ export function GridMerges({
       </div>
     );
   });
-}
+});

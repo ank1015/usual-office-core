@@ -1,7 +1,7 @@
 import type { Workbook } from '@usual-office/core/sheets';
 import { useLayoutEffect } from 'react';
 
-import type { Editor } from '../editor.tsx';
+import type { Editor, EditorStore } from '../editor.tsx';
 import { growToMerges, single, topLeft } from '../gridSelection.ts';
 import type { Reference } from './reference.ts';
 
@@ -30,11 +30,14 @@ export function navigateTo(editor: Editor, reference: Reference, focus?: HTMLEle
   editor.setSelection(single({ row: startRow, col: startCol }));
 }
 
-export function useFindNavigation(editor: Editor) {
+export function useFindNavigation(store: EditorStore | null, key: string) {
   useLayoutEffect(() => {
+    if (!key) return;
+    const editor = store?.get();
+    if (!editor) return;
     const target = pending.get(editor.workbook);
     if (target?.sheet !== editor.sheet) return;
     pending.delete(editor.workbook);
     show(editor, target);
-  });
+  }, [store, key]);
 }

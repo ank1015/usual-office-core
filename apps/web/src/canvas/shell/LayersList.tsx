@@ -3,7 +3,7 @@
 // ⌘-click and ⇧-click select; double-click renames; keys move, open, fly, delete and restack;
 // a dragged row places the selected frames; the search box filters by name.
 import type { FrameEntry, Op } from '@usual-office/core/canvas';
-import { memo, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { Icon } from '../../editor/ribbon/Icon.tsx';
 import { isMac } from '../actions.ts';
@@ -44,13 +44,39 @@ export const LayersList = memo(function LayersList({
     [pageFramesList],
   );
   const words = query.trim().toLowerCase();
-  const matching = (f: FrameEntry) => {
-    if (!words || f.name.toLowerCase().includes(words)) return true;
-    // Frames holding a matching element stay.
-    return session.mirror.frameTree(f.id).some((e) => (e.name ?? '').toLowerCase().includes(words));
-  };
-  const shown = frames.filter(matching);
-  const selected = new Set(view.selection);
+  const shown = useMemo(
+    () =>
+      frames.filter((f) => {
+        if (!words || f.name.toLowerCase().includes(words)) return true;
+        // Frames holding a matching element stay.
+        return session.mirror
+          .frameTree(f.id)
+          .some((e) => (e.name ?? '').toLowerCase().includes(words));
+      }),
+    [frames, words, session.mirror],
+  );
+  const selected = useMemo(() => new Set(view.selection), [view.selection]);
+  const viewing = session.viewing;
+
+  const handlersRef = useRef({
+    click,
+    keys,
+    dragRow,
+    focusRow,
+    onContextMenu,
+  });
+  useLayoutEffect(() => {
+    handlersRef.current = { click, keys, dragRow, focusRow, onContextMenu };
+  });
+
+  const toggleFrame = useCallback((id: string) => {
+    setOpen((was) => {
+      const next = new Set(was);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
 
   function click(e: React.MouseEvent, f: FrameEntry) {
     const mod = isMac ? e.metaKey : e.ctrlKey;
@@ -193,121 +219,170 @@ export const LayersList = memo(function LayersList({
             open.has(f.id) ||
             view.picked?.frame === f.id ||
             (!!words && !f.name.toLowerCase().includes(words));
+          const isSelected = selected.has(f.id);
+          const dropEdge =
+            drop === i
+              ? 'above'
+              : drop === shown.length && i === shown.length - 1
+                ? 'below'
+                : undefined;
           return (
-            <div key={f.id} role="none">
-              <div
-                className="cv-layer-row"
-                role="treeitem"
-                data-row={f.id}
-                aria-selected={selected.has(f.id)}
-                aria-expanded={f.standalone ? undefined : isOpen}
-                data-hidden={f.hidden || undefined}
-                data-locked={f.locked || undefined}
-                data-drop={
-                  drop === i
-                    ? 'above'
-                    : drop === shown.length && i === shown.length - 1
-                      ? 'below'
-                      : undefined
-                }
-                tabIndex={selected.has(f.id) || (view.selection.length === 0 && i === 0) ? 0 : -1}
-                onPointerDown={(e) => {
-                  if (e.button === 0 && renaming !== f.id) dragRow(e, f);
-                }}
-                onClick={(e) => click(e, f)}
-                onKeyDown={(e) => keys(e, f, i)}
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  if (!selected.has(f.id)) session.select([f.id]);
-                  onContextMenu(e, f.id);
-                }}
-              >
-                {f.standalone ? (
-                  <span className="cv-twisty" />
-                ) : (
-                  <button
-                    type="button"
-                    className="cv-twisty"
-                    aria-label={isOpen ? 'Close' : 'Open'}
-                    tabIndex={-1}
-                    data-open={isOpen || undefined}
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setOpen((was) => {
-                        const next = new Set(was);
-                        if (next.has(f.id)) next.delete(f.id);
-                        else next.add(f.id);
-                        return next;
-                      });
-                    }}
-                  >
-                    <Icon icon="canvas:chevron" size={12} />
-                  </button>
-                )}
-                <Icon icon={f.standalone ? 'canvas:shape' : 'canvas:frame-row'} size={16} />
-                {renaming === f.id ? (
-                  <input
-                    className="cv-rename"
-                    aria-label="Frame name"
-                    defaultValue={f.name}
-                    maxLength={100}
-                    autoFocus
-                    onFocus={(e) => e.currentTarget.select()}
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onClick={(e) => e.stopPropagation()}
-                    onKeyDown={(e) => {
-                      e.stopPropagation();
-                      if (e.key === 'Enter') e.currentTarget.blur();
-                      if (e.key === 'Escape') {
-                        e.currentTarget.value = f.name;
-                        e.currentTarget.blur();
-                      }
-                    }}
-                    onBlur={(e) => {
-                      const name = e.currentTarget.value.trim();
-                      setRenaming(undefined);
-                      if (name && name !== f.name)
-                        session.apply({ type: 'updateFrame', frame: f.id, name });
-                      focusRow(f.id);
-                    }}
-                  />
-                ) : (
-                  <span
-                    className="cv-row-name"
-                    onDoubleClick={() => {
-                      if (!f.locked && !session.viewing) setRenaming(f.id);
-                    }}
-                  >
-                    {f.name}
-                  </span>
-                )}
-                <RowToggle
-                  on={f.hidden}
-                  icon={f.hidden ? 'canvas:eye-off' : 'canvas:eye'}
-                  label={f.hidden ? 'Show' : 'Hide'}
-                  disabled={session.viewing}
-                  run={() =>
-                    session.apply({ type: 'updateFrame', frame: f.id, hidden: !f.hidden } as Op)
-                  }
-                />
-                <RowToggle
-                  on={f.locked}
-                  icon={f.locked ? 'canvas:lock' : 'canvas:unlock'}
-                  label={f.locked ? 'Unlock' : 'Lock'}
-                  disabled={session.viewing}
-                  run={() => session.apply({ type: 'updateFrame', frame: f.id, locked: !f.locked })}
-                />
-              </div>
-              {isOpen && !f.standalone ? (
-                <div role="group" className="cv-layer-elements">
-                  <Slot name="layers.elements" session={session} frame={f.id} query={query} />
-                </div>
-              ) : null}
-            </div>
+            <FrameLayerRow
+              key={f.id}
+              session={session}
+              frame={f}
+              index={i}
+              query={query}
+              isOpen={isOpen}
+              isSelected={isSelected}
+              isRenaming={renaming === f.id}
+              focusable={isSelected || (view.selection.length === 0 && i === 0)}
+              dropEdge={dropEdge}
+              viewing={viewing}
+              handlersRef={handlersRef}
+              toggleFrame={toggleFrame}
+              setRenaming={setRenaming}
+            />
           );
         })}
       </div>
+    </div>
+  );
+});
+
+const FrameLayerRow = memo(function FrameLayerRow({
+  session,
+  frame: f,
+  index: i,
+  query,
+  isOpen,
+  isSelected,
+  isRenaming,
+  focusable,
+  dropEdge,
+  viewing,
+  handlersRef,
+  toggleFrame,
+  setRenaming,
+}: {
+  session: CanvasSession;
+  frame: FrameEntry;
+  index: number;
+  query: string;
+  isOpen: boolean;
+  isSelected: boolean;
+  isRenaming: boolean;
+  focusable: boolean;
+  dropEdge: 'above' | 'below' | undefined;
+  viewing: boolean;
+  handlersRef: React.RefObject<{
+    click: (e: React.MouseEvent, f: FrameEntry) => void;
+    keys: (e: React.KeyboardEvent, f: FrameEntry, i: number) => void;
+    dragRow: (e: React.PointerEvent, f: FrameEntry) => void;
+    focusRow: (id: string) => void;
+    onContextMenu: (e: React.MouseEvent, frame: string) => void;
+  }>;
+  toggleFrame: (id: string) => void;
+  setRenaming: (id: string | undefined) => void;
+}) {
+  return (
+    <div role="none">
+      <div
+        className="cv-layer-row"
+        role="treeitem"
+        data-row={f.id}
+        aria-selected={isSelected}
+        aria-expanded={f.standalone ? undefined : isOpen}
+        data-hidden={f.hidden || undefined}
+        data-locked={f.locked || undefined}
+        data-drop={dropEdge}
+        tabIndex={focusable ? 0 : -1}
+        onPointerDown={(e) => {
+          if (e.button === 0 && !isRenaming) handlersRef.current.dragRow(e, f);
+        }}
+        onClick={(e) => handlersRef.current.click(e, f)}
+        onKeyDown={(e) => handlersRef.current.keys(e, f, i)}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          if (!isSelected) session.select([f.id]);
+          handlersRef.current.onContextMenu(e, f.id);
+        }}
+      >
+        {f.standalone ? (
+          <span className="cv-twisty" />
+        ) : (
+          <button
+            type="button"
+            className="cv-twisty"
+            aria-label={isOpen ? 'Close' : 'Open'}
+            tabIndex={-1}
+            data-open={isOpen || undefined}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              toggleFrame(f.id);
+            }}
+          >
+            <Icon icon="canvas:chevron" size={12} />
+          </button>
+        )}
+        <Icon icon={f.standalone ? 'canvas:shape' : 'canvas:frame-row'} size={16} />
+        {isRenaming ? (
+          <input
+            className="cv-rename"
+            aria-label="Frame name"
+            defaultValue={f.name}
+            maxLength={100}
+            autoFocus
+            onFocus={(e) => e.currentTarget.select()}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === 'Enter') e.currentTarget.blur();
+              if (e.key === 'Escape') {
+                e.currentTarget.value = f.name;
+                e.currentTarget.blur();
+              }
+            }}
+            onBlur={(e) => {
+              const name = e.currentTarget.value.trim();
+              setRenaming(undefined);
+              if (name && name !== f.name)
+                session.apply({ type: 'updateFrame', frame: f.id, name });
+              handlersRef.current.focusRow(f.id);
+            }}
+          />
+        ) : (
+          <span
+            className="cv-row-name"
+            onDoubleClick={() => {
+              if (!f.locked && !viewing) setRenaming(f.id);
+            }}
+          >
+            {f.name}
+          </span>
+        )}
+        <RowToggle
+          on={f.hidden}
+          icon={f.hidden ? 'canvas:eye-off' : 'canvas:eye'}
+          label={f.hidden ? 'Show' : 'Hide'}
+          disabled={viewing}
+          run={() => session.apply({ type: 'updateFrame', frame: f.id, hidden: !f.hidden } as Op)}
+        />
+        <RowToggle
+          on={f.locked}
+          icon={f.locked ? 'canvas:lock' : 'canvas:unlock'}
+          label={f.locked ? 'Unlock' : 'Lock'}
+          disabled={viewing}
+          run={() => session.apply({ type: 'updateFrame', frame: f.id, locked: !f.locked })}
+        />
+      </div>
+      {isOpen && !f.standalone ? (
+        <div role="group" className="cv-layer-elements">
+          <Slot name="layers.elements" session={session} frame={f.id} query={query} />
+        </div>
+      ) : null}
     </div>
   );
 });

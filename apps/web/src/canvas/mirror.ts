@@ -106,6 +106,7 @@ export class CanvasMirror {
   #revision = 0;
   #pages: readonly PageEntry[] = [];
   #pageById: ReadonlyMap<string, PageEntry> = new Map();
+  #rawFrames: readonly FrameEntry[] = [];
   #frames: readonly FrameEntry[] = [];
   /**
    * An HTML tab's page is drawn at the window's size, not its stored one (HTML-VIEW-001): every
@@ -171,6 +172,7 @@ export class CanvasMirror {
     this.#revision = snap.revision;
     this.#pages = snap.pages;
     this.#pageById = indexById(snap.pages);
+    this.#rawFrames = snap.frames;
     const frames = snap.frames.map(this.#sized);
     this.#frames = frames;
     this.#frameById = indexById(frames);
@@ -230,7 +232,10 @@ export class CanvasMirror {
         size.height === this.#display.height);
     if (same) return;
     this.#display = size && { width: size.width, height: size.height };
-    this.#loadSnapshot(this.#canvas.editorSnapshot());
+    const frames = this.#rawFrames.map(this.#sized);
+    this.#frames = frames;
+    this.#frameById = indexById(frames);
+    this.#framesByPage = groupByPage(frames);
     this.#notify();
   }
 
@@ -253,6 +258,7 @@ export class CanvasMirror {
     }
 
     if (delta.framesAll !== undefined) {
+      this.#rawFrames = delta.framesAll;
       const frames = delta.framesAll.map(this.#sized);
       this.#frames = frames;
       this.#frameById = indexById(frames);
@@ -262,9 +268,11 @@ export class CanvasMirror {
       changed = true;
     } else if (delta.framesPatch !== undefined && delta.framesPatch.length > 0) {
       const byId = new Map(this.#frameById);
+      const rawPatchedIds = new Map<string, FrameEntry>();
       const patchedIds = new Map<string, FrameEntry>();
       const touchedPages = new Set<string>();
       for (const raw of delta.framesPatch) {
+        rawPatchedIds.set(raw.id, raw);
         const entry = this.#sized(raw);
         const prev = byId.get(entry.id);
         if (prev && prev.page !== entry.page) touchedPages.add(prev.page);
@@ -272,6 +280,7 @@ export class CanvasMirror {
         byId.set(entry.id, entry);
         patchedIds.set(entry.id, entry);
       }
+      this.#rawFrames = this.#rawFrames.map((f) => rawPatchedIds.get(f.id) ?? f);
       this.#frameById = byId;
       this.#frames = this.#frames.map((f) => patchedIds.get(f.id) ?? f);
       const byPage = new Map(this.#framesByPage);
@@ -425,6 +434,10 @@ export class CanvasMirror {
   }
   get frames(): readonly FrameEntry[] {
     return this.#frames;
+  }
+  /** Stored frames before any HTML-tab display-size override (zero WASM). */
+  get rawFrames(): readonly FrameEntry[] {
+    return this.#rawFrames;
   }
   get frameById(): ReadonlyMap<string, FrameEntry> {
     return this.#frameById;
@@ -821,3 +834,17 @@ export function useFrameLayers(
     useCallback((m) => (frameId ? m.frameLayers(frameId) : EMPTY_LAYERS), [frameId]),
   );
 }
+
+const selectCommentsVersion = (m: CanvasMirror) => m.commentsVersion;
+const selectProtoVersion = (m: CanvasMirror) => m.protoVersion;
+const selectTokensVersion = (m: CanvasMirror) => m.tokensVersion;
+const selectComponentsVersion = (m: CanvasMirror) => m.componentsVersion;
+
+export const useCanvasCommentsVersion = (session: CanvasSession): number =>
+  useCanvasMirror(session, selectCommentsVersion);
+export const useCanvasProtoVersion = (session: CanvasSession): number =>
+  useCanvasMirror(session, selectProtoVersion);
+export const useCanvasTokensVersion = (session: CanvasSession): number =>
+  useCanvasMirror(session, selectTokensVersion);
+export const useCanvasComponentsVersion = (session: CanvasSession): number =>
+  useCanvasMirror(session, selectComponentsVersion);

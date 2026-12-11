@@ -25,10 +25,17 @@ import { widenNumberEntry } from './numberDisplay.ts';
 import { useLatest } from './useLatest.ts';
 import { EditStore } from './formula/editStore.ts';
 import { readViewOptions } from './viewOptions.ts';
-import { type CellIndex, type Selection, sameRange, single } from './gridSelection.ts';
+import {
+  type CellIndex,
+  contains,
+  overlaps,
+  type Selection,
+  sameRange,
+  single,
+} from './gridSelection.ts';
 import { tableDataRange } from './table/tableTotals.ts';
 import { CellBorders, CellFormats, usedEnd } from './sheetData.ts';
-import { syncViewportCells } from './viewportCells.ts';
+import { syncViewportCells, viewportDeltasSince } from './viewportCells.ts';
 import {
   calculatedColumn,
   continuingFormulas,
@@ -45,6 +52,8 @@ const TICK_MS = 60_000;
 
 const bookEpochs = new WeakMap<Workbook, number>();
 const chartEpochs = new WeakMap<Workbook, number>();
+const changeLogs = new WeakMap<Workbook, { epoch: number; changed: Changed | 'all' }[]>();
+const MAX_CHANGE_LOG = 32;
 
 /** Synchronous mutation count for an in-place workbook, updated before React commits state. */
 export function workbookEpoch(book: Workbook): number {
@@ -56,9 +65,79 @@ export function chartsEpoch(book: Workbook): number {
   return chartEpochs.get(book) ?? 0;
 }
 
-function markWorkbookMutated(book: Workbook, chartsChanged: boolean) {
-  bookEpochs.set(book, (bookEpochs.get(book) ?? 0) + 1);
+function markWorkbookMutated(
+  book: Workbook,
+  chartsChanged: boolean,
+  changed: Changed | 'all' = 'all',
+) {
+  const nextEpoch = (bookEpochs.get(book) ?? 0) + 1;
+  bookEpochs.set(book, nextEpoch);
   if (chartsChanged) chartEpochs.set(book, (chartEpochs.get(book) ?? 0) + 1);
+  let log = changeLogs.get(book);
+  if (!log) {
+    log = [];
+    changeLogs.set(book, log);
+  }
+  log.push({ epoch: nextEpoch, changed });
+  if (log.length > MAX_CHANGE_LOG) log.shift();
+}
+
+/**
+ * Checks whether any edit between `(fromEpoch, toEpoch]` (and `(fromCellsVersion, toCellsVersion]`
+ * for recalculated formula values on `openSheet`) may have touched any of `targets`.
+ */
+export function rangesTouchedSince(
+  book: Workbook,
+  openSheet: string,
+  fromEpoch: number,
+  toEpoch: number,
+  fromCellsVersion: number,
+  toCellsVersion: number,
+  targets: readonly { sheet: string; range: Range }[],
+): boolean {
+  if (fromEpoch === toEpoch && fromCellsVersion === toCellsVersion) return false;
+  if (targets.length === 0) return false;
+
+  // 1. Check engine `Changed` log (handles format edits, multi-sheet edits, structural changes).
+  if (fromEpoch !== toEpoch) {
+    const log = changeLogs.get(book);
+    if (!log || log.length === 0) return true;
+    let expected = fromEpoch + 1;
+    for (const entry of log) {
+      if (entry.epoch <= fromEpoch) continue;
+      if (entry.epoch > toEpoch) break;
+      if (entry.epoch !== expected) return true;
+      if (entry.changed === 'all' || entry.changed.workbook) return true;
+      for (const change of entry.changed.on) {
+        for (const target of targets) {
+          if (target.sheet !== change.sheet) continue;
+          if (change.all) return true;
+          if (change.cells !== undefined && overlaps(change.cells, target.range)) return true;
+        }
+        // An edit on another sheet may affect a cross-sheet target via formulas.
+        if (change.sheet !== openSheet && targets.some((t) => t.sheet !== openSheet)) return true;
+      }
+      expected++;
+    }
+    if (expected <= toEpoch) return true;
+  }
+
+  // 2. Check recalculated formula deltas on `openSheet` via viewportCells.
+  if (fromCellsVersion !== toCellsVersion) {
+    // If any target is on another sheet, conservatively refresh because formulas there aren't in openSheet deltas.
+    if (targets.some((t) => t.sheet !== openSheet)) return true;
+    const deltas = viewportDeltasSince(book, openSheet, fromCellsVersion, toCellsVersion);
+    if (deltas === 'whole') return true;
+    for (const delta of deltas) {
+      for (const target of targets) {
+        if (delta.areas.some((a) => overlaps(a, target.range))) return true;
+        if (delta.cells.some((c) => contains(target.range, c.row, c.col))) return true;
+        if (delta.removed.some((r) => contains(target.range, r.row, r.col))) return true;
+      }
+    }
+  }
+
+  return false;
 }
 
 /** An operation the engine refused: its error's code (`CoreError`) and message. */
@@ -371,7 +450,14 @@ export type Editor = {
   setShowFormulas: (shown: boolean) => void;
 };
 
-export { EditorContext, useEditor } from './editorContext.ts';
+export {
+  EditorContext,
+  EditorStore,
+  EditorStoreContext,
+  useEditor,
+  useEditorSelector,
+  useEditorStore,
+} from './editorContext.ts';
 
 export const cellKey = (row: number, col: number) => `${row}:${col}`;
 
@@ -543,7 +629,7 @@ export function useEditorState(
   useEffect(() => {
     const timer = setInterval(() => {
       if (book.tick()) {
-        markWorkbookMutated(book, false);
+        markWorkbookMutated(book, false, 'all');
         setLocalParts((p) => bumpAllParts(p));
         setVersion((v) => v + 1);
       }
@@ -654,7 +740,7 @@ export function useEditorState(
           (op.put !== undefined && op.put.length > 0) ||
           (op.drop !== undefined && op.drop.length > 0),
       ) || what.on.some((c) => c.all || c.parts.includes('charts'));
-    markWorkbookMutated(book, chartsChanged);
+    markWorkbookMutated(book, chartsChanged, what);
 
     setLocalParts((p) => bumpAppliedParts(p, what, reverse));
     setVersion((v) => v + 1);
@@ -820,7 +906,7 @@ export function useEditorState(
           book.setLastChange(before);
           return false;
         }
-      markWorkbookMutated(book, false);
+      markWorkbookMutated(book, false, applied.changed);
       setLocalParts((p) => bumpAppliedParts(p, applied.changed, applied.reverse));
       setVersion((v) => v + 1);
       return true;
@@ -896,7 +982,7 @@ export function useEditorState(
       accessProtection: (range, password, resume = false) => {
         book.accessProtection(sheet, range, password, resume);
         edit.set(undefined);
-        markWorkbookMutated(book, false);
+        markWorkbookMutated(book, false, 'all');
         setLocalParts((p) => bumpAllParts(p));
         setVersion((v) => v + 1);
         record({ undos: [], redos: [] });

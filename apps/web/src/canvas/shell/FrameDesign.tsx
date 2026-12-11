@@ -5,7 +5,8 @@
 import type { FrameEntry, Op } from '@usual-office/core/canvas';
 import { useEffect, useRef, useState } from 'react';
 
-import { useCanvasSession, type CanvasSession } from '../session.ts';
+import { useCanvasMirror } from '../mirror.ts';
+import { useCanvasSession, useCanvasView, type CanvasSession } from '../session.ts';
 import { selectedFrames } from '../stage/frames.ts';
 import { normalAngle } from '../stage/geometry.ts';
 import { colorParts, pickedColor, withAlpha } from '../design/cssValues.ts';
@@ -245,11 +246,11 @@ export function FrameFill({ session, frame }: { session: CanvasSession; frame: F
  * width and height (HTML-MODEL-001), and its fill.
  */
 export function PageFrameDesign({ session }: { session: CanvasSession }) {
-  useCanvasSession(session);
-  const shown = session.mirror.frames[0];
-  if (!shown) return null;
-  const stored = session.canvas.frame(shown.id);
-  const fixed = session.viewing || stored.locked;
+  const viewing = useCanvasView(session, (v) => v.mode === 'viewing');
+  const shown = useCanvasMirror(session, (m) => m.frames[0]);
+  const stored = useCanvasMirror(session, (m) => m.rawFrames[0]);
+  if (!shown || !stored) return null;
+  const fixed = viewing || stored.locked;
   const size = (
     key: 'width' | 'height',
     label: string,

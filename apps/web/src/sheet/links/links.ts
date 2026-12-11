@@ -13,19 +13,23 @@ let cache:
   { workbook: Workbook; sheet: string; version: number; links: Map<string, string> } | undefined;
 
 /** A sheet's links, by `row:col`. */
-export function linksOf(editor: Pick<Editor, 'workbook' | 'sheet' | 'version'>, sheet?: string) {
-  const { workbook, version } = editor;
+export function linksOf(
+  editor: Pick<Editor, 'workbook' | 'sheet' | 'version'> & { parts?: Editor['parts'] },
+  sheet?: string,
+) {
+  const { workbook, version, parts } = editor;
+  const linksVersion = parts?.links ?? version;
   const of = sheet ?? editor.sheet;
-  if (cache?.workbook !== workbook || cache.sheet !== of || cache.version !== version) {
+  if (cache?.workbook !== workbook || cache.sheet !== of || cache.version !== linksVersion) {
     const read = workbook.links(of);
     const links =
       read.length === 0 ? EMPTY_LINKS : new Map(read.map((l) => [cellKey(l.row, l.col), l.url]));
-    cache = { workbook, sheet: of, version, links };
+    cache = { workbook, sheet: of, version: linksVersion, links };
   }
   return cache.links;
 }
 
-/** The open sheet's links, by `row:col`, read again on each change. */
+/** The open sheet's links, by `row:col`, read again only when links change. */
 export function useLinks() {
   return linksOf(useEditor());
 }

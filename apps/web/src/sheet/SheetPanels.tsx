@@ -2,7 +2,7 @@
 
 import { lazy, Suspense, useEffect } from 'react';
 
-import { useEditor } from './editor.tsx';
+import { useEditorSelector, useEditorStore } from './editor.tsx';
 import { useFindNavigation } from './find/navigation.ts';
 import { closePanel, openPanel, panelOfKeys, usePanel } from './panels.ts';
 import { FunctionPicker } from './ribbon/FormulasRibbon.tsx';
@@ -17,18 +17,24 @@ const LazyChartEditor = lazy(() =>
   import('./chart/ChartEditor.tsx').then((m) => ({ default: m.ChartEditor })),
 );
 
+function FindNavigationWatcher() {
+  const store = useEditorStore();
+  // Only re-run when the open sheet or opening changes; normal edits/selections do not trigger this.
+  const key = useEditorSelector((e) => `${e.sheet}:${e.opening}`);
+  useFindNavigation(store, key);
+  return null;
+}
+
 export function SheetPanels() {
   const { panel, opened } = usePanel();
-  const editor = useEditor();
-  const { cellInput } = editor;
-  useFindNavigation(editor);
+  const store = useEditorStore();
 
   useEffect(() => {
     // The cells' shortcuts open them from the cells; these keys do anywhere else in the editor
     // (the find box, the file name), where the browser would find or print the page itself.
     const onKey = (e: KeyboardEvent) => {
       // In the cells, their shortcuts decide (Ctrl+F does nothing while a cell is edited).
-      if (e.defaultPrevented || e.target === cellInput.current) return;
+      if (e.defaultPrevented || e.target === store?.get().cellInput.current) return;
       const found = panelOfKeys(e);
       if (found === undefined) return;
       e.preventDefault();
@@ -39,26 +45,26 @@ export function SheetPanels() {
       window.removeEventListener('keydown', onKey);
       closePanel();
     };
-  }, [cellInput]);
+  }, [store]);
 
-  if (panel === 'find' || panel === 'replace' || panel === 'find-all')
-    return (
-      <Suspense fallback={null}>
-        <LazyFindReplaceDialog panel={panel} opened={opened} />
-      </Suspense>
-    );
-  if (panel === 'print')
-    return (
-      <Suspense fallback={null}>
-        <LazyPrintView />
-      </Suspense>
-    );
-  if (panel === 'chart')
-    return (
-      <Suspense fallback={null}>
-        <LazyChartEditor />
-      </Suspense>
-    );
-  if (panel === 'function') return <FunctionPicker close={closePanel} />;
-  return null;
+  return (
+    <>
+      <FindNavigationWatcher />
+      {panel === 'find' || panel === 'replace' || panel === 'find-all' ? (
+        <Suspense fallback={null}>
+          <LazyFindReplaceDialog panel={panel} opened={opened} />
+        </Suspense>
+      ) : panel === 'print' ? (
+        <Suspense fallback={null}>
+          <LazyPrintView />
+        </Suspense>
+      ) : panel === 'chart' ? (
+        <Suspense fallback={null}>
+          <LazyChartEditor />
+        </Suspense>
+      ) : panel === 'function' ? (
+        <FunctionPicker close={closePanel} />
+      ) : null}
+    </>
+  );
 }

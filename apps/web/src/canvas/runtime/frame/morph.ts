@@ -1,8 +1,8 @@
 // Updating a running frame (CANVAS-EDIT-004): the render form is parsed and the live document is
 // morphed to match, holding the still sheet, so updates render in place with no reload.
 
-import type { Unmarked } from '../protocol.ts';
-import { adopted, ID, RT_PREFIX } from './dom.ts';
+import type { PatchOp, Unmarked } from '../protocol.ts';
+import { adopted, byId, ID, RT_PREFIX } from './dom.ts';
 import { holdStill, releaseStill } from './sheets.ts';
 import { editing, restyled } from './state.ts';
 
@@ -431,6 +431,90 @@ export function render(
     runScripts(cx.scripts);
   } catch {
     if (doc) replaceWhole(doc);
+  } finally {
+    rendering = false;
+    releaseStill();
+  }
+}
+
+/**
+ * Fast-path targeted DOM patch for localized single-element `setStyle`/`setAttribute`/`setText`
+ * edits: mutates both the live element and `lastRender` directly without `DOMParser` or full
+ * document morph. Returns `false` if any op cannot be safely applied in place, so the host falls
+ * back cleanly to a full `uo:render`.
+ */
+export function patch(ops: readonly PatchOp[]): boolean {
+  if (rendering || !lastRender || ops.length === 0) return false;
+  const resolved: { op: PatchOp; live: Element; prev: Element }[] = [];
+  for (const op of ops) {
+    const live = byId(op.element);
+    if (!live) return false;
+    const tag = live.localName;
+    if (tag === 'script' || tag === 'style' || tag === 'textarea' || tag === 'iframe') return false;
+    if (editing !== null && (live === editing || live.contains(editing) || editing.contains(live)))
+      return false;
+    const prev = lastRender.querySelector(`[${ID}="${CSS.escape(op.element)}"]`);
+    if (!prev || !sameKind(live, prev)) return false;
+    if (op.kind === 'setStyle') {
+      const liveStyle = (live as Element & { style?: CSSStyleDeclaration }).style;
+      const prevStyle = (prev as Element & { style?: CSSStyleDeclaration }).style;
+      if (
+        !liveStyle ||
+        typeof liveStyle.setProperty !== 'function' ||
+        !prevStyle ||
+        typeof prevStyle.setProperty !== 'function'
+      ) {
+        return false;
+      }
+    } else if (op.kind === 'setText') {
+      const liveChild = live.childNodes[op.index];
+      const prevChild = prev.childNodes[op.index];
+      if (
+        !liveChild ||
+        liveChild.nodeType !== Node.TEXT_NODE ||
+        !prevChild ||
+        prevChild.nodeType !== Node.TEXT_NODE
+      ) {
+        return false;
+      }
+    }
+    resolved.push({ op, live, prev });
+  }
+  holdStill();
+  rendering = true;
+  try {
+    for (const { op, live, prev } of resolved) {
+      if (op.kind === 'setStyle') {
+        restyled.delete(live);
+        const liveStyle = (live as Element & { style: CSSStyleDeclaration }).style;
+        const prevStyle = (prev as Element & { style: CSSStyleDeclaration }).style;
+        if (op.value === null || op.value === '') {
+          liveStyle.removeProperty(op.property);
+          prevStyle.removeProperty(op.property);
+        } else {
+          const priority = op.important ? 'important' : '';
+          liveStyle.setProperty(op.property, op.value, priority);
+          prevStyle.setProperty(op.property, op.value, priority);
+        }
+      } else if (op.kind === 'setAttribute') {
+        restyled.delete(live);
+        if (op.value === null) {
+          live.removeAttribute(op.name);
+          prev.removeAttribute(op.name);
+        } else {
+          live.setAttribute(op.name, op.value);
+          prev.setAttribute(op.name, op.value);
+        }
+      } else if (op.kind === 'setText') {
+        const liveChild = live.childNodes[op.index];
+        const prevChild = prev.childNodes[op.index];
+        if (liveChild) liveChild.nodeValue = op.text;
+        if (prevChild) prevChild.nodeValue = op.text;
+      }
+    }
+    return true;
+  } catch {
+    return false;
   } finally {
     rendering = false;
     releaseStill();

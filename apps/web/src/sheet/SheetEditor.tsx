@@ -14,7 +14,7 @@ import { LinkLayer } from './links/LinkLayer.tsx';
 import { TablePopups } from './table/TablePopups.tsx';
 import { WorkbookRibbon } from './ribbon/WorkbookRibbon.tsx';
 import { closeChanges, useChangesRequest } from './history/request.ts';
-import { useEditor } from './editor.tsx';
+import { useEditorSelector, useEditorStore } from './editor.tsx';
 
 const LazyVersionBar = lazy(() =>
   import('./versions/VersionHistory.tsx').then((m) => ({ default: m.VersionBar })),
@@ -58,16 +58,21 @@ const hosts = (
 );
 
 export const SheetEditor = memo(function SheetEditor({ pending }: { pending: boolean }) {
-  const editor = useEditor();
+  const store = useEditorStore();
+  const { sheet, opening, error } = useEditorSelector(
+    (e) => ({ sheet: e.sheet, opening: e.opening, error: e.error }),
+    (a, b) => a.sheet === b.sheet && a.opening === b.opening && a.error === b.error,
+  );
   const info = useFileInfo();
   const route = useRoute();
   const at = route.page === 'doc' && route.id === info?.id ? route.at : undefined;
   const visited = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (pending || !at) {
+    if (pending || !at || !store) {
       visited.current = undefined;
       return;
     }
+    const editor = store.get();
     const key = `${editor.sheet}!${at}`;
     if (visited.current === key) return;
     const { rowCount, columnCount } = editor.view.layout;
@@ -84,7 +89,7 @@ export const SheetEditor = memo(function SheetEditor({ pending }: { pending: boo
       visited.current = key;
       goToRange(editor, range);
     }
-  }, [at, editor, pending]);
+  }, [at, store, sheet, opening, pending]);
   const pane = usePaneId();
   const [viewing, view] = useState<SheetVersion>();
   if (viewing && pane !== 'version-history') view(undefined);
@@ -93,12 +98,13 @@ export const SheetEditor = memo(function SheetEditor({ pending }: { pending: boo
   const changeTarget = useRef<{ sheet: string; cell: CellRef }>(undefined);
   useEffect(() => {
     const target = changeTarget.current;
-    if (!pending && target?.sheet === editor.sheet && editor.goToCell.current) {
+    const editor = store?.get();
+    if (!pending && editor && target?.sheet === editor.sheet && editor.goToCell.current) {
       changeTarget.current = undefined;
       editor.goToCell.current(target.cell);
       editor.focusGrid();
     }
-  }, [pending, editor]);
+  }, [pending, store, sheet, opening]);
   useEffect(() => {
     if (changes)
       openPane({
@@ -125,7 +131,7 @@ export const SheetEditor = memo(function SheetEditor({ pending }: { pending: boo
     },
     [],
   );
-  const gridKey = editor.sheet + ':' + editor.opening;
+  const gridKey = sheet + ':' + opening;
   const grid = useMemo(() => <Grid key={gridKey} />, [gridKey]);
   const comments = useMemo(() => <CommentCard pending={pending} />, [pending]);
   const versions = useMemo(() => ({ viewing, view }), [viewing]);
@@ -135,7 +141,7 @@ export const SheetEditor = memo(function SheetEditor({ pending }: { pending: boo
         className="sheet-surface editor"
         inert={pending}
         aria-hidden={pending || undefined}
-        data-sheet={editor.sheet}
+        data-sheet={sheet}
         data-gridlines={gridlines ? undefined : 'hidden'}
       >
         <div className="x-ribbon-slot" inert={!!viewing}>
@@ -148,11 +154,11 @@ export const SheetEditor = memo(function SheetEditor({ pending }: { pending: boo
               name={info?.bookName ?? 'Workbook'}
               back={() => view(undefined)}
               restore={() => {
-                if (editor.apply({ type: 'replaceWorkbook', file: viewing.content }))
+                if (store?.get().apply({ type: 'replaceWorkbook', file: viewing.content }))
                   view(undefined);
               }}
             />
-            <LazyVersionGrid key={viewing.id} version={viewing} sheet={editor.sheet} />
+            <LazyVersionGrid key={viewing.id} version={viewing} sheet={sheet} />
           </Suspense>
         ) : (
           grid
@@ -165,9 +171,9 @@ export const SheetEditor = memo(function SheetEditor({ pending }: { pending: boo
           </>
         )}
         {hosts}
-        {editor.error && (
+        {error && (
           <p className="sheet-error" role="alert">
-            {editor.error.message}
+            {error.message}
           </p>
         )}
       </div>

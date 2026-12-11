@@ -3,7 +3,7 @@
 // ⌄ button just right of it that opens the list. The list itself is `ValidationListPopup`.
 
 import type { CellRef, DataValidation, Range, Workbook } from '@usual-office/core/sheets';
-import { useLayoutEffect, useState } from 'react';
+import { memo, useLayoutEffect, useState } from 'react';
 
 import { useEditor } from '../editor.tsx';
 import { type GridPlacement, rangeBox } from '../GridMerges.tsx';
@@ -50,7 +50,7 @@ function cachedValidation(
   return rule;
 }
 
-export function ValidationMarks({
+export const ValidationMarks = memo(function ValidationMarks({
   active,
   own,
   ...placement
@@ -110,7 +110,7 @@ export function ValidationMarks({
       ) : null}
     </>
   );
-}
+});
 
 function InputMessage({
   title,

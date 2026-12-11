@@ -79,7 +79,7 @@ export function sameRange(a: Range, b: Range) {
   );
 }
 
-function overlaps(a: Range, b: Range) {
+export function overlaps(a: Range, b: Range) {
   return (
     a.startRow <= b.endRow &&
     b.startRow <= a.endRow &&
@@ -369,8 +369,8 @@ function wrapIndex(cells: CellView[], layout: CellLayout) {
   // The cells of each column, in row order: each made when first asked for, from the rows' runs.
   const byCol = new Map<number, CellView[]>();
   const rowsOf = new Map<number, number[]>();
-  /** A column's cells, in row order. */
-  function columnCells(col: number): readonly CellView[] {
+  /** A column's cells, in row order, optionally bounded to `[startRow, endRow]`. */
+  function columnCells(col: number, startRow?: number, endRow?: number): readonly CellView[] {
     let found = byCol.get(col);
     if (found === undefined) {
       found = [];
@@ -384,7 +384,12 @@ function wrapIndex(cells: CellView[], layout: CellLayout) {
       }
       byCol.set(col, found);
     }
-    return found;
+    if (startRow === undefined && endRow === undefined) return found;
+    const from = startRow ?? 0;
+    const to = endRow ?? Infinity;
+    const lo = lowerBound(found.length, (i) => (found[i] as CellView).row >= from);
+    const hi = lowerBound(found.length, (i) => (found[i] as CellView).row > to);
+    return found.slice(lo, hi);
   }
   /** The rows with cells in a column, in order. */
   function columnRows(col: number): number[] | undefined {

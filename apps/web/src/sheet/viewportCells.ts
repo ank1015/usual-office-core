@@ -204,12 +204,15 @@ function makeViewportIndex(
     return book.currentRegion(sheet, active);
   }
 
-  function columnCells(col: number): readonly CellView[] {
+  function columnCells(col: number, startRow?: number, endRow?: number): readonly CellView[] {
     if (used === undefined || col > used.col) return EMPTY_CELLS;
+    const from = Math.max(0, startRow ?? 0);
+    const to = Math.min(used.row, endRow ?? used.row);
+    if (from > to) return EMPTY_CELLS;
     return book.cellsIn(sheet, {
-      startRow: 0,
+      startRow: from,
       startCol: col,
-      endRow: used.row,
+      endRow: to,
       endCol: col,
     });
   }
@@ -278,6 +281,9 @@ function makeViewportIndex(
   return { index, allCells };
 }
 
+export type ViewportDelta =
+  'unchanged' | 'whole' | { areas: Range[]; cells: CellView[]; removed: CellRef[] };
+
 export type ViewportEntry = {
   readonly index: CellIndex;
   readonly used: CellRef | undefined;
@@ -286,6 +292,48 @@ export type ViewportEntry = {
   readonly version: number;
   readonly layoutVersion: number;
 };
+
+type DeltaLogEntry = { sheet: string; version: number; delta: ViewportDelta };
+const MAX_DELTA_LOG = 32;
+const deltaLogs = new WeakMap<Workbook, DeltaLogEntry[]>();
+
+function recordViewportDelta(book: Workbook, sheet: string, version: number, delta: ViewportDelta) {
+  let log = deltaLogs.get(book);
+  if (!log) {
+    log = [];
+    deltaLogs.set(book, log);
+  }
+  const last = log.at(-1);
+  if (last && last.sheet === sheet && last.version === version) return;
+  log.push({ sheet, version, delta });
+  if (log.length > MAX_DELTA_LOG) log.shift();
+}
+
+/**
+ * Returns every incremental cell delta recorded on `sheet` for cell versions `(fromVersion, toVersion]`,
+ * or `'whole'` if history was evicted or a full sheet invalidation occurred.
+ */
+export function viewportDeltasSince(
+  book: Workbook,
+  sheet: string,
+  fromVersion: number,
+  toVersion: number,
+): 'whole' | Exclude<ViewportDelta, 'unchanged' | 'whole'>[] {
+  if (fromVersion === toVersion) return [];
+  const log = deltaLogs.get(book);
+  if (!log || log.length === 0) return 'whole';
+  const collected: Exclude<ViewportDelta, 'unchanged' | 'whole'>[] = [];
+  let expected = fromVersion + 1;
+  for (const entry of log) {
+    if (entry.sheet !== sheet || entry.version <= fromVersion) continue;
+    if (entry.version > toVersion) break;
+    if (entry.version !== expected) return 'whole';
+    if (entry.delta === 'whole') return 'whole';
+    if (entry.delta !== 'unchanged') collected.push(entry.delta);
+    expected++;
+  }
+  return expected > toVersion ? collected : 'whole';
+}
 
 /**
  * Per-workbook viewport state synced incrementally with `book.watchCells` + `book.cellChanges`.
@@ -338,12 +386,14 @@ export function syncViewportCells(
     const layoutChanged = prev.layoutVersion !== layoutVersion;
     if (delta === 'unchanged' && prevState !== undefined) {
       if (!layoutChanged) {
+        if (prev.version !== version) recordViewportDelta(book, sheet, version, 'unchanged');
         const reused: ViewportEntry = { ...prev, version, layoutVersion };
         entries.set(book, reused);
         return reused;
       }
       const used = book.usedEnd(sheet);
       if (sameRef(used, prevState.used)) {
+        if (prev.version !== version) recordViewportDelta(book, sheet, version, 'unchanged');
         const reused: ViewportEntry = { ...prev, version, layoutVersion };
         entries.set(book, reused);
         return reused;
@@ -354,11 +404,13 @@ export function syncViewportCells(
         ...(prevState.allCells !== undefined ? { allCells: prevState.allCells } : {}),
       };
       const built = makeViewportIndex(book, sheet, nextState);
+      if (prev.version !== version) recordViewportDelta(book, sheet, version, 'unchanged');
       const next: ViewportEntry = { ...built, used, sheet, version, layoutVersion };
       entries.set(book, next);
       return next;
     }
     if (delta !== 'whole' && delta !== 'unchanged' && prevState !== undefined) {
+      recordViewportDelta(book, sheet, version, delta);
       const used = layoutChanged
         ? book.usedEnd(sheet)
         : nextUsedAfterDelta(book, sheet, prevState.used, delta);
@@ -372,6 +424,7 @@ export function syncViewportCells(
       return next;
     }
   }
+  recordViewportDelta(book, sheet, version, 'whole');
   book.watchCells(sheet);
   const used = book.usedEnd(sheet);
   const nextState: ViewportState = { chunks: new Map(), used };

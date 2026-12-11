@@ -511,9 +511,13 @@ export function useCellEditing(
     const lower = text.toLowerCase();
     const candidates = new Map<string, string>();
     if (autocomplete) {
-      // The column's own cells, in order: not the whole sheet's on each key.
+      // Bound autocomplete scan to ±500 rows around active.row so 100k-row sheets stay instant.
+      const scanStart = Math.max(0, active.row - 500);
+      const scanEnd = active.row + 500;
       for (const cell of (editor.view.data ?? indexCells(editor.view.cells)).columnCells(
         active.col,
+        scanStart,
+        scanEnd,
       )) {
         if (
           cell.col !== active.col ||

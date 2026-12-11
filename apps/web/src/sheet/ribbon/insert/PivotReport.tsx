@@ -5,11 +5,11 @@
 // it selects the report and opens the PivotTable Fields pane; Row Labels' ⌄ sorts, a report
 // filter's ⌄ chooses its values; the right-click menu sorts, shows the field list or deletes it.
 
-import { type PivotTable, type Value } from '@usual-office/core/sheets';
+import { type PivotTable, type Value, type Workbook } from '@usual-office/core/sheets';
 import { type CSSProperties, type ReactNode, useMemo, useState, useEffect } from 'react';
 
 import { selectedChart } from '../../chart/chartStore.ts';
-import { useEditor } from '../../editor.tsx';
+import { rangesTouchedSince, useEditor, workbookEpoch } from '../../editor.tsx';
 import type { GridAxis } from '../../gridGeometry.ts';
 import { selectCell } from '../../gridSelection.ts';
 import { Icon } from '../../../editor/ribbon/Icon.tsx';
@@ -47,6 +47,71 @@ import { RibbonDialog } from '../RibbonDialog.tsx';
 
 const sameValue = (a: Value, b: Value) => JSON.stringify(a) === JSON.stringify(b);
 
+export function createPivotDataReader() {
+  let prev:
+    | {
+        workbook: Workbook;
+        sheet: string;
+        id: string;
+        pivotsVersion: number;
+        tablesVersion: number;
+        cellsVersion: number;
+        formatsVersion: number;
+        epoch: number;
+        dataVersion: number;
+        result: ReturnType<typeof readPivotData>;
+      }
+    | undefined;
+  return (
+    workbook: Workbook,
+    sheet: string,
+    id: string,
+    pivotSource: ReturnType<typeof sourceOf>,
+    pivotsVersion: number,
+    tablesVersion: number,
+    cellsVersion: number,
+    formatsVersion: number,
+  ) => {
+    const epoch = workbookEpoch(workbook);
+    if (
+      prev &&
+      prev.workbook === workbook &&
+      prev.sheet === sheet &&
+      prev.id === id &&
+      prev.pivotsVersion === pivotsVersion &&
+      prev.tablesVersion === tablesVersion
+    ) {
+      if (
+        (prev.cellsVersion === cellsVersion && prev.formatsVersion === formatsVersion) ||
+        (pivotSource !== undefined &&
+          !rangesTouchedSince(workbook, sheet, prev.epoch, epoch, prev.cellsVersion, cellsVersion, [
+            { sheet: pivotSource.sheet, range: pivotSource.range },
+          ]))
+      ) {
+        prev.cellsVersion = cellsVersion;
+        prev.formatsVersion = formatsVersion;
+        prev.epoch = epoch;
+        return { result: prev.result, dataVersion: prev.dataVersion };
+      }
+    }
+    const nextVersion = (prev?.dataVersion ?? 0) + 1;
+    const nextResult = readPivotData(workbook, sheet, id, nextVersion);
+    prev = {
+      workbook,
+      sheet,
+      id,
+      pivotsVersion,
+      tablesVersion,
+      cellsVersion,
+      formatsVersion,
+      epoch,
+      dataVersion: nextVersion,
+      result: nextResult,
+    };
+    return { result: nextResult, dataVersion: nextVersion };
+  };
+}
+
 export function PivotReport({
   pivot,
   rows,
@@ -59,14 +124,40 @@ export function PivotReport({
   origin: Point;
 }) {
   const editor = useEditor();
-  const { workbook, sheet, version } = editor;
+  const { workbook, sheet, parts } = editor;
+  const pivotsVersion = parts.pivots;
+  const cellsVersion = parts.cells;
+  const formatsVersion = parts.formats;
+  const tablesVersion = parts.tables;
   const reportSelected = useObjects().pivot === pivot.id;
   const paneOpen = usePaneId() === PIVOT_PANE;
   const menu = useObjectMenu();
   const [collapsed, setCollapsed] = useState<string[]>([]);
-  const result = useMemo(
-    () => readPivotData(workbook, sheet, pivot.id, version),
-    [workbook, sheet, pivot.id, version],
+  const pivotSource = sourceOf(editor, pivot);
+  const [readPivot] = useState(createPivotDataReader);
+  const { result, dataVersion } = useMemo(
+    () =>
+      readPivot(
+        workbook,
+        sheet,
+        pivot.id,
+        pivotSource,
+        pivotsVersion,
+        tablesVersion,
+        cellsVersion,
+        formatsVersion,
+      ),
+    [
+      readPivot,
+      workbook,
+      sheet,
+      pivot.id,
+      pivotSource,
+      pivotsVersion,
+      tablesVersion,
+      cellsVersion,
+      formatsVersion,
+    ],
   );
   const reportName = pivotName(workbook.pivotTables(sheet), pivot.id);
   const left = origin.x + cols.offset(pivot.anchor.col);
@@ -158,7 +249,7 @@ export function PivotReport({
       {},
     );
   const data = result.data;
-  const kinds = readKinds(workbook, sourceOf(editor, pivot), version);
+  const kinds = readKinds(workbook, pivotSource, dataVersion);
   const rowEntries = (axis: 'rows' | 'columns'): MenuEntry[] => {
     const fields = pivot[axis];
     const [firstField] = fields;

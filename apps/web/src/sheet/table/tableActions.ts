@@ -15,7 +15,7 @@ import {
 } from '@usual-office/core/sheets';
 import { useMemo } from 'react';
 
-import { cellKey, type Editor, useEditor } from '../editor.tsx';
+import { cellKey, type Editor, rangesTouchedSince, useEditor, workbookEpoch } from '../editor.tsx';
 import { indexCells } from '../gridSelection.ts';
 import { clipWholeToUsed } from '../sheetData.ts';
 import type { Shortcut } from '../shortcuts.ts';
@@ -38,9 +38,40 @@ let tablesCache:
       sheet: string;
       tablesVersion: number;
       cellsVersion: number;
+      epoch: number;
       value: TableView[];
+      watchedRanges: { sheet: string; range: Range }[];
     }
   | undefined;
+
+function tableHeaderTotalRanges(sheet: string, tables: readonly TableView[]) {
+  const ranges: { sheet: string; range: Range }[] = [];
+  for (const table of tables) {
+    if (table.hasHeader) {
+      ranges.push({
+        sheet,
+        range: {
+          startRow: table.range.startRow,
+          endRow: table.range.startRow,
+          startCol: table.range.startCol,
+          endCol: table.range.endCol,
+        },
+      });
+    }
+    if (table.style.totalRow) {
+      ranges.push({
+        sheet,
+        range: {
+          startRow: table.range.endRow,
+          endRow: table.range.endRow,
+          startCol: table.range.startCol,
+          endCol: table.range.endCol,
+        },
+      });
+    }
+  }
+  return ranges;
+}
 
 function cachedTables(
   workbook: Workbook,
@@ -48,18 +79,45 @@ function cachedTables(
   tablesVersion: number,
   cellsVersion: number,
 ): TableView[] {
+  const epoch = workbookEpoch(workbook);
   if (
     tablesCache &&
     tablesCache.workbook === workbook &&
     tablesCache.sheet === sheet &&
-    tablesCache.tablesVersion === tablesVersion &&
-    (tablesCache.value.length === 0 || tablesCache.cellsVersion === cellsVersion)
+    tablesCache.tablesVersion === tablesVersion
   ) {
-    return tablesCache.value;
+    if (tablesCache.value.length === 0 || tablesCache.cellsVersion === cellsVersion) {
+      tablesCache.cellsVersion = cellsVersion;
+      tablesCache.epoch = epoch;
+      return tablesCache.value;
+    }
+    if (
+      !rangesTouchedSince(
+        workbook,
+        sheet,
+        tablesCache.epoch,
+        epoch,
+        tablesCache.cellsVersion,
+        cellsVersion,
+        tablesCache.watchedRanges,
+      )
+    ) {
+      tablesCache.cellsVersion = cellsVersion;
+      tablesCache.epoch = epoch;
+      return tablesCache.value;
+    }
   }
   const read = workbook.tables(sheet);
   const value = read.length === 0 ? EMPTY_TABLES : read;
-  tablesCache = { workbook, sheet, tablesVersion, cellsVersion, value };
+  tablesCache = {
+    workbook,
+    sheet,
+    tablesVersion,
+    cellsVersion,
+    epoch,
+    value,
+    watchedRanges: tableHeaderTotalRanges(sheet, value),
+  };
   return value;
 }
 

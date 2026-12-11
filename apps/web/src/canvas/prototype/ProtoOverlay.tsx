@@ -5,7 +5,7 @@
 import type { FrameEntry } from '@usual-office/core/canvas';
 import { memo, type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from 'react';
 
-import { usePageFrames } from '../mirror.ts';
+import { useCanvasProtoVersion, usePageFrames } from '../mirror.ts';
 import { type CanvasSession, type CanvasView, useCanvasCamera, useCanvasView } from '../session.ts';
 import type { SlotProps } from '../slots.tsx';
 import { Glyph, type GlyphName } from './glyphs.tsx';
@@ -53,11 +53,11 @@ const toStage = (camera: Camera, x: number, y: number) => ({
 });
 
 /** Every hotspot of the page's visible frames, in design px, refreshed as the canvas changes. */
-function useHotspots(session: CanvasSession, page: string, on: boolean, revision: number) {
+function useHotspots(session: CanvasSession, page: string, on: boolean, revision: string) {
   const [spots, setSpots] = useState<Map<string, Hotspot[]>>(() => new Map());
   useEffect(() => {
     // A new revision may have moved them.
-    if (!on || revision < 0) return;
+    if (!on || revision === '') return;
     let alive = true;
     const frames = session.mirror.framesOnPage(page).filter((f) => !f.hidden);
     const linked = new Set(session.mirror.prototype().interactions.map((i) => i.frame));
@@ -79,14 +79,14 @@ function useHotspots(session: CanvasSession, page: string, on: boolean, revision
 function usePickedRect(
   session: CanvasSession,
   picked: { frame: string; elements: readonly string[] } | null,
-  revision: number,
+  revision: string,
 ) {
   const [rect, setRect] = useState<Box>();
   const frame = picked?.frame;
   const element = picked?.elements.length === 1 ? picked.elements[0] : undefined;
   useEffect(() => {
     // A new revision may have moved it.
-    if (frame === undefined || element === undefined || revision < 0) return;
+    if (frame === undefined || element === undefined || revision === '') return;
     let alive = true;
     void locateElement(session, frame, element).then((found) => alive && setRect(found));
     return () => {
@@ -101,7 +101,6 @@ type Drag = { kind: 'anchor' | 'connect'; x0: number; y0: number; x: number; y: 
 const selectMode = (v: CanvasView) => v.mode;
 const selectPage = (v: CanvasView) => v.page;
 const selectPicked = (v: CanvasView) => v.picked;
-const selectGen = (v: CanvasView) => v.generation;
 
 export const ProtoOverlay = memo(function ProtoOverlay({ session }: SlotProps) {
   const mode = useCanvasView(session, selectMode);
@@ -113,8 +112,9 @@ function ActiveProtoOverlay({ session }: SlotProps) {
   const page = useCanvasView(session, selectPage);
   const camera = useCanvasCamera(session);
   const picked = useCanvasView(session, selectPicked);
-  const revision = useCanvasView(session, selectGen);
+  const protoVersion = useCanvasProtoVersion(session);
   const pageFrames = usePageFrames(session, page);
+  const revision = `${protoVersion}:${pageFrames.map((f) => f.revision).join(',')}`;
   const spots = useHotspots(session, page, true, revision);
   const root = useRef<SVGSVGElement>(null);
   const pickedRect = usePickedRect(session, picked, revision);

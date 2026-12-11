@@ -15,7 +15,7 @@ import {
 
 import { hrefOf, parseRoute } from '../../route.ts';
 import { frameHost } from '../frames/host.ts';
-import { usePageComments } from '../mirror.ts';
+import { useCanvasCommentsVersion, usePageComments, usePageFrames } from '../mirror.ts';
 import { type CanvasMode, type CanvasSession, useCanvasCamera, useCanvasView } from '../session.ts';
 import type { SlotProps } from '../slots.tsx';
 import { toScreen } from '../stage/camera.ts';
@@ -58,7 +58,7 @@ function useLocated(
   session: CanvasSession,
   page: string,
   comments: readonly ThreadView[],
-  revision: number,
+  revision: string,
   on: boolean,
 ) {
   const [located, setLocated] = useState<Map<string, Point | null>>(EMPTY_LOCATED);
@@ -79,7 +79,7 @@ function useLocated(
     if (!on || !hasElementAnchor) return;
     let alive = true;
     // `loads`, `revision` and `page` ask for the places again.
-    if (loads < 0 || revision < 0 || page === '\0') return;
+    if (loads < 0 || revision === '' || page === '\0') return;
     void locatePins(session).then(
       (m) => alive && setLocated(m),
       () => undefined,
@@ -94,7 +94,9 @@ function useLocated(
 export const CommentLayer = memo(function CommentLayer({ session }: SlotProps) {
   const mode = useCanvasView(session, (v) => v.mode);
   const page = useCanvasView(session, (v) => v.page);
-  const revision = useCanvasView(session, (v) => v.generation);
+  const commentsVersion = useCanvasCommentsVersion(session);
+  const pageFrames = usePageFrames(session, page);
+  const revision = `${commentsVersion}:${pageFrames.map((f) => f.revision).join(',')}`;
   const pageComments = usePageComments(session, page);
   const { open, hidden, filter } = useCommentState(session);
   const [placed, setComposer] = useState<Composer & { page: string }>();

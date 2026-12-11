@@ -4,6 +4,7 @@ import {
   type CellFormat,
   type CellRef,
   type CellView,
+  type ConditionalFormat,
   type DrawingContent,
   type Workbook,
   type Range,
@@ -11,7 +12,7 @@ import {
   toA1,
   type Value,
 } from '@usual-office/core/sheets';
-import { type CSSProperties, memo, useMemo } from 'react';
+import { type CSSProperties, memo, useCallback, useMemo, useState } from 'react';
 
 import { CellEditor } from './CellEditor.tsx';
 import { FormulaErrorMark } from './FormulaErrorMark.tsx';
@@ -48,6 +49,7 @@ import {
   type Dimension,
   mergeAt,
   mergesIn,
+  sameRange,
   type Selection,
   sheetEdges,
 } from './gridSelection.ts';
@@ -71,6 +73,47 @@ import type { useGridViewport } from './useGridViewport.ts';
 
 function hasChartId(workbook: Workbook, sheet: string, _chartsVersion: number, chartId: string) {
   return workbook.charts(sheet).some((chart) => chart.id === chartId);
+}
+
+const EMPTY_MERGES: Range[] = [];
+
+/** Preserves the previous range array reference when contents match by `sameRange`. */
+export function stabilizeRanges(prev: Range[], next: Range[]): Range[] {
+  if (next.length === 0) return EMPTY_MERGES;
+  if (
+    prev.length === next.length &&
+    prev.every((r, i) => {
+      const other = next[i];
+      return other !== undefined && sameRange(r, other);
+    })
+  ) {
+    return prev;
+  }
+  return next;
+}
+
+type RowConditions = ReadonlyMap<number, ConditionalFormat>;
+const EMPTY_ROW_CONDITIONS = new Map<number, Map<number, ConditionalFormat>>();
+
+function sameConditionalFormat(a: ConditionalFormat, b: ConditionalFormat): boolean {
+  if (a === b) return true;
+  if (a.hideValue !== b.hideValue) return false;
+  return (
+    JSON.stringify(a.format) === JSON.stringify(b.format) &&
+    JSON.stringify(a.border) === JSON.stringify(b.border) &&
+    JSON.stringify(a.dataBar) === JSON.stringify(b.dataBar) &&
+    JSON.stringify(a.icon) === JSON.stringify(b.icon)
+  );
+}
+
+function sameRowConditions(a: RowConditions | undefined, b: RowConditions | undefined): boolean {
+  if (a === b) return true;
+  if (a === undefined || b === undefined || a.size !== b.size) return false;
+  for (const [col, cond] of a) {
+    const other = b.get(col);
+    if (other === undefined || !sameConditionalFormat(cond, other)) return false;
+  }
+  return true;
 }
 
 const EMPTY_PICTURES = new Map<string, Extract<DrawingContent, { type: 'picture' }>>();
@@ -351,21 +394,55 @@ export function GridWindow({
       ? table
       : undefined;
   const headers = { ranges, resize, onFit, onShow, headerTable };
+  const scrolledX = rowHeader + x.native - x.logical;
+  const scrolledY = columnHeader + y.native - y.logical;
   const charts = {
     rows,
     cols,
-    view: viewport.view,
+    scrolledX,
+    scrolledY,
     frozenRows: frozen.rows,
     frozenColumns: frozen.columns,
-    headings,
   };
   // Where the view ends on the right, in each pane: the cell editor grows up to it.
   const viewRight = x.native + x.size;
   // The cells each pane has: the frozen rows and columns, or the rest.
-  const frozenRowsOwn = { startRow: 0, endRow: frozen.rows - 1 };
-  const scrollingRowsOwn = { startRow: frozen.rows, endRow: rows.count - 1 };
-  const frozenColumnsOwn = { startCol: 0, endCol: frozen.columns - 1 };
-  const scrollingColumnsOwn = { startCol: frozen.columns, endCol: cols.count - 1 };
+  const topOwn = useMemo(
+    () => ({
+      startRow: 0,
+      endRow: frozen.rows - 1,
+      startCol: frozen.columns,
+      endCol: cols.count - 1,
+    }),
+    [frozen.rows, frozen.columns, cols.count],
+  );
+  const cornerOwn = useMemo(
+    () => ({
+      startRow: 0,
+      endRow: frozen.rows - 1,
+      startCol: 0,
+      endCol: frozen.columns - 1,
+    }),
+    [frozen.rows, frozen.columns],
+  );
+  const leftOwn = useMemo(
+    () => ({
+      startRow: frozen.rows,
+      endRow: rows.count - 1,
+      startCol: 0,
+      endCol: frozen.columns - 1,
+    }),
+    [frozen.rows, rows.count, frozen.columns],
+  );
+  const mainOwn = useMemo(
+    () => ({
+      startRow: frozen.rows,
+      endRow: rows.count - 1,
+      startCol: frozen.columns,
+      endCol: cols.count - 1,
+    }),
+    [frozen.rows, rows.count, frozen.columns, cols.count],
+  );
   // The first row in view below the frozen ones, in the sheet's pixels.
 
   return (
@@ -430,7 +507,7 @@ export function GridWindow({
           <GridPane
             {...pane}
             className="grid-pane-top"
-            own={{ ...frozenRowsOwn, ...scrollingColumnsOwn }}
+            own={topOwn}
             viewRight={viewRight}
             rowItems={frozenRowsShown}
             colItems={scrollingColumns}
@@ -448,7 +525,7 @@ export function GridWindow({
             <GridPane
               {...pane}
               className="grid-pane-corner"
-              own={{ ...frozenRowsOwn, ...frozenColumnsOwn }}
+              own={cornerOwn}
               style={{ width: frozen.width }}
               viewRight={frozen.width}
               rowItems={frozenRowsShown}
@@ -465,7 +542,7 @@ export function GridWindow({
           <GridPane
             {...pane}
             className="grid-pane-left"
-            own={{ ...scrollingRowsOwn, ...frozenColumnsOwn }}
+            own={leftOwn}
             style={{ width: frozen.width }}
             viewRight={frozen.width}
             rowItems={sideRows}
@@ -476,7 +553,7 @@ export function GridWindow({
       <GridPane
         {...pane}
         className="grid-pane-main"
-        own={{ ...scrollingRowsOwn, ...scrollingColumnsOwn }}
+        own={mainOwn}
         viewRight={viewRight}
         rowItems={scrollingRows}
         colItems={scrollingColumns}
@@ -555,6 +632,15 @@ function placementOf(rows: GridAxis, cols: GridAxis, rowItems: PaneRow[], colIte
  * too, placed by the same `top` and `left`, so that it is drawn in every pane alike and clipped
  * by its pane.
  */
+function createRangeStabilizer() {
+  let prev: Range[] = EMPTY_MERGES;
+  return (merges: Range[], window: Range | undefined): Range[] => {
+    const next = window ? mergesIn(merges, window) : EMPTY_MERGES;
+    prev = stabilizeRanges(prev, next);
+    return prev;
+  };
+}
+
 function GridPane({
   className,
   style: paneStyle,
@@ -586,25 +672,46 @@ function GridPane({
   const endRow = window?.endRow;
   const startCol = window?.startCol;
   const endCol = window?.endCol;
+  const [stabilizeMerges] = useState(createRangeStabilizer);
   const shownMerges = useMemo(
     () =>
-      startRow === undefined ||
-      endRow === undefined ||
-      startCol === undefined ||
-      endCol === undefined
-        ? []
-        : mergesIn(merges, { startRow, endRow, startCol, endCol }),
-    [merges, startRow, endRow, startCol, endCol],
+      stabilizeMerges(
+        merges,
+        startRow === undefined ||
+          endRow === undefined ||
+          startCol === undefined ||
+          endCol === undefined
+          ? undefined
+          : { startRow, endRow, startCol, endCol },
+      ),
+    [stabilizeMerges, merges, startRow, endRow, startCol, endCol],
   );
   const editor = useEditor();
   const { showFormulas } = editor;
   const conditions = useConditionalWindow(window);
+  const conditionsByRow = useMemo(() => {
+    if (conditions.size === 0) return EMPTY_ROW_CONDITIONS;
+    const byRow = new Map<number, Map<number, ConditionalFormat>>();
+    for (const cond of conditions.values()) {
+      let rowMap = byRow.get(cond.row);
+      if (rowMap === undefined) {
+        rowMap = new Map();
+        byRow.set(cond.row, rowMap);
+      }
+      rowMap.set(cond.col, cond);
+    }
+    return byRow;
+  }, [conditions]);
+  const conditionAt = useCallback(
+    (row: number, col: number) => conditions.get(cellKey(row, col)),
+    [conditions],
+  );
   const links = useLinks();
   const tableLook = useTableLook(rows);
   const filterRange = useSheetFilter().filter?.range;
   const latest = useLatest(editor);
   // What every row draws with: a new one draws them all again.
-  // `data` is passed per-row so an edit redraws only the rows whose cells changed.
+  // `data` and `rowConditions` are passed per-row so edits/scrolls redraw only affected rows.
   const shared = useMemo<RowShared>(
     () => ({
       rows,
@@ -612,7 +719,6 @@ function GridPane({
       pictures,
       formatAt,
       merges: shownMerges,
-      conditions,
       links,
       tableLook,
       filterRange,
@@ -633,7 +739,6 @@ function GridPane({
       pictures,
       formatAt,
       shownMerges,
-      conditions,
       links,
       tableLook,
       filterRange,
@@ -656,6 +761,7 @@ function GridPane({
             height={height}
             colItems={renderedCols}
             data={data}
+            rowConditions={conditionsByRow.get(row)}
             shared={shared}
             selection={rowSelection(ranges, row, rows, cols)}
             activeCol={here ? active.col : -1}
@@ -678,7 +784,7 @@ function GridPane({
             fill={fill}
             cellAt={data.get}
             formatAt={formatAt}
-            conditionAt={(row, col) => conditions.get(cellKey(row, col))}
+            conditionAt={conditionAt}
           />
           {spill ? <SpillOutline spill={spill} at={placement} active={active} /> : null}
           <GridBorders {...placement} borders={borders} merges={shownMerges} />
@@ -702,7 +808,6 @@ type RowShared = {
   formatAt: (row: number, col: number) => CellFormat | undefined;
   /** The merged cells in the pane's view. */
   merges: Range[];
-  conditions: ReturnType<typeof useConditionalWindow>;
   links: ReturnType<typeof useLinks>;
   tableLook: ReturnType<typeof useTableLook>;
   filterRange: Range | undefined;
@@ -716,6 +821,7 @@ type RowProps = {
   height: number;
   colItems: PaneColumn[];
   data: CellIndex;
+  rowConditions: RowConditions | undefined;
   shared: RowShared;
   selection: RowSelection;
   /** The active cell's column, when it is on this row; -1 when not. */
@@ -752,6 +858,7 @@ const GridRow = memo(
     height,
     colItems: renderedCols,
     data,
+    rowConditions,
     shared,
     selection,
     activeCol,
@@ -765,7 +872,6 @@ const GridRow = memo(
       pictures,
       formatAt,
       merges: shownMerges,
-      conditions,
       links,
       tableLook,
       filterRange,
@@ -804,7 +910,7 @@ const GridRow = memo(
           const shown = isActive && editing !== undefined;
           const { selected, edges: selectionEdges } = selectionStyle(selection, col);
           const key = cellKey(row, col);
-          const condition = conditions.get(key);
+          const condition = rowConditions?.get(col);
           const format = effectiveCellFormat(formatAt(row, col), condition);
           const renderedCell = withConditionalNumber(cell, condition);
           const text = shown
@@ -944,6 +1050,7 @@ const GridRow = memo(
     a.viewRight === b.viewRight &&
     a.fill === b.fill &&
     a.data.rowEquals(a.row, b.data) &&
+    sameRowConditions(a.rowConditions, b.rowConditions) &&
     sameColumns(a.colItems, b.colItems) &&
     sameSelection(a.selection, b.selection),
 );
