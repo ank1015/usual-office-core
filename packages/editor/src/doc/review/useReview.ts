@@ -55,6 +55,7 @@ export function useRibbonReview() {
 }
 
 /** The changes and threads of a body, read once for every group that shows them. */
+// Shared by every editor on the page: kept by body, which is content.
 const scanned = new WeakMap<
   object,
   {

@@ -9,6 +9,7 @@ export function cellBlocks(cell: DocCell): DocBlock[] {
 
 // Preserve Paragraph object identity for unchanged DocBlocks returned by `editorView()` so
 // `ParagraphPieces` O(1) identity checks and per-paragraph `WeakMap` caches hit on every edit.
+// Shared by every editor on the page: kept by block, which is content.
 const strippedParagraphs = new WeakMap<object, Paragraph>();
 function paragraphOfBlock(block: DocBlock | Paragraph): Paragraph | undefined {
   if (!('kind' in block)) return block;

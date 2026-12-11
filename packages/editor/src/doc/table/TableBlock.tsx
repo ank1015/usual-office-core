@@ -47,7 +47,8 @@ type TableProps = {
   print?: boolean;
 };
 
-// A table from the engine is never changed in place: each edit reads new objects.
+// A table from the engine is never changed in place: each edit reads new objects. The caches
+// here are shared by every editor on the page: they are kept by content.
 const tableJson = new WeakMap<object, string>();
 function jsonOfTable(table: object) {
   let json = tableJson.get(table);

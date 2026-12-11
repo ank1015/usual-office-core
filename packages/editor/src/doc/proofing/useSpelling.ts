@@ -12,6 +12,7 @@ const loadDictionary = () => import('../../proofing/spelling.ts');
 
 export const CellSpelling = createContext<(at: Place) => MenuEntry[]>(() => []);
 
+// Shared by every editor on the page: kept by paragraph, which is content.
 const paragraphIssuesCache = new WeakMap<
   Paragraph,
   { dictionary: Dictionary; ignored: ReadonlySet<string>; issues: readonly MarkedWord[] }

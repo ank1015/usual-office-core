@@ -35,6 +35,7 @@ function indexSections(doc: Doc) {
   sections.push({ page: doc.page });
   return { sections, byParagraph };
 }
+// Shared by every editor on the page: kept by document, which is content.
 const cache = new WeakMap<Doc, ReturnType<typeof indexSections>>();
 function indexed(doc: Doc) {
   let result = cache.get(doc);

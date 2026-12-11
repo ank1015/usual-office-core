@@ -46,6 +46,7 @@ function caretIn({ selected, paragraph }: ParagraphPiecesProps) {
 
 /** Cached check for whether a paragraph contains any dynamic fields or notes whose display
  * depends on external document/layout state even when the paragraph object itself is unchanged. */
+// Shared by every editor on the page: kept by paragraph, which is content.
 const dynamicFieldsCache = new WeakMap<Paragraph, boolean>();
 function hasDynamicFields(p: Paragraph): boolean {
   let has = dynamicFieldsCache.get(p);
@@ -131,6 +132,7 @@ function sameByIdentity(a: ParagraphPiecesProps, b: ParagraphPiecesProps): boole
 // comparison cannot prove equality (changed paragraph, dynamic fields, or newly constructed
 // test fixtures), fall back to comparing each derived input item by item.
 type Signature = readonly (string | number | boolean | null)[];
+// Kept by the props object, which is one drawing's.
 const signatures = new WeakMap<ParagraphPiecesProps, Signature>();
 function signature(props: ParagraphPiecesProps): Signature {
   let known = signatures.get(props);

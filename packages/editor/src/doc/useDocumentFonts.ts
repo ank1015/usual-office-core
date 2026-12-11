@@ -9,6 +9,7 @@ import { type DocIndex, type Styles, styleOf, effectiveMarks } from './model.ts'
 import { documentFontRequests } from '../editor/fonts.ts';
 import { allParagraphs } from './parts/indexes.ts';
 
+// Shared by every editor on the page: kept by paragraph, which is content.
 const paragraphFontsCache = new WeakMap<
   Paragraph,
   { styles: Styles; families: readonly string[] }
