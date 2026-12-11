@@ -16,6 +16,9 @@ export type SessionOptions = {
   ready?: Promise<unknown> | undefined;
   /** Moves own changes past others' when a copy was behind (CHANGE-LOG-003). */
   move?: MoveOwn | undefined;
+  /** The ID changes are made under (CHANGE-ENV-001), the same for one person everywhere: a
+   * host with accounts gives theirs. Default: one kept on the device. */
+  authorId?: (() => string) | undefined;
   /** The name changes are made under (CHANGE-ENV-001). Default: "You". */
   authorName?: (() => string) | undefined;
   /** Called when workbooks are let go of, with the asset IDs open workbooks still show (none

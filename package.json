@@ -9,7 +9,7 @@
   },
   "scripts": {
     "dev": "scripts/build-wasm.sh --dev && pnpm --filter @usual-office/web dev",
-    "build": "scripts/build-wasm.sh && pnpm --filter @usual-office/web build",
+    "build": "scripts/build-wasm.sh && pnpm --filter @usual-office/web build && pnpm --filter @usual-office/embed build",
     "check": "scripts/check.sh",
     "check:full": "scripts/check.sh --full",
     "test:e2e": "pnpm build && playwright test",

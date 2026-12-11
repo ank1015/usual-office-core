@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Usual Office as an element</title>
+    <link rel="stylesheet" href="./page.css" />
+    <script type="module" src="/vendor/usual-office/embed.js"></script>
+    <script type="module" src="./element.js"></script>
+  </head>
+  <body>
+    <header>
+      <strong>The editor as an element, in Shadow DOM</strong>
+      <output id="status">Opening…</output>
+    </header>
+    <usual-office-workbook
+      src="/files/1-resume.docx"
+      storage="memory"
+      author-name="Ada"
+      status-bar="false"
+    ></usual-office-workbook>
+  </body>
+</html>

@@ -21,7 +21,9 @@
   },
   "include": [
     "packages/*/src",
+    "packages/*/vite.config.ts",
     "packages/*/test",
+    "packages/*/e2e",
     "apps/*/src",
     "apps/*/e2e",
     "spec/acceptance",

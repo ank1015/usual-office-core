@@ -16,11 +16,10 @@ export async function readOfficeFile(file: File, progress?: (stage: string) => v
     });
     // The pictures' bytes came from the worker: the workbook the content goes to keeps them,
     // and saving the content that names them stores them (CHANGE-ASSET-002).
+    // The store is the book engine's: loaded first, as no page need have loaded it yet.
+    await load({ engines: ['book'] });
     const assets = new AssetStore();
-    if (result?.assets?.length) {
-      await load({ engines: ['book'] });
-      for (const [, bytes] of result.assets) assets.put(bytes);
-    }
+    for (const [, bytes] of result?.assets ?? []) assets.put(bytes);
     return result && { content: result.content, note: result.note, assets };
   } finally {
     worker.terminate();

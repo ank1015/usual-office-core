@@ -1,0 +1,22 @@
+/* The element's box, and the editor filling the element it is mounted in. */
+:host {
+  display: block;
+  position: relative;
+  min-height: 0;
+}
+
+:host([hidden]) {
+  display: none;
+}
+
+.uo-embed-root,
+.uo-embed {
+  height: 100%;
+}
+
+.uo-embed {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}

@@ -17,6 +17,7 @@ export type {
   Going,
 } from './host.tsx';
 export { googleFonts } from './fonts/provider.ts';
+export { importFile, type Imported } from './file/importFile.ts';
 export type { Selected, TextPlace } from './selection.ts';
 export {
   defineExtension,

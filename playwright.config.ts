@@ -2,6 +2,8 @@ import { defineConfig, devices } from '@playwright/test';
 
 // PREVIEW_PORT lets several checkouts test their own builds at once.
 const port = Number(process.env['PREVIEW_PORT'] ?? 4173);
+// The embed's example site (scripts/serve-embed.ts), beside the app's.
+const embedPort = port + 100;
 
 // Chromium on Linux rounds each glyph's width to whole pixels unless hinting is off, which
 // makes text wider than on macOS and Windows: the ribbon's rows would then fit differently on
@@ -28,6 +30,12 @@ export default defineConfig({
     // The app's own browser tests.
     { name: 'app', testDir: 'apps/web/e2e', use: chrome },
     // The spec's acceptance tests (spec/README.md).
+    // The embed on a plain page under a strict Content Security Policy (examples/embed-script).
+    {
+      name: 'embed',
+      testDir: 'packages/embed/e2e',
+      use: { ...chrome, baseURL: `http://localhost:${embedPort}` },
+    },
     {
       name: 'spec',
       testDir: 'spec/acceptance',
@@ -40,6 +48,11 @@ export default defineConfig({
     {
       command: `pnpm --filter @usual-office/web preview --port ${port} --strictPort --bypass-lock`,
       url: `http://localhost:${port}`,
+      reuseExistingServer: !process.env['CI'],
+    },
+    {
+      command: `node scripts/serve-embed.ts ${embedPort}`,
+      url: `http://localhost:${embedPort}`,
       reuseExistingServer: !process.env['CI'],
     },
   ],

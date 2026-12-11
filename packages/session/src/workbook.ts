@@ -84,6 +84,9 @@ export function offsetMinutes(timeZone: string, ms: number): number {
 const AUTHOR_ID_KEY = 'usual-office.author-id';
 /** This device's person, as a change names its author (CHANGE-ENV-001). */
 export function author(): Change['author'] {
+  const name = sessionOptions().authorName?.() ?? 'You';
+  const given = sessionOptions().authorId?.();
+  if (given) return { id: given, kind: 'person', name };
   let id: string | null = null;
   try {
     id = localStorage.getItem(AUTHOR_ID_KEY);
@@ -94,7 +97,7 @@ export function author(): Change['author'] {
   } catch {
     id ??= 'device';
   }
-  return { id, kind: 'person', name: sessionOptions().authorName?.() ?? 'You' };
+  return { id, kind: 'person', name };
 }
 
 /** A change's envelope without its parts: what an editor applies its operations under. */
