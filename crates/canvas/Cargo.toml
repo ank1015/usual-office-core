@@ -31,6 +31,8 @@ wasm-bindgen = { version = "=0.2.130", optional = true }
 [dev-dependencies]
 # The engine itself, with its operation schema.
 usual-canvas = { path = ".", features = ["schema"] }
+# The engine conformance suite (tests/conformance.rs).
+usual-base = { path = "../base", features = ["testing"] }
 
 [lints]
 workspace = true

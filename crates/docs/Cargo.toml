@@ -36,6 +36,8 @@ schemars = { version = "1.2", optional = true }
 wasm-bindgen = { version = "=0.2.130", optional = true }
 
 [dev-dependencies]
+# The engine conformance suite (tests/conformance.rs).
+usual-base = { path = "../base", features = ["testing"] }
 # The engine itself, with every operation its tests apply checked to be reversed exactly.
 usual-docs = { path = ".", features = ["verify-reverse", "schema"] }
 

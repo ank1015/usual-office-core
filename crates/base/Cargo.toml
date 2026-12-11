@@ -9,6 +9,9 @@ publish.workspace = true
 [features]
 tsify = ["dep:tsify", "dep:wasm-bindgen"]
 schema = ["dep:schemars"]
+# The engine conformance suite (`conformance`). Only the engines' own tests turn it on, never a
+# build that ships.
+testing = []
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
