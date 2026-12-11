@@ -15,12 +15,26 @@ import { build, normalizePath, type Plugin, type Rolldown } from 'vite';
 
 const MODULE = 'virtual:canvas-runtime';
 const RESOLVED = '\0' + MODULE;
-const entry = (path: string) => fileURLToPath(new URL(path, import.meta.url));
+// Each entry is written `new URL('./x.ts', import.meta.url)` in full, so the package build
+// (scripts/build-packages.ts) finds it and names the `.js` it becomes.
+const entry = (url: URL) => fileURLToPath(url);
 /** Each script: its export's name, its file's and its entry. */
 const SCRIPTS = [
-  { name: 'frame', file: 'canvas-runtime', entry: entry('./frame/main.ts') },
-  { name: 'prototype', file: 'canvas-player', entry: entry('../prototype/protoRuntimeMain.ts') },
-  { name: 'exported', file: 'canvas-export', entry: entry('../io/exportRuntimeMain.ts') },
+  {
+    name: 'frame',
+    file: 'canvas-runtime',
+    entry: entry(new URL('./frame/main.ts', import.meta.url)),
+  },
+  {
+    name: 'prototype',
+    file: 'canvas-player',
+    entry: entry(new URL('../prototype/protoRuntimeMain.ts', import.meta.url)),
+  },
+  {
+    name: 'exported',
+    file: 'canvas-export',
+    entry: entry(new URL('../io/exportRuntimeMain.ts', import.meta.url)),
+  },
 ] as const;
 /** Where `vite dev` serves the scripts, under the server's base. */
 const DEV_FOLDER = '@usual-office/';

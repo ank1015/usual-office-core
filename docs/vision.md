@@ -609,6 +609,21 @@ Hosts inject, and the core keeps no globals (decision 0047):
   `localStorage`, `location` and `history` in the editor.
 - Per-editor state is in the editor's instance; what stays shared is commented where it is.
 
+The API the vision named (decision 0048):
+
+- Core: one entry per engine (`/docs`, `/links` with `resolveLink`), `EngineHandle.view()`, and
+  whole workbooks to and from Office files in `/io` (`fromXlsx`/`toXlsx`, and the same for docx
+  and pptx).
+- Session: a lean root, and the local cache at `/cache`.
+- Editor: `useEditor()`, `theme`, `SlideShow`, `NewFileMenu`/`ImportButton`, any
+  `FontProvider` (`fontFiles()` beside `googleFonts()`), shortcuts as commands a `keymap`
+  rebinds, extension `keys`, and extension groups on a canvas's menubar. Command IDs stay
+  `home.bold`.
+- Embed: canvas frames under a strict CSP, `frame` over a page's remote backend, Commenting in
+  documents, and tests in Firefox and WebKit.
+- Dropped: `upload` (the backend's assets are where pictures go) and a dark theme. The built-ins
+  still check their names in the kinds rather than run on `defineExtension`.
+
 ### To settle early
 
 - **The licence.** Decide it before phase 6, ideally now. It decides whether publishing makes

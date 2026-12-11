@@ -53,8 +53,9 @@
   `<script data-uo-runtime src>`, never inline: a `srcdoc` frame takes the page's Content
   Security Policy (`contracts/embed.md`).
 - `chrome` hides parts through data attributes on the root (`src/styles.css`); `services`
-  (`fonts`, `openLink`, `print`, `linkTo`, `preferences`) are optional. Google Fonts download nothing unless
-  the host passes `googleFonts()`.
+  (`fonts`, `openLink`, `print`, `linkTo`, `preferences`) are optional. Fonts come only from the host's
+  `FontProvider` (`googleFonts()`, `fontFiles()` or its own); code outside `src/fonts` asks
+  `fonts/provided.ts`, never a provider by name.
 - Extensions (`src/extensions/`): a host's `defineExtension`s add commands, ribbon groups (on a
   canvas's menubar: `ExtensionMenus.ts`), context menu items (`extensionEntries` in each kind's
   menu), keys, panels and events, through

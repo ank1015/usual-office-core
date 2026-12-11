@@ -34,8 +34,9 @@ and says which ones were dropped.
 
 - **`useEditor()`** gives a component the handle of the editor it is shown in, which is the
   same object as `ref`. An extension's panel uses it.
-- **`theme`** takes values for the `--uo-*` tokens (`{ accent: '#5b2a86' }`). Each kind's accent
-  reads `--uo-theme-accent-<kind>` first, so a host can override it.
+- **`theme`** takes values for the `--uo-*` tokens (`{ accent: '#5b2a86' }`). Each kind sets its
+  own accent, reading `--uo-theme-accent` (and `-hover`, `-pressed` and so on) first, so a
+  theme's accent wins over every kind's. A host styling the editor with CSS sets those.
 - **`SlideShow`** (`/slides`) plays a slides tab full screen from `from`. It calls `onEnd` when
   the show ends and leaves the editor in Normal view. What to show next is the host's choice.
 - **`NewFileMenu` and `ImportButton`** (`/workspace`) are the home page's two buttons on their
@@ -67,7 +68,28 @@ and says which ones were dropped.
 
 ## Embed
 
-<!-- filled in when the embed work merges -->
+- **Canvas frames run under a strict Content Security Policy.** A frame's `srcdoc` takes the
+  page's policy, so where `script-src` was `'self'` the frame's inline runtime was refused.
+  - `canvasRuntime()` now emits the frame runtime, the player's and an export's as files of the
+    build. Each frame loads its runtime with `<script data-uo-runtime src>`, which still runs
+    first.
+  - A design's styles are inline, so a canvas needs `style-src 'unsafe-inline'`. Its scripts
+    stay `'self'`.
+  - The embed's canvas test runs under that policy and fails on any violation.
+- **`frame` with a remote backend.** A backend does not cross into an iframe, so the page keeps
+  its `RemoteBackend` and serves it over a second `MessagePort` (`serveBackend`).
+  - The frame's editor calls it across the port (`backendOverPort`), with bytes, checkpoints and
+    errors cloned. Like `mount`, it keeps a copy of each workbook in its own origin.
+  - The backend conformance suite passes through the port.
+  - Two frames edit one workbook in a page's `memoryBackend()` and follow each other.
+- **`comment` mode in documents.** It used to mean view only. A document now has a Commenting
+  mode beside Viewing: the text is read-only, and the editor applies only comment operations, so
+  people add, reply to, resolve and delete comments. A host that replaces the built-in comments
+  gets Viewing.
+- **Firefox and WebKit.** `check:full` runs the embed's own suite and the app's embed tests in
+  Firefox and WebKit as well as Chromium. `scripts/setup.sh` installs all three browsers. One
+  fix came of it: an icon no longer takes a press from its control, because in a shadow root
+  WebKit gave the press to the page.
 
 ## Dropped or left
 

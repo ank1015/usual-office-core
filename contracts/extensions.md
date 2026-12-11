@@ -21,7 +21,8 @@ export const crm = defineExtension({
 ```
 
 It is given to the editor as `<WorkbookEditor extensions={[crm]} />`, or as the embed's
-`extensions` option. `defineExtension` checks that every ribbon item, menu item and panel names
+`extensions` option. A component shown inside the editor, such as a panel, reaches the editor's
+handle (`commands`, `address`, `selection`, `on`, `export`) with `useEditor()`. `defineExtension` checks that every ribbon item, menu item and panel names
 a command or panel the extension has, and that its keys name its own commands and real keys.
 
 | Member        | What it adds                                                                                                                                                                                                                                                                                                                                                                                              |
@@ -121,19 +122,22 @@ one with that name and nothing else in it removes the feature.
 ## CSS variables
 
 The editor's look is drawn from these custom properties (`packages/editor/src/ui/tokens.css`). A
-host sets them on any element that contains the editor, or on `<usual-office-workbook>` itself.
+host sets them on any element that contains the editor, or on `<usual-office-workbook>` itself,
+or gives them as `<WorkbookEditor theme={{ accent: '#5b2a86' }} />`: a token's name without
+`--uo-`. They do not reach print views or the prototype player, which are drawn outside the
+editor's element.
 Other class names and properties are the editor's own and change without notice.
 
-| Variables                                                                                   | What they are                                                                                                                            |
-| ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `--uo-surface`, `-subtle`, `-hover`, `-pressed`, `-selected`                                | Backgrounds.                                                                                                                             |
-| `--uo-text`, `-secondary`, `-muted`, `-disabled`                                            | Text.                                                                                                                                    |
-| `--uo-border`, `--uo-border-subtle`                                                         | Borders and dividers.                                                                                                                    |
-| `--uo-accent`, `-hover`, `-pressed`, `-text`, `-soft`, `-line`                              | The accent. Each kind of tab sets its own (green for sheets, blue for documents, and so on); a host that sets it overrides every kind.   |
-| `--uo-danger`, `--uo-danger-bg`                                                             | Errors and destructive actions.                                                                                                          |
-| `--uo-radius-xs`, `-sm`, `-md`, `-lg`, `-pill`                                              | Corner radii.                                                                                                                            |
-| `--uo-shadow-card`, `-menu`, `-dialog`                                                      | Shadows.                                                                                                                                 |
-| `--uo-duration-fast`, `-normal`, `-slow`, `--uo-ease`                                       | Motion.                                                                                                                                  |
-| `--uo-z-sticky`, `-dropdown`, `-overlay`, `-dialog`, `-toast`                               | Stacking order.                                                                                                                          |
-| `--uo-view-ground`, `--uo-view-gap`, `--uo-view-page-shadow`                                | Around the pages of a document or the slides.                                                                                            |
-| `--uo-presence-1` to `--uo-presence-8`, `--uo-presence-highlight`, `--uo-presence-tag-text` | Other people's cursors and selections. Each person gets one of the eight colours, chosen from their author ID, the same in every editor. |
+| Variables                                                                                   | What they are                                                                                                                                                                                    |
+| ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `--uo-surface`, `-subtle`, `-hover`, `-pressed`, `-selected`                                | Backgrounds.                                                                                                                                                                                     |
+| `--uo-text`, `-secondary`, `-muted`, `-disabled`                                            | Text.                                                                                                                                                                                            |
+| `--uo-border`, `--uo-border-subtle`                                                         | Borders and dividers.                                                                                                                                                                            |
+| `--uo-accent`, `-hover`, `-pressed`, `-text`, `-soft`, `-line`                              | The accent. Each kind of tab sets its own (green for sheets, blue for documents, and so on) from `--uo-theme-accent` (and `-hover`, …) when a host sets it, so set those to override every kind. |
+| `--uo-danger`, `--uo-danger-bg`                                                             | Errors and destructive actions.                                                                                                                                                                  |
+| `--uo-radius-xs`, `-sm`, `-md`, `-lg`, `-pill`                                              | Corner radii.                                                                                                                                                                                    |
+| `--uo-shadow-card`, `-menu`, `-dialog`                                                      | Shadows.                                                                                                                                                                                         |
+| `--uo-duration-fast`, `-normal`, `-slow`, `--uo-ease`                                       | Motion.                                                                                                                                                                                          |
+| `--uo-z-sticky`, `-dropdown`, `-overlay`, `-dialog`, `-toast`                               | Stacking order.                                                                                                                                                                                  |
+| `--uo-view-ground`, `--uo-view-gap`, `--uo-view-page-shadow`                                | Around the pages of a document or the slides.                                                                                                                                                    |
+| `--uo-presence-1` to `--uo-presence-8`, `--uo-presence-highlight`, `--uo-presence-tag-text` | Other people's cursors and selections. Each person gets one of the eight colours, chosen from their author ID, the same in every editor.                                                         |
