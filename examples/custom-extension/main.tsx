@@ -4,42 +4,44 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 
-import { Document, load } from '@usual-office/core';
-import { currentAuthor, revokeImageUrls, WorkbookEditor } from '@usual-office/editor';
+import { currentAuthor, importFile, WorkbookEditor } from '@usual-office/editor';
 import '@usual-office/editor/fonts.css';
 import '@usual-office/editor/style.css';
-import { configure } from '@usual-office/session';
-import { createWorkbook, indexedDbBackend } from '@usual-office/session/indexeddb';
+import { openWorkbook } from '@usual-office/session';
+import { indexedDbBackend } from '@usual-office/session/indexeddb';
 
 import { crm } from './crm.tsx';
 
-configure({
-  backend: indexedDbBackend({ name: 'usual-office-documents' }),
-  authorName: currentAuthor,
-  assetsReleased: (live) => void revokeImageUrls(live),
-});
-
+// The app's own database: a workbook made in the app opens here too.
+const backend = indexedDbBackend({ name: 'usual-office-documents' });
 const extensions = [crm];
 
 async function workbook(): Promise<string> {
   const params = new URLSearchParams(window.location.search);
   const given = params.get('book');
   if (given) return given;
-  await load({ engines: ['book', 'docs'] });
-  using blank = Document.create();
-  const file = await createWorkbook(blank.toJson());
-  params.set('book', file.book);
+  const { book } = await importFile(backend);
+  params.set('book', book);
   history.replaceState(null, '', `?${params}`);
-  return file.book;
+  return book;
 }
 
 const root = document.getElementById('root');
 if (!root) throw new Error('The page has no #root.');
 // Not awaited at the top: the editor's chunks, loaded later, may import this module's.
-void workbook().then((book) =>
-  createRoot(root).render(
-    <StrictMode>
-      <WorkbookEditor book={book} extensions={extensions} />
-    </StrictMode>,
-  ),
-);
+void workbook()
+  .then((id) =>
+    openWorkbook({
+      backend,
+      id,
+      author: { id: 'crm-user', kind: 'person', name: currentAuthor() },
+      lazy: true,
+    }),
+  )
+  .then((session) =>
+    createRoot(root).render(
+      <StrictMode>
+        <WorkbookEditor session={session} extensions={extensions} />
+      </StrictMode>,
+    ),
+  );

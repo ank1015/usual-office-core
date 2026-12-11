@@ -260,3 +260,33 @@ test('a memory log still knows the changes it accepted after compacting them awa
   backend.compact('w1');
   expect(await backend.open('w1').accepted?.(['kept', 'other'])).toEqual(new Set(['kept']));
 });
+
+test("a tab opened to be read and then by an editor with a wrapper is the editor's: it sees others' changes", async () => {
+  const backend = await created();
+  await using a = await openWorkbook({ backend, id: 'w1', author: ana, lazy: true });
+  await using b = await openWorkbook({ backend, id: 'w1', author: ben });
+  const read = await a.open<Document>('d1');
+  const seen: unknown[] = [];
+  const edited = await a.open<Document>('d1', {
+    wrap: (engine) => ({
+      kind: 'document',
+      applyPart: (ops) => {
+        seen.push(ops);
+        return { reverse: engine.apply(ops as never) };
+      },
+      toJsonWithAssets: () => engine.toJsonWithAssets(),
+      checkpointPacked: () => engine.checkpointPacked(),
+    }),
+  });
+  expect(edited?.engine).toBe(read?.engine);
+  b.edit(b.change().document('d1', { type: 'insertText', paragraph: 'p1', at: 0, text: 'Yo' }));
+  await b.flush();
+  await a.catchUp();
+  expect(seen).toHaveLength(1);
+  expect(read?.engine.toJson()).toContain('Yo');
+  // The read let go: the editor still has it, wrapped.
+  read?.close();
+  expect(a.has('d1')).toBe(true);
+  edited?.close();
+  expect(a.has('d1')).toBe(false);
+});

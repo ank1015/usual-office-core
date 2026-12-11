@@ -46,10 +46,6 @@ const shape = (change: Change, tab: string) =>
 const touches = (change: Change, tab: string) =>
   change.parts.some((p) => p.kind === 'canvas' && p.tab === tab);
 
-/** How long the tab waits for a read of it (a link's value, an export) to let it go. */
-const WAIT_MS = 50;
-const WAIT_TRIES = 100;
-
 /** The save state a workbook's session shows (CHANGE-LOG-007). */
 export function saveStatus(workbook: Session): SaveStatus {
   const status = workbook.status;
@@ -131,18 +127,16 @@ export class CanvasBook {
     await load({ engines: ['canvas'] });
     const book = new CanvasBook(workbook, tab);
     try {
-      let opened: OpenedEngine<Canvas> | undefined;
-      for (let tries = 0; ; tries++) {
-        opened = await workbook.open<Canvas>(tab, {
-          wrap: (canvas) => book.#attach(canvas, options),
-        });
-        if (!opened || book.#session) break;
-        // Open here already without an editor (a read of the tab): its changes would not reach
-        // this canvas session. Wait for the read to let it go.
+      // A tab open here only to be read is wrapped for this book when it opens it
+      // (`Session.open`), so every change reaches this canvas session.
+      let opened = await workbook.open<Canvas>(tab, {
+        wrap: (canvas) => book.#attach(canvas, options),
+      });
+      if (opened && !book.#session) {
+        // Another canvas book of this session has it: one edits a tab at a time.
         opened.close();
         opened = undefined;
-        if (tries >= WAIT_TRIES) throw new Error('This tab is busy. Try again in a moment.');
-        await new Promise((resolve) => setTimeout(resolve, WAIT_MS));
+        throw new Error('This tab is open in another canvas here.');
       }
       if (!opened) {
         book.#stop();

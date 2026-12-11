@@ -178,7 +178,7 @@ export function useEditorState(
       for (const listener of travelled) listener(entry.ops, bookmark?.to);
       focusEditor();
     },
-    [commit, record, travelled, focusEditor, documentId],
+    [commit, record, travelled, focusEditor, documentId, session],
   );
 
   /** Draws the model again: others' changes were applied to it. */

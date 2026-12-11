@@ -4,22 +4,41 @@
 import { Suspense, use, useRef, useState, type RefObject } from 'react';
 
 import {
+  currentAuthor,
   importFile,
   WorkbookEditor,
-  type Imported,
   type WorkbookEditorHandle,
 } from '@usual-office/editor';
+import { openWorkbook, type Session } from '@usual-office/session';
+import { indexedDbBackend } from '@usual-office/session/indexeddb';
 
 const CHROME = { header: false, fileMenu: false } as const;
 
-type Opening = Promise<Imported | { failed: string }>;
+// Where the app keeps workbooks: this device's IndexedDB, under the app's own name.
+const backend = indexedDbBackend({ name: 'react-app' });
+const author = { id: 'react-app-user', kind: 'person', name: currentAuthor() } as const;
 
-/** A file kept as a new workbook on the device, or a blank document with none. */
+type Opening = Promise<{ session: Session; tab: string } | { failed: string }>;
+
+/** A file kept as a new workbook on the device, or a blank document with none, and opened. */
 const opening = (file?: File): Opening =>
-  importFile(file).catch((error: unknown) => ({ failed: String(error) }));
+  importFile(backend, file)
+    .then(async ({ book, tab }) => ({
+      session: await openWorkbook({ backend, id: book, author, lazy: true }),
+      tab,
+    }))
+    .catch((error: unknown) => ({ failed: String(error) }));
 
 export function App() {
   const [opened, setOpened] = useState(() => opening());
+  // The workbook shown before is closed once another is opened.
+  const open = (file?: File) => {
+    const before = opened;
+    setOpened(opening(file));
+    void before.then((was) => {
+      if ('session' in was) void was.session.close();
+    });
+  };
   const editor = useRef<WorkbookEditorHandle>(null);
 
   const download = async () => {
@@ -40,7 +59,7 @@ export function App() {
           <input
             type="file"
             accept=".docx,.xlsx,.pptx,.uoffice"
-            onChange={(event) => setOpened(opening(event.target.files?.[0]))}
+            onChange={(event) => open(event.target.files?.[0])}
           />
         </label>
         <button type="button" onClick={() => void download()}>
@@ -70,10 +89,10 @@ function Editor({
     );
   return (
     <WorkbookEditor
-      key={workbook.book}
+      key={workbook.session.id}
       ref={editor}
       className="app-editor"
-      book={workbook.book}
+      session={workbook.session}
       tab={{ id: workbook.tab }}
       chrome={CHROME}
     />

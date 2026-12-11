@@ -16,7 +16,7 @@ import { Canvas } from '@usual-office/core/canvas';
 import type { Sheets } from '@usual-office/core/sheets';
 import type { Tab } from '@usual-office/core/book';
 import type { Session } from '@usual-office/session';
-import { resolveSheet, sheetPlaces, type SheetTab } from './sheetSources.ts';
+import { resolveSheet, sheetPlaces } from './sheetSources.ts';
 
 export type Place = {
   id: string;
@@ -140,8 +140,7 @@ export function sessionSources(session: Session): Sources {
               engine: o.engine,
               close() {
                 o.close();
-                if (!wasOpen && !session.has(target))
-                  (o.engine as { free?(): void }).free?.();
+                if (!wasOpen && !session.has(target)) (o.engine as { free?(): void }).free?.();
               },
             },
           () => undefined,

@@ -42,7 +42,7 @@ import { DialogHost } from './ribbon/hosts.tsx';
 import { Icon } from './ribbon/Icon.tsx';
 import { Tooltips } from './ribbon/Tooltips.tsx';
 import { displayChord, shortcutForLabel } from './shortcuts.ts';
-import { showToast, Toasts } from './toast.tsx';
+import { Toasts } from './toast.tsx';
 import '../ui/chrome.css';
 import '../ui/ribbon-shared.css';
 import './editor.css';

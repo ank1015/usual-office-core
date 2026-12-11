@@ -361,20 +361,20 @@ export const DocumentSession = memo(function DocumentSession({
       const saving: Promise<void> = Promise.resolve()
         .then(() => renameWorkbook(book.session, name))
         .then(
-        () => {
-          updatedAtRef.current = Date.now();
-          if (latestName.current === saving) {
-            nameStatusRef.current = 'saved';
-            syncStatus();
-          }
-        },
-        () => {
-          if (latestName.current === saving) {
-            nameStatusRef.current = 'failed';
-            syncStatus();
-          }
-        },
-      );
+          () => {
+            updatedAtRef.current = Date.now();
+            if (latestName.current === saving) {
+              nameStatusRef.current = 'saved';
+              syncStatus();
+            }
+          },
+          () => {
+            if (latestName.current === saving) {
+              nameStatusRef.current = 'failed';
+              syncStatus();
+            }
+          },
+        );
       latestName.current = saving;
     },
     [book, titleRef, syncStatus],

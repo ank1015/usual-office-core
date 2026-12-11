@@ -9,8 +9,9 @@ type Rule = {
   workspace: string[];
   external: string[];
   /** Names its source may not use (a global such as `indexedDB`), paths it may not import
-   * from (`apps/`), and why. */
-  forbidden?: { names: string[]; imports?: string[]; because: string };
+   * from (`apps/`), and why; `except`: folders of its src/ the rule leaves alone (a browser
+   * test's pages). */
+  forbidden?: { names: string[]; imports?: string[]; except?: string[]; because: string };
 };
 type Boundaries = { crates: Record<string, Rule>; packages: Record<string, Rule> };
 
@@ -81,7 +82,10 @@ for (const [i, file] of packageFiles.entries()) {
   if (!forbidden) continue;
   const words = new RegExp(`\\b(${forbidden.names.join('|')})\\b`);
   const paths = forbidden.imports ?? [];
-  for (const source of sources(join(file, '..', 'src'))) {
+  const src = join(file, '..', 'src');
+  const except = (forbidden.except ?? []).map((dir) => join(src, dir));
+  for (const source of sources(src)) {
+    if (except.some((dir) => source.startsWith(dir + '/'))) continue;
     const lines = readFileSync(source, 'utf8').split('\n');
     for (const [n, line] of lines.entries()) {
       const specifier = /(?:from|import)\s*\(?\s*'([^']+)'/.exec(line)?.[1] ?? '';

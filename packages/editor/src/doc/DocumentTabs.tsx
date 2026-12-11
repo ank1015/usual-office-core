@@ -433,7 +433,10 @@ export const DocumentTabs = memo(function DocumentTabs({
       {
         label: 'Unhide…',
         disabled: fixed || !docs.some((t) => t.hidden),
-        run: () => openDialog((close) => <UnhideDialog session={session} docs={docs} close={close} open={open} />),
+        run: () =>
+          openDialog((close) => (
+            <UnhideDialog session={session} docs={docs} close={close} open={open} />
+          )),
       },
       duplicate,
       { type: 'divider' },
@@ -464,7 +467,9 @@ export const DocumentTabs = memo(function DocumentTabs({
         label: 'Reorder…',
         disabled: fixed,
         run: () =>
-          openDialog((close) => <ReorderSheetDialog session={session} docs={docs} sheet={d} close={close} />),
+          openDialog((close) => (
+            <ReorderSheetDialog session={session} docs={docs} sheet={d} close={close} />
+          )),
       },
       {
         label: 'Tab Color',
@@ -474,7 +479,9 @@ export const DocumentTabs = memo(function DocumentTabs({
             value: d.color ?? undefined,
             none: 'No Color',
             onPick: (color) =>
-              void setSheetAppearance(session, { type: 'setSheetColor', sheet, color }).catch(report),
+              void setSheetAppearance(session, { type: 'setSheetColor', sheet, color }).catch(
+                report,
+              ),
           }),
       },
       { type: 'divider' },
@@ -526,7 +533,11 @@ export const DocumentTabs = memo(function DocumentTabs({
           />
         )),
     },
-    { label: 'Ungroup', icon: 'tabs:ungroup', run: () => void ungroup(session, g.id).catch(report) },
+    {
+      label: 'Ungroup',
+      icon: 'tabs:ungroup',
+      run: () => void ungroup(session, g.id).catch(report),
+    },
   ];
   function focusTab(from: HTMLElement, step: number) {
     const tabs = [...(strip.current?.querySelectorAll<HTMLElement>('[role=tab]') ?? [])];
@@ -663,7 +674,8 @@ export const DocumentTabs = memo(function DocumentTabs({
                 const value = e.currentTarget.value.trim();
                 setEditing('');
                 setRenameError('');
-                if (value && value !== d.name) void renameDocument(session, d.id, value).catch(report);
+                if (value && value !== d.name)
+                  void renameDocument(session, d.id, value).catch(report);
               }}
               onKeyDown={(e) => {
                 e.stopPropagation();

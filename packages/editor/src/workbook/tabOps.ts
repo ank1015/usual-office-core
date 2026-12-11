@@ -224,8 +224,8 @@ function run<T>(session: Session, edit: Parameters<typeof editWorkbook<T>>[1]): 
     if (bookOps.length) parts.push({ kind: 'book', ops: bookOps });
     if (live && ops.length) parts.push({ kind: 'sheets', ops });
     if (!parts.length) return result;
-    const added = final.filter((d) => !value.tabs.some((t) => t.id === d.id));
-    const created: Content[] = added.flatMap((d) =>
+    const adds = final.filter((d) => !value.tabs.some((t) => t.id === d.id));
+    const created: Content[] = adds.flatMap((d) =>
       d.sheet ? [] : [{ of: d.id, json: d.content ?? '', ...(d.assets && { assets: d.assets }) }],
     );
     if (!live && scratch && tabs.some((t) => t.kind === 'sheet'))
@@ -247,7 +247,7 @@ function run<T>(session: Session, edit: Parameters<typeof editWorkbook<T>>[1]): 
     });
     if (live && !lastSheet && (ops.length || sheetMoved))
       for (const listener of tabListeners.get(session) ?? []) listener(reverseChange);
-    for (const d of added) if (d.importNote) noteImport(d.id, d.importNote);
+    for (const d of adds) if (d.importNote) noteImport(d.id, d.importNote);
     return result;
   } finally {
     scratch?.free();

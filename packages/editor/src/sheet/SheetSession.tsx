@@ -12,6 +12,7 @@ import {
 } from 'react';
 
 import type { Op, Sheets } from '@usual-office/core/sheets';
+import type { Session } from '@usual-office/session';
 import { tabFiles, type TabFile as FileRecord } from '../workbook/files.ts';
 import {
   addSheet,
@@ -33,6 +34,9 @@ import { sheetCsv } from './csv.ts';
 import { openPanel } from './panels.ts';
 import { useSheetDataLinks } from './links/dataLinks.ts';
 import { useLatest } from './useLatest.ts';
+
+/** The workbook's name as the session has it now. */
+const nameOf = (session: Session) => session.workbook.book.value.name;
 
 function statusState(status: string): SaveState {
   return status === 'Saving…' ? 'saving' : status === 'Not saved' ? 'failed' : 'saved';
@@ -175,10 +179,7 @@ export const SheetSession = memo(function SheetSession({
     // A rename whose commit failed is committed with the next change (CHANGE-LOG-012).
     const nameFailed =
       nameStatusRef.current === 'failed' &&
-      !(
-        session.status === 'Saved to this device' &&
-        workbook.workbook.book.value.name === requestedName.current
-      );
+      !(session.status === 'Saved to this device' && nameOf(workbook) === requestedName.current);
     const status =
       nameFailed || session.status === 'Not saved'
         ? 'Not saved'
@@ -186,7 +187,7 @@ export const SheetSession = memo(function SheetSession({
           ? 'Saving…'
           : session.status;
     return { status, state: statusState(status), nameFailed };
-  }, [session]);
+  }, [session, workbook]);
 
   const syncStatus = useCallback(() => {
     const { status, state, nameFailed } = readStatus();
@@ -241,15 +242,15 @@ export const SheetSession = memo(function SheetSession({
         void Promise.resolve()
           .then(() => renameWorkbook(workbook, next))
           .then(
-          () => {
-            nameStatusRef.current = 'saved';
-            syncStatus();
-          },
-          () => {
-            nameStatusRef.current = 'failed';
-            syncStatus();
-          },
-        );
+            () => {
+              nameStatusRef.current = 'saved';
+              syncStatus();
+            },
+            () => {
+              nameStatusRef.current = 'failed';
+              syncStatus();
+            },
+          );
       },
       editName: () => titleRef.current?.focus(),
       current: () => session.model.toJson(),
@@ -296,6 +297,7 @@ export const SheetSession = memo(function SheetSession({
       name,
       docs,
       session,
+      workbook,
       titleRef,
       latestEditor,
       readStatus,

@@ -1,6 +1,6 @@
 // The harnesses' workbooks: opened from the app's IndexedDB database, as the app opens them, for
 // as long as what shows them is on the page.
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import type { Backend } from '@usual-office/core/backend';
 import { openWorkbook, type OpenWorkbookOptions, type Session } from '@usual-office/session';
@@ -20,25 +20,28 @@ export function useOpened(
   more: Partial<OpenWorkbookOptions> = {},
 ): Session | undefined {
   const [session, setSession] = useState<Session>();
-  const key = JSON.stringify(Object.keys(more));
+  // Fixed for a harness's component: read when it opens.
+  const options = useRef(more);
   useEffect(() => {
     let live = true;
     let opened: Session | undefined;
-    void openWorkbook({ backend, id: book, author: author(), lazy: true, ...more }).then(
-      (next) => {
-        if (!live) return void next.close();
-        opened = next;
-        setSession(next);
-      },
-    );
+    void openWorkbook({
+      backend,
+      id: book,
+      author: author(),
+      lazy: true,
+      ...options.current,
+    }).then((next) => {
+      if (!live) return void next.close();
+      opened = next;
+      setSession(next);
+    });
     return () => {
       live = false;
       setSession(undefined);
       void opened?.close().catch(() => undefined);
     };
-    // `more` is fixed for a harness's component: read when it opens.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [book, key]);
+  }, [book]);
   return session;
 }
 

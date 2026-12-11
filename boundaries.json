@@ -83,8 +83,9 @@
           "IDBTransaction",
           "IDBRequest"
         ],
-        "imports": ["apps/"],
-        "because": "the editor keeps workbooks through @usual-office/session and knows nothing of the app around it"
+        "imports": ["apps/", "@usual-office/session/indexeddb"],
+        "except": ["harness"],
+        "because": "the editor edits the Session its host gives it, over whatever backend the host chose, and knows nothing of the app around it (decision 0046); its browser tests' pages (src/harness) open the app's database"
       }
     },
     "@usual-office/session": {

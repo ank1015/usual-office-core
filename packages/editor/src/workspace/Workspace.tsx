@@ -132,14 +132,12 @@ export function Workspace({
     // A workbook made, renamed or removed, here or elsewhere, for a backend that tells.
     return backend.watch?.(refresh);
   }, [backend]);
-  const rows = recentWorkbooks(files ?? []).map(
-    (file): DocumentRow => ({
-      id: file.id,
-      name: file.name,
-      docs: (file.tabs ?? []).filter((t) => !t.hidden).map(rowTab),
-      opened: file.openedAt ?? file.updatedAt,
-    }),
-  );
+  const rows = recentWorkbooks(files ?? []).map((file): DocumentRow => ({
+    id: file.id,
+    name: file.name,
+    docs: (file.tabs ?? []).filter((t) => !t.hidden).map(rowTab),
+    opened: file.openedAt ?? file.updatedAt,
+  }));
   const listed = rows.filter((f) => f.name.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
   const busy = blocked || creating || Boolean(stage);
   return (

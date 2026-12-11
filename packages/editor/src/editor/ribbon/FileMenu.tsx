@@ -300,25 +300,28 @@ export function fileMenu(
                 label: 'New Canvas',
                 icon: 'canvas:canvas',
                 run: () =>
-                  void addBlankCanvas(file.book)
-                    .then((tab) => navigate({ page: 'doc', book: tab.book, id: tab.id }))
+                  session &&
+                  void addBlankCanvas(session)
+                    .then((tab) => navigate({ page: 'doc', book: session.id, id: tab.id }))
                     .catch(report),
               },
               {
                 label: 'New HTML Page',
                 icon: 'canvas:html',
                 run: () =>
-                  void addBlankHtml(file.book)
-                    .then((tab) => navigate({ page: 'doc', book: tab.book, id: tab.id }))
+                  session &&
+                  void addBlankHtml(session)
+                    .then((tab) => navigate({ page: 'doc', book: session.id, id: tab.id }))
                     .catch(report),
               },
               {
                 label: 'New Presentation',
                 icon: 'slides:slides',
                 run: () =>
+                  session &&
                   void import('../../slides/newSlides.ts')
-                    .then(({ addBlankSlides }) => addBlankSlides(file.book))
-                    .then((tab) => navigate({ page: 'doc', book: tab.book, id: tab.id }))
+                    .then(({ addBlankSlides }) => addBlankSlides(session))
+                    .then((tab) => navigate({ page: 'doc', book: session.id, id: tab.id }))
                     .catch(report),
               },
             ] as MenuEntry[])),
@@ -372,8 +375,7 @@ export function fileMenu(
           label: 'Download a copy',
           icon: 'layout:download',
           disabled: file === undefined,
-          run: () =>
-            file && session && void downloadWorkbook(session, file.flush).catch(report),
+          run: () => file && session && void downloadWorkbook(session, file.flush).catch(report),
         },
       ],
     },
@@ -543,7 +545,10 @@ export function fileMenu(
         ...(file === undefined
           ? []
           : ([
-              { type: 'custom', label: 'File info', render: () => session && <InfoCard file={file} session={session} />,
+              {
+                type: 'custom',
+                label: 'File info',
+                render: () => session && <InfoCard file={file} session={session} />,
               },
               { type: 'divider' },
             ] as MenuEntry[])),

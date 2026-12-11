@@ -264,13 +264,14 @@ async function withEngine<T>(
   }
 }
 
+const json = (engine: unknown) => (engine as { toJson(): string }).toJson();
+const withAssets = (engine: unknown) =>
+  (engine as { toJsonWithAssets(): string }).toJsonWithAssets();
+
 /** The workbook as one file: its tabs in order, each tab's content, and the grids. */
 export async function workbookFile(session: Session): Promise<WorkbookFile> {
   await session.flush().catch(() => undefined);
   const files = tabFiles(session);
-  const json = (engine: unknown) => (engine as { toJson(): string }).toJson();
-  const withAssets = (engine: unknown) =>
-    (engine as { toJsonWithAssets(): string }).toJsonWithAssets();
   const sheets = files.some((t) => t.sheet)
     ? ((await withEngine(session, 'sheets', json)) ?? null)
     : null;

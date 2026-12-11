@@ -38,7 +38,8 @@ function sourcesOf(
   const engines: Document[] = [];
   const sources: Sources = {
     book,
-    tabs: () => [...docs.keys()].map((id) => ({ id, name: docs.get(id)?.id ?? id, kind: 'document' })),
+    tabs: () =>
+      [...docs.keys()].map((id) => ({ id, name: docs.get(id)?.id ?? id, kind: 'document' })),
     engine(target) {
       const doc = docs.get(target);
       if (!doc) return Promise.resolve(undefined);
@@ -108,8 +109,12 @@ test('[LINK-ERROR-001, LINK-VALUE-002] follow dependencies for cycles and return
   expect(values[0]?.value).toEqual(values[1]?.value);
   docs.set('C', record('C', ref('A')));
   expect(
-    (await resolveBatch([{ book: 'workbook', ref: ref('A'), consumer: 'C' }], sourcesOf(docs).sources))[0]
-      ?.error,
+    (
+      await resolveBatch(
+        [{ book: 'workbook', ref: ref('A'), consumer: 'C' }],
+        sourcesOf(docs).sources,
+      )
+    )[0]?.error,
   ).toBe('cycle');
   expect(values[1]?.value).toMatchObject({ paragraphs: [{ text: 'cached' }] });
   expect(values[2]?.error).toBe('missingFile');

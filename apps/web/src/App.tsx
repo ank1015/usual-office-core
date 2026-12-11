@@ -1,4 +1,13 @@
-import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from 'react';
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
 
 import {
   EditorShellSkeleton,
@@ -9,11 +18,7 @@ import {
 } from '@usual-office/editor';
 import { HomeShellSkeleton } from '@usual-office/editor';
 import { openWorkbook, type Session } from '@usual-office/session';
-import {
-  isUpgradeBlocked,
-  pageKeep,
-  subscribeToUpgrade,
-} from '@usual-office/session/indexeddb';
+import { isUpgradeBlocked, pageKeep, subscribeToUpgrade } from '@usual-office/session/indexeddb';
 
 import { deviceAuthor } from './author.ts';
 import { navigate, useRoute } from './route.ts';
@@ -35,6 +40,8 @@ const keep = pageKeep();
 
 export function App(options: StartOptions) {
   const route = useRoute();
+  // Opened again (a new key) when the log folded away what the copy had not followed.
+  const [opened, setOpened] = useState(0);
   const blocked = useSyncExternalStore(subscribeToUpgrade, isUpgradeBlocked);
   return (
     <>
@@ -55,7 +62,12 @@ export function App(options: StartOptions) {
           />
         </Suspense>
       ) : (
-        <OpenWorkbook key={route.book} book={route.book} options={options}>
+        <OpenWorkbook
+          key={`${route.book}\n${opened}`}
+          book={route.book}
+          options={options}
+          behind={() => setOpened((n) => n + 1)}
+        >
           {(session) => (
             <WorkbookEditor
               session={session}
@@ -73,21 +85,26 @@ export function App(options: StartOptions) {
 }
 
 /**
- * The workbook open while it is shown: opened from the backend (after `ready`), closed when
- * another is shown, and opened again when the log folded away what it had not followed. One that
- * cannot be opened is none: Home is shown instead.
+ * The workbook open while it is shown: opened from the backend (after `ready`), and closed when
+ * another is shown. `behind`: the log folded away what it had not followed. One that cannot be
+ * opened is none: Home is shown instead.
  */
 function OpenWorkbook({
   book,
   options,
+  behind,
   children,
 }: {
   book: string;
   options: StartOptions;
-  children: (session: Session) => React.ReactNode;
+  behind: () => void;
+  children: (session: Session) => ReactNode;
 }) {
   const [session, setSession] = useState<Session>();
-  const [opening, setOpening] = useState(0);
+  const told = useRef(behind);
+  useLayoutEffect(() => {
+    told.current = behind;
+  });
   useEffect(() => {
     let live = true;
     let opened: Session | undefined;
@@ -109,7 +126,7 @@ function OpenWorkbook({
       }
       opened = next;
       stop = next.on('status', (status) => {
-        if (status === 'behind') setOpening((n) => n + 1);
+        if (status === 'behind') told.current();
       });
       setSession(next);
     })().catch(() => {
@@ -121,7 +138,7 @@ function OpenWorkbook({
       setSession(undefined);
       void opened?.close().catch(() => undefined);
     };
-  }, [book, options, opening]);
+  }, [book, options]);
   return session ? children(session) : <EditorShellSkeleton />;
 }
 

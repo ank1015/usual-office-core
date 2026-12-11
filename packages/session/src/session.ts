@@ -628,8 +628,9 @@ export class Session implements AsyncDisposable {
     target: string,
     { wrap }: { wrap?: (engine: E) => WorkbookEngine } = {},
   ): Promise<OpenedEngine<E> | undefined> {
+    const rewrap = wrap as ((engine: WorkbookEngine) => WorkbookEngine) | undefined;
     const open = this.#opened.get(target);
-    if (open) return this.#use(open) as OpenedEngine<E>;
+    if (open) return this.#use(this.#wrapped(open, rewrap)) as OpenedEngine<E>;
     let opening = this.#opening.get(target);
     if (!opening) {
       const loading = this.#load(
@@ -645,7 +646,24 @@ export class Session implements AsyncDisposable {
         .catch(() => undefined);
     }
     const opened = await opening;
-    return opened && (this.#use(opened) as OpenedEngine<E>);
+    return opened && (this.#use(this.#wrapped(opened, rewrap)) as OpenedEngine<E>);
+  }
+
+  /**
+   * An engine opened without a wrapper (a read: a link's value, a view, an export) and then
+   * opened by an editor with one is mounted again, wrapped: the editor then sees every change
+   * applied to it. The engine itself is the same.
+   */
+  #wrapped(opened: Opened, wrap: ((engine: WorkbookEngine) => WorkbookEngine) | undefined) {
+    if (!wrap || opened.mounted !== opened.engine) return opened;
+    const mounted = wrap(opened.engine);
+    const at = opened.target === 'sheets' ? undefined : opened.target;
+    if (this.workbook.engine(opened.target) === opened.mounted) {
+      this.workbook.unmount(opened.target);
+      this.workbook.mount(at, mounted);
+    }
+    opened.mounted = mounted;
+    return opened;
   }
 
   #use(opened: Opened): OpenedEngine {

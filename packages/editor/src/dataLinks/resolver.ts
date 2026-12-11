@@ -154,8 +154,7 @@ export function localResolver(
       follow();
       // Any change to the workbook reads the reference again; only a changed value is passed on.
       const from = workbookOf(consumer);
-      const stopSaves =
-        from && from.id === ref.file ? from.onChange(later) : () => undefined;
+      const stopSaves = from && from.id === ref.file ? from.onChange(later) : () => undefined;
       const stopSwitch = onLiveSheets(() => {
         follow();
         later();

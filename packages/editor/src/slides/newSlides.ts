@@ -2,17 +2,13 @@
 // tab made from a deck, its pictures' bytes put in the workbook's asset store.
 
 import { load } from '@usual-office/core';
-import type { Backend } from '@usual-office/core/backend';
 import { Deck } from '@usual-office/core/slides';
 import type { Session } from '@usual-office/session';
 
 import { createSlidesWorkbook } from '../workbook/create.ts';
 import { addSlides } from '../workbook/tabOps.ts';
 import { leftOutNote } from './export/leftOut.ts';
-
-/** Where an opened file goes: a new workbook of the backend, or a tab of the workbook `into`.
- * (file/destination.ts's `Destination`.) */
-export type Destination = { backend: Backend; into?: Session | undefined };
+import type { Destination } from '../file/destination.ts';
 
 /** The file name endings a PowerPoint file opens from (SLIDES-PPTX-001). */
 export const PPTX_EXTENSIONS = ['.pptx', '.pptm', '.potx', '.potm', '.ppsx', '.ppsm'];

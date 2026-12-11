@@ -76,11 +76,7 @@ async function grids(file: FileInfo, session: Session) {
 }
 
 /** The ticked documents' text, each under its name when there are several. */
-async function documentsText(
-  session: Session,
-  tabs: readonly FileRecord[],
-  markdown: boolean,
-) {
+async function documentsText(session: Session, tabs: readonly FileRecord[], markdown: boolean) {
   await load({ engines: ['docs'] });
   const parts: string[] = [];
   for (const tab of tabs) {
@@ -116,7 +112,7 @@ export async function exportTabs(
       // At most MAX_PDF_FRAMES canvas frames, whether or not the dialog had counted them yet.
       const room = { left: MAX_PDF_FRAMES };
       for (const tab of tabs)
-        if (canvasKind(tab.kind)) canvases.set(tab.id, await canvasPdfPages(tab, room));
+        if (canvasKind(tab.kind)) canvases.set(tab.id, await canvasPdfPages(session, tab, room));
       startPdf(file.book, name, file.id, tabs, canvases, editor);
       return;
     }
@@ -251,16 +247,15 @@ export function ExportTabsDialog({
     if (format !== 'pdf' || !counting) return;
     let live = true;
     const ids = counting.split('\n');
-    void Promise.all(ids.map(async (id) => [id, await canvasFrameCount(id)] as const)).then(
-      (counted) => {
-        if (live) setFrames((before) => new Map([...before, ...counted]));
-      },
-      report,
-    );
+    void Promise.all(
+      ids.map(async (id) => [id, await canvasFrameCount(sessionOf(editor), id)] as const),
+    ).then((counted) => {
+      if (live) setFrames((before) => new Map([...before, ...counted]));
+    }, report);
     return () => {
       live = false;
     };
-  }, [format, counting]);
+  }, [format, counting, editor]);
   const canvasFrames = ticked.reduce((n, t) => n + (frames.get(t.id) ?? 0), 0);
   const tooMany = format === 'pdf' && canvasFrames > MAX_PDF_FRAMES;
   const keep = ticked.flatMap((t) => (t.sheet ? [t.sheet] : [])).join('\n');

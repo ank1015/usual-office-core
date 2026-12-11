@@ -51,7 +51,8 @@ export async function importFromDevice(
   const name = file.name.replace(/\.(docx|xlsx)$/i, '').trim() || (excel ? 'Workbook' : 'Document');
   progress?.(excel ? 'Saving workbook…' : 'Saving document…');
   if (excel) {
-    if (!into) return importExcelWorkbook(backend, result.content, name, result.note, result.assets);
+    if (!into)
+      return importExcelWorkbook(backend, result.content, name, result.note, result.assets);
     const tab = await importSheets(into, result.content, result.note, result.assets);
     return { book: into.id, id: tab.id };
   }

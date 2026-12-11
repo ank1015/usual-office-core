@@ -270,15 +270,17 @@ export function useCellEditing(
       const typed = text;
       const book = editor.workbookId ?? '';
       const files = workbook ? tabFiles(workbook) : [];
-      void typedLinks(editor, typed, files, liveTabOf(book, sheet)?.id)
-        .then(proceed, (e: unknown) => {
+      void typedLinks(editor, typed, files, liveTabOf(book, sheet)?.id).then(
+        proceed,
+        (e: unknown) => {
           editor.setError({
             operation: 'setCell',
             message: e instanceof Error ? e.message : String(e),
           });
           if (editor.sheet === sheet) grid.go(at);
           store.set({ ...s, text: typed, caret: typed.length, placeCaret: true });
-        });
+        },
+      );
       return;
     }
     const sheetHasValidations =

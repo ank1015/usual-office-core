@@ -5,17 +5,19 @@ import { Deck, type Op as SlidesOp } from '@usual-office/core/slides';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { CanvasMirror } from './canvas/mirror.ts';
-import { blobUrlForAsset, dataUrlForImage, revokeImageUrls } from './image.ts';
-import { retainWorkbookAssets, workbookAssets } from '@usual-office/session';
+import { AssetStore, load } from '@usual-office/core';
+import { blobUrlForAsset, dataUrlForImage, revokeImageUrls, showAssets } from './image.ts';
 import { EditStore } from './sheet/formula/editStore.ts';
 import { cachedDefinedNames, formulaTables, refContext } from './sheet/formula/formulaTables.ts';
 import { withConditionalNumber } from './sheet/ribbon/CellDecorations.tsx';
 import { coalesceSlidesUndoOps } from './slides/slidesBook.ts';
 
 describe('Phase 3 Step 2 — Boundary & Worker Optimizations', () => {
+  let hide: (() => void) | undefined;
   afterEach(() => {
     revokeImageUrls();
-    retainWorkbookAssets([]);
+    hide?.();
+    hide = undefined;
     vi.restoreAllMocks();
   });
 
@@ -197,7 +199,8 @@ describe('Phase 3 Step 2 — Boundary & Worker Optimizations', () => {
     expect(custom?.display).toBe('PREFORMATTED_SHOWN');
   });
 
-  test('image.ts caches revocable Blob URLs and revokes selectively via revokeImageUrls', () => {
+  test('image.ts caches revocable Blob URLs and revokes selectively via revokeImageUrls', async () => {
+    await load({ engines: ['book'] });
     const created: string[] = [];
     const revoked: string[] = [];
     vi.spyOn(URL, 'createObjectURL').mockImplementation(() => {
@@ -209,7 +212,9 @@ describe('Phase 3 Step 2 — Boundary & Worker Optimizations', () => {
       revoked.push(url);
     });
 
-    const assets = workbookAssets('book-1');
+    // A shown editor's session's store: its pictures are drawn from it.
+    const assets = new AssetStore();
+    hide = showAssets(assets);
     const a1 = assets.put(new Uint8Array([137, 80, 78, 71, 1, 2, 3, 4]));
     const a2 = assets.put(new Uint8Array([137, 80, 78, 71, 5, 6, 7, 8]));
 
