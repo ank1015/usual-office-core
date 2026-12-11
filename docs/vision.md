@@ -505,7 +505,7 @@ The editors are a package that knows nothing about the app around it.
   prop yet); no `upload` service or other font providers; commands, `on('selection')`, viewers
   and extensions are phase 5.
 
-### Phase 5: Extensions, viewers and presence
+### Phase 5: Extensions, viewers and presence ✓
 
 A host can extend the editor, and the built-in features use the same API.
 
@@ -520,6 +520,27 @@ A host can extend the editor, and the built-in features use the same API.
 
 **Done when** `examples/custom-extension` adds a ribbon group and a side panel, and the app runs
 with comments replaced by a stub extension.
+
+**Done** (decision 0044):
+
+- `defineExtension`: commands, ribbon groups (on the editor's tabs or new ones), context menu
+  items in every kind, panels, and `on.selection` and `on.change` (`own` or not). A host passes
+  `extensions` to `WorkbookEditor`; the handle has `commands` (`list`, `has`, `run`) and
+  `on('selection' | 'change')`. Every ribbon control is a command, its ID from its tab and label
+  (`home.bold`).
+- Comments, find, version history, the link dialogs and Show Changes are built-ins by name
+  (`usual-office.comments`, …); an extension of the same name replaces one, hiding its controls,
+  menu items and panes.
+- `DocumentView`, `SheetView`, `SlidesView` and `CanvasView` draw a tab read-only with what
+  Print and PDF draw, and follow its saves.
+- Each kind publishes its selection (`Selected`); with `presence`, the editor publishes it and
+  draws everyone else's on the tab shown, coloured by author.
+- `examples/custom-extension` adds an Insert group, a context menu item and a CRM side panel
+  (`custom-extension.spec.ts`); the app runs with comments replaced by a stub
+  (`embed.spec.ts`).
+- Left for later: shortcuts are not read from the commands and cannot be rebound; extensions
+  edit only by `insertText` and commands until the editors run on `Session`; the canvas has no
+  ribbon; the built-ins are gated behind their names, not rebuilt on `defineExtension`.
 
 ### Phase 6: Embed, publish, and the closed repository on top
 

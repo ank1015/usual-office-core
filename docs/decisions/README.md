@@ -23,3 +23,4 @@
 - [0041 · A workbook of any engines](0041-a-workbook-of-any-engines.md)
 - [0042 · A session over any backend](0042-a-session-over-any-backend.md)
 - [0043 · The editor as a component](0043-the-editor-as-a-component.md)
+- [0044 · Extensions, viewers and presence](0044-extensions-viewers-and-presence.md)

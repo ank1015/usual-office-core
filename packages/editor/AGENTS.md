@@ -1,6 +1,6 @@
 # packages/editor
 
-`@usual-office/editor` is the editors in React (docs/vision.md, layer 4; decision 0043). It depends
+`@usual-office/editor` is the editors in React (docs/vision.md, layer 4; decisions 0043, 0044). It depends
 on `@usual-office/core` and `@usual-office/session`, never on `apps/` (boundaries.json).
 
 - A host renders `<WorkbookEditor book>` (`src/WorkbookEditor.tsx`) or a per-kind editor
@@ -29,6 +29,13 @@ on `@usual-office/core` and `@usual-office/session`, never on `apps/` (boundarie
 - `chrome` hides parts through data attributes on the root (`src/styles.css`); `services`
   (`fonts`, `openLink`, `print`, `linkTo`) are optional. Google Fonts download nothing unless
   the host passes `googleFonts()`.
+- Extensions (`src/extensions/`): a host's `defineExtension`s add commands, ribbon groups,
+  context menu items (`extensionEntries` in each kind's menu), panels and events, through
+  `extensionsOf(editor)`. A built-in feature a host may replace (`builtIns.ts`: comments, find,
+  version history, links, Show Changes) shows each entry point only while it is installed:
+  `<BuiltIn name>` around a control, `useBuiltIn(name)` in a component, `isBuiltIn(editor,
+name)` in a command or a menu, and the command itself refuses so its shortcut does nothing.
+  A new entry point to one of those features is gated the same way.
 - Selection and presence: each kind publishes its live selection into its editor's store
   (`src/selection.ts`, from `doc/`, `sheet/`, `canvas/` and `slides/presence.tsx`); given a
   `presence` channel, the editor sends it with the author and tab (`src/presence/connect.ts`)
