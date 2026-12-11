@@ -1,7 +1,7 @@
 /* Sheets/Excel-specific comment overrides; shared base styles live in `ui/comments.css`. */
 
 @layer editor {
-  @scope (body.sheet-active) {
+  @scope (.uo-editor.sheet-active) {
     .comment-mark {
       border-top-color: #8764b8;
     }
@@ -15,7 +15,7 @@
       padding: 12px;
       border-color: #8764b8;
       border-radius: var(--uo-radius-sm);
-      box-shadow: var(--x-shadow-menu);
+      box-shadow: var(--uo-x-shadow-menu);
     }
 
     .comment-avatar {
@@ -43,8 +43,8 @@
     .comment-address {
       padding: 0 4px;
       border-radius: 3px;
-      background: var(--x-hover, var(--uo-surface-hover));
-      color: var(--x-text-3, var(--uo-text-muted));
+      background: var(--uo-x-hover, var(--uo-surface-hover));
+      color: var(--uo-x-text-3, var(--uo-text-muted));
       font-size: 12px;
     }
 
@@ -77,24 +77,24 @@
     }
 
     .comment-composer {
-      border-bottom-color: var(--x-text-3, var(--uo-text-muted));
+      border-bottom-color: var(--uo-x-text-3, var(--uo-text-muted));
       border-radius: var(--uo-radius-sm);
     }
 
     .comment-composer:hover {
-      border-bottom-color: var(--x-text, var(--uo-text));
+      border-bottom-color: var(--uo-x-text, var(--uo-text));
     }
 
     .comment-composer[data-focused] {
-      border-bottom: 2px solid var(--x-green, var(--uo-accent));
+      border-bottom: 2px solid var(--uo-x-green, var(--uo-accent));
     }
 
     .comment-send:not(:disabled) {
-      color: var(--x-green, var(--uo-accent));
+      color: var(--uo-x-green, var(--uo-accent));
     }
 
     .comment-send:not(:disabled):hover {
-      color: var(--x-green-hover, var(--uo-accent-hover));
+      color: var(--uo-x-green-hover, var(--uo-accent-hover));
     }
 
     /* The Comments pane, as Excel's: on its light grey, a New button, then each thread as a card. */
@@ -117,9 +117,9 @@
 
     .comments-pane-controls select {
       padding: 0 4px;
-      border: 1px solid var(--x-stroke, var(--uo-border));
+      border: 1px solid var(--uo-x-stroke, var(--uo-border));
       border-radius: var(--uo-radius-sm);
-      background: var(--x-surface, var(--uo-surface));
+      background: var(--uo-x-surface, var(--uo-surface));
       color: inherit;
       font: inherit;
     }

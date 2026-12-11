@@ -24,7 +24,7 @@ export const FindHighlights = memo(function FindHighlights({
       content: '';
       position: absolute;
       inset: 0;
-      background: color-mix(in srgb, var(--accent) 22%, transparent);
+      background: color-mix(in srgb, var(--uo-tab-accent) 22%, transparent);
       pointer-events: none;
     }`}</style>
   );

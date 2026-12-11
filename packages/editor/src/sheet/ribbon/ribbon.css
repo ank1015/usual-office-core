@@ -49,7 +49,7 @@
 
     :scope .grid-header[data-on='true'],
     :scope .grid-corner:hover {
-      background: var(--accent-soft);
+      background: var(--uo-tab-accent-soft);
     }
 
     /* Geometry stays in worksheet order, while the viewport presents it from the right edge. */
@@ -75,7 +75,7 @@
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-      color: var(--ribbon-muted);
+      color: var(--uo-ribbon-muted);
       font-size: 11px;
     }
   }
@@ -89,12 +89,12 @@
     align-items: center;
     gap: 8px;
     padding: 0 8px;
-    border: 1px solid var(--x-stroke);
+    border: 1px solid var(--uo-x-stroke);
     border-radius: 4px;
   }
 
   .sheet-keyboard-search:focus-within {
-    border-color: var(--x-green);
+    border-color: var(--uo-x-green);
   }
 
   .sheet-keyboard-dialog .sheet-keyboard-search input {
@@ -117,7 +117,7 @@
   .sheet-keyboard-list {
     max-height: min(410px, calc(100dvh - 300px));
     overflow: auto;
-    border: 1px solid var(--x-stroke);
+    border: 1px solid var(--uo-x-stroke);
     scrollbar-width: thin;
     scrollbar-color: var(--uo-border) transparent;
   }
@@ -131,21 +131,21 @@
   .sheet-keyboard-list th,
   .sheet-keyboard-list td {
     padding: 10px 12px;
-    border-bottom: 1px solid var(--x-stroke-soft);
+    border-bottom: 1px solid var(--uo-x-stroke-soft);
     text-align: start;
   }
 
   .sheet-keyboard-list th {
     position: sticky;
     top: 0;
-    background: var(--x-surface);
+    background: var(--uo-x-surface);
   }
 
   .sheet-keyboard-list kbd {
     display: inline-block;
     padding: 4px 6px;
     border-radius: 3px;
-    background: var(--x-hover);
+    background: var(--uo-x-hover);
     font: inherit;
     white-space: nowrap;
   }
@@ -158,8 +158,8 @@
 
   .sheet-keyboard-note {
     margin-block: 12px 0;
-    background: var(--x-hover);
-    color: var(--x-text-3);
+    background: var(--uo-x-hover);
+    color: var(--uo-x-text-3);
     font-size: 12px;
   }
 
@@ -168,7 +168,7 @@
   }
 
   .x-search-result[aria-disabled='true'] {
-    color: var(--x-text-3);
+    color: var(--uo-x-text-3);
     cursor: default;
   }
 }

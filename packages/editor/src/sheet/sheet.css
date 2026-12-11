@@ -1,16 +1,16 @@
 @layer editor {
   @scope (.sheet-surface) {
     :scope {
-      --ink: #1f1f1f;
-      --line: #e3e3e3;
-      --hover: #f2f2f2;
-      --accent: #1e6b45;
-      --accent-soft: #e8f2ec;
+      --uo-ink: #1f1f1f;
+      --uo-line: #e3e3e3;
+      --uo-hover: #f2f2f2;
+      --uo-tab-accent: #1e6b45;
+      --uo-tab-accent-soft: #e8f2ec;
       display: flex;
       flex-direction: column;
       height: 100%;
       overflow: clip;
-      color: var(--ink);
+      color: var(--uo-ink);
       font-size: 13px;
     }
 
@@ -42,12 +42,12 @@
 
     .sheet-title:hover,
     .sheet-title:focus {
-      border-color: var(--line);
+      border-color: var(--uo-line);
     }
 
     .sheet-status {
       flex: none;
-      color: var(--muted);
+      color: var(--uo-muted);
       font-size: 12px;
     }
 
@@ -65,7 +65,7 @@
       flex: 0 0 40px;
       gap: 1px;
       padding: 0 8px;
-      border-block: 1px solid var(--line);
+      border-block: 1px solid var(--uo-line);
       /* Clipped controls must not create a scroll region. */
       overflow: clip;
     }
@@ -95,14 +95,14 @@
     }
 
     .sheet-tool:not(:disabled):hover {
-      background: var(--hover);
+      background: var(--uo-hover);
     }
 
     /* A toggle that is on (Bold, Italic, a filter, paint format waiting). */
     .sheet-tool[aria-pressed='true'],
     .sheet-tool[aria-pressed='true']:not(:disabled):hover {
-      background: var(--accent-soft);
-      color: var(--accent);
+      background: var(--uo-tab-accent-soft);
+      color: var(--uo-tab-accent);
     }
 
     .formatting-toolbar .sheet-tool {
@@ -138,7 +138,7 @@
       flex: 0 0 1px;
       height: 20px;
       margin: 0 6px;
-      background: var(--line);
+      background: var(--uo-line);
     }
 
     .font-size-tools {
@@ -153,7 +153,7 @@
       padding: 0;
       text-align: center;
       font: inherit;
-      color: var(--muted);
+      color: var(--uo-muted);
       background: white;
       border: 1px solid #c7c9c8;
       border-radius: 4px;
@@ -172,7 +172,7 @@
       bottom: 3px;
       height: 3px;
       border-radius: 1px;
-      background: var(--ink);
+      background: var(--uo-ink);
     }
 
     .fill-color-tool::after {
@@ -183,7 +183,7 @@
       display: flex;
       align-items: center;
       flex: 0 0 32px;
-      border-bottom: 1px solid var(--line);
+      border-bottom: 1px solid var(--uo-line);
     }
 
     .name-box {
@@ -193,7 +193,7 @@
       align-items: center;
       justify-content: space-between;
       padding: 0 8px 0 12px;
-      border-right: 1px solid var(--line);
+      border-right: 1px solid var(--uo-line);
     }
 
     .name-box input {
@@ -226,8 +226,8 @@
     }
 
     .grid {
-      --cell-line: #e8e8e8;
-      --head: #f8f9f8;
+      --uo-cell-line: #e8e8e8;
+      --uo-head: #f8f9f8;
       flex: 1;
       min-height: 0;
       overflow: auto;
@@ -317,7 +317,7 @@
       top: 0;
       z-index: 6;
       display: flex;
-      background: var(--head);
+      background: var(--uo-head);
     }
 
     .grid-frozen-headers {
@@ -327,7 +327,7 @@
       flex: none;
       height: 100%;
       overflow: clip;
-      background: var(--head);
+      background: var(--uo-head);
     }
 
     .grid-band {
@@ -384,11 +384,11 @@
     .grid-header,
     .grid-corner {
       height: 100%;
-      background: var(--head);
-      color: var(--muted);
+      background: var(--uo-head);
+      color: var(--uo-muted);
       border: 0;
-      border-right: 1px solid var(--cell-line);
-      border-bottom: 1px solid var(--cell-line);
+      border-right: 1px solid var(--uo-cell-line);
+      border-bottom: 1px solid var(--uo-cell-line);
       user-select: none;
     }
 
@@ -402,7 +402,7 @@
     .grid-header[data-on='true'],
     .grid-corner:hover {
       background: #dfeee5;
-      color: var(--accent);
+      color: var(--uo-tab-accent);
       font-weight: 500;
     }
 
@@ -477,7 +477,7 @@
     }
 
     .grid-unhide:hover {
-      color: var(--accent);
+      color: var(--uo-tab-accent);
     }
 
     .grid-unhide-col {
@@ -565,8 +565,8 @@
       display: flex;
       flex-direction: column;
       justify-content: flex-end;
-      border-right: 1px solid var(--cell-line);
-      border-bottom: 1px solid var(--cell-line);
+      border-right: 1px solid var(--uo-cell-line);
+      border-bottom: 1px solid var(--uo-cell-line);
       font-size: 10pt;
       line-height: 20px;
       background: white;
@@ -693,34 +693,34 @@
       inset: 0 -1px -1px 0;
       pointer-events: none;
       content: '';
-      border: solid var(--accent);
-      border-width: var(--edge-top, 0) var(--edge-right, 0) var(--edge-bottom, 0)
-        var(--edge-left, 0);
+      border: solid var(--uo-tab-accent);
+      border-width: var(--uo-edge-top, 0) var(--uo-edge-right, 0) var(--uo-edge-bottom, 0)
+        var(--uo-edge-left, 0);
     }
 
     .grid-cell.edge-top {
-      --edge-top: 2px;
+      --uo-edge-top: 2px;
     }
     .grid-cell.edge-right {
-      --edge-right: 2px;
+      --uo-edge-right: 2px;
     }
     .grid-cell.edge-bottom {
-      --edge-bottom: 2px;
+      --uo-edge-bottom: 2px;
     }
     .grid-cell.edge-left {
-      --edge-left: 2px;
+      --uo-edge-left: 2px;
     }
 
     /* Against the headers, the selected header's line is the selection's edge (sheetEdges). */
     .grid-cell.edge-top.sheet-top {
-      --edge-top: 0;
+      --uo-edge-top: 0;
     }
     .grid-cell.edge-left.sheet-left {
-      --edge-left: 0;
+      --uo-edge-left: 0;
     }
 
     .grid-cell.active-cell {
-      outline: 2px solid var(--accent);
+      outline: 2px solid var(--uo-tab-accent);
       outline-offset: -2px;
     }
 
@@ -735,7 +735,7 @@
       min-height: 40px;
       gap: 4px;
       padding: 0 8px;
-      border-top: 1px solid var(--line);
+      border-top: 1px solid var(--uo-line);
     }
 
     .sheet-tabs {
@@ -758,11 +758,11 @@
       border: 0;
       border-radius: 0 0 4px 4px;
       background: transparent;
-      color: var(--muted);
+      color: var(--uo-muted);
     }
 
     .sheet-tabs [role='tab']:hover {
-      background: var(--hover);
+      background: var(--uo-hover);
     }
 
     .sheet-tabs [role='tab']:focus-visible {
@@ -770,8 +770,8 @@
     }
 
     .sheet-tabs [role='tab'][aria-selected='true'] {
-      background: var(--accent-soft);
-      color: var(--accent);
+      background: var(--uo-tab-accent-soft);
+      color: var(--uo-tab-accent);
       font-weight: 600;
     }
 
@@ -780,13 +780,13 @@
       width: 128px;
       margin: 4px 0;
       padding: 0 8px;
-      border: 1px solid var(--accent);
+      border: 1px solid var(--uo-tab-accent);
       border-radius: 3px;
       font: inherit;
     }
 
     .sheet-tabs input:focus-visible {
-      outline: 1px solid var(--accent);
+      outline: 1px solid var(--uo-tab-accent);
     }
 
     /* The bottom bar: tab colours, dragging tabs, the summary, the tab's menu, deleting. */
@@ -829,7 +829,7 @@
       bottom: 4px;
       width: 2px;
       margin-left: -1px;
-      background: var(--accent);
+      background: var(--uo-tab-accent);
       pointer-events: none;
     }
 
@@ -837,12 +837,12 @@
       gap: 6px;
       margin-left: auto;
       padding: 0 10px;
-      border: 1px solid var(--line);
+      border: 1px solid var(--uo-line);
       white-space: nowrap;
     }
 
     .sheet-popup .sheet-hidden {
-      color: var(--faint, #9aa0a6);
+      color: var(--uo-faint, #9aa0a6);
     }
 
     .tab-menu {
@@ -859,10 +859,10 @@
     .sheet-dialog {
       min-width: 360px;
       padding: 20px 24px 16px;
-      border: 1px solid var(--line);
+      border: 1px solid var(--uo-line);
       border-radius: 4px;
       box-shadow: 0 4px 12px rgb(0 0 0 / 12%);
-      color: var(--ink);
+      color: var(--uo-ink);
       font-size: 13px;
     }
 
@@ -889,10 +889,10 @@
       overflow-y: auto;
       margin: 4px 0;
       padding: 6px 0;
-      border: 1px solid var(--line);
+      border: 1px solid var(--uo-line);
       border-radius: 4px;
       background: white;
-      color: var(--ink);
+      color: var(--uo-ink);
       box-shadow: 0 4px 12px rgb(0 0 0 / 8%);
       font-size: 13px;
     }
@@ -914,12 +914,12 @@
 
     .sheet-popup [role^='menuitem']:not([aria-disabled='true']):hover,
     .sheet-popup [role^='menuitem']:focus-visible {
-      background: var(--hover);
+      background: var(--uo-hover);
       outline: none;
     }
 
     .sheet-popup [role^='menuitem'][aria-disabled='true'] {
-      color: var(--muted);
+      color: var(--uo-muted);
       opacity: 0.6;
     }
 
@@ -935,13 +935,13 @@
 
     .sheet-popup .menu-key {
       margin-left: 24px;
-      color: var(--muted);
+      color: var(--uo-muted);
     }
 
     .sheet-popup .menu-divider {
       margin: 6px 0;
       border: 0;
-      border-top: 1px solid var(--line);
+      border-top: 1px solid var(--uo-line);
     }
 
     .grid-menu {
@@ -959,7 +959,7 @@
       border: 0;
       overflow: visible;
       background: transparent;
-      color: var(--ink);
+      color: var(--uo-ink);
     }
 
     .context-toolbar {
@@ -971,7 +971,7 @@
       max-width: 100%;
       margin: 0 0 4px;
       padding: 4px;
-      border: 1px solid var(--line);
+      border: 1px solid var(--uo-line);
       border-radius: 6px;
       background: var(--ribbon-bg, white);
       box-shadow: 0 4px 12px rgb(0 0 0 / 10%);
@@ -1032,7 +1032,7 @@
 
     .color-picker .swatch[aria-pressed='true'],
     .color-picker .swatch:focus-visible {
-      outline: 2px solid var(--accent);
+      outline: 2px solid var(--uo-tab-accent);
       outline-offset: 1px;
     }
 
@@ -1052,12 +1052,12 @@
     }
 
     .font-size-tools input {
-      color: var(--ink);
+      color: var(--uo-ink);
     }
 
     .font-size-tools input:focus {
-      outline: 1px solid var(--accent);
-      border-color: var(--accent);
+      outline: 1px solid var(--uo-tab-accent);
+      border-color: var(--uo-tab-accent);
     }
 
     .text-color-tool::after,
@@ -1066,7 +1066,7 @@
     }
 
     .fill-color-tool::after {
-      box-shadow: inset 0 0 0 1px var(--line);
+      box-shadow: inset 0 0 0 1px var(--uo-line);
     }
 
     /* The cells copied or cut: a GPU-composited moving dashed border (0 main-thread repaints). */
@@ -1086,7 +1086,7 @@
     .copy-mark-top,
     .copy-mark-bottom {
       height: 2px;
-      background: repeating-linear-gradient(90deg, var(--accent) 0 4px, transparent 4px 8px);
+      background: repeating-linear-gradient(90deg, var(--uo-tab-accent) 0 4px, transparent 4px 8px);
     }
 
     .copy-mark-top {
@@ -1106,7 +1106,7 @@
     .copy-mark-left,
     .copy-mark-right {
       width: 2px;
-      background: repeating-linear-gradient(0deg, var(--accent) 0 4px, transparent 4px 8px);
+      background: repeating-linear-gradient(0deg, var(--uo-tab-accent) 0 4px, transparent 4px 8px);
     }
 
     .copy-mark-left {
@@ -1139,10 +1139,10 @@
       justify-content: center;
       gap: 4px;
       padding: 0 4px;
-      border: 1px solid var(--line);
+      border: 1px solid var(--uo-line);
       border-radius: 6px;
-      background: var(--x-surface);
-      color: var(--x-text);
+      background: var(--uo-x-surface);
+      color: var(--uo-x-text);
       box-shadow: 0 1px 3px rgb(0 0 0 / 16%);
       font: inherit;
       font-size: 12px;
@@ -1151,7 +1151,7 @@
 
     .paste-options:hover,
     .paste-options[aria-expanded='true'] {
-      background: var(--x-hover);
+      background: var(--uo-x-hover);
     }
 
     @keyframes copy-march-x {
@@ -1191,10 +1191,10 @@
       padding: 24px;
       border: 0;
       border-radius: 8px;
-      color: var(--ink);
+      color: var(--uo-ink);
       box-shadow: 0 8px 24px rgb(0 0 0 / 20%);
       font-size: 13px;
-      accent-color: var(--accent);
+      accent-color: var(--uo-tab-accent);
     }
 
     .sheet-dialog::backdrop {
@@ -1211,7 +1211,7 @@
       width: 120px;
       margin: 0 0 8px 28px;
       padding: 6px 8px;
-      border: 1px solid var(--line);
+      border: 1px solid var(--uo-line);
       border-radius: 4px;
       font: inherit;
     }
@@ -1225,16 +1225,16 @@
 
     .sheet-dialog-buttons button {
       padding: 8px 16px;
-      border: 1px solid var(--line);
+      border: 1px solid var(--uo-line);
       border-radius: 4px;
       background: white;
-      color: var(--accent);
+      color: var(--uo-tab-accent);
       font: inherit;
     }
 
     .sheet-dialog-buttons .primary {
-      border-color: var(--accent);
-      background: var(--accent);
+      border-color: var(--uo-tab-accent);
+      background: var(--uo-tab-accent);
       color: white;
     }
 
@@ -1254,7 +1254,7 @@
       overflow-wrap: anywhere;
       text-overflow: clip;
       background: inherit;
-      outline: 2px solid var(--accent);
+      outline: 2px solid var(--uo-tab-accent);
       outline-offset: -2px;
       box-shadow: 0 2px 6px rgb(60 64 67 / 30%);
       pointer-events: none;
@@ -1335,7 +1335,7 @@
     }
 
     .grid-band .grid-row-headers {
-      background: var(--head);
+      background: var(--uo-head);
     }
 
     .formula[data-formula-hidden] {
@@ -1384,7 +1384,7 @@
     }
   }
 
-  @scope (body.sheet-active) {
+  @scope (.uo-editor.sheet-active) {
     .grid[data-border-cursor='move'] .grid-cell {
       cursor: move;
     }
@@ -1396,20 +1396,20 @@
     .grid-drop-outline {
       position: absolute;
       z-index: 4;
-      border: 2px dashed var(--accent);
+      border: 2px dashed var(--uo-tab-accent);
       pointer-events: none;
     }
   }
 
-  @scope (body.sheet-active) {
+  @scope (.uo-editor.sheet-active) {
     .grid-date-picker {
       position: fixed;
       z-index: 21;
       width: 230px;
       padding: 8px;
-      border: 1px solid var(--line);
+      border: 1px solid var(--uo-line);
       border-radius: 8px;
-      background: var(--x-surface, white);
+      background: var(--uo-x-surface, white);
       box-shadow: 0 4px 16px rgb(0 0 0 / 15%);
       font-size: 12px;
     }
@@ -1425,7 +1425,7 @@
     }
 
     .grid-date-picker button:enabled:hover {
-      background: var(--hover);
+      background: var(--uo-hover);
     }
 
     .grid-date-picker-header {
@@ -1455,16 +1455,16 @@
 
     .grid-date-picker-days span {
       padding: 4px 0;
-      color: var(--muted);
+      color: var(--uo-muted);
     }
 
     .grid-date-picker-days [data-other-month] {
-      color: var(--muted);
+      color: var(--uo-muted);
     }
 
     .grid-date-picker-days [aria-current='date'] {
-      background: var(--accent-soft);
-      color: var(--accent);
+      background: var(--uo-tab-accent-soft);
+      color: var(--uo-tab-accent);
       font-weight: 700;
     }
 
@@ -1473,23 +1473,23 @@
       margin-block-start: 4px;
       margin-inline-start: auto;
       padding-inline: 6px;
-      color: var(--accent);
+      color: var(--uo-tab-accent);
     }
 
     .grid-date-picker .grid-date-picker-today:disabled {
-      color: var(--muted);
+      color: var(--uo-muted);
       cursor: default;
       opacity: 0.6;
     }
   }
 
-  @scope (body.sheet-active) {
+  @scope (.uo-editor.sheet-active) {
     .grid-menu[data-keyboard] {
       max-height: calc(100dvh - 8px);
     }
 
     .grid-menu[data-keyboard] [role='menuitem']:focus-visible {
-      outline: 2px solid var(--accent);
+      outline: 2px solid var(--uo-tab-accent);
       outline-offset: -2px;
     }
 

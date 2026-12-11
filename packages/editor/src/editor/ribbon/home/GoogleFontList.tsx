@@ -10,6 +10,7 @@ import {
 import { fontStack } from '../../fonts.ts';
 import { Icon } from '../Icon.tsx';
 import { MenuItemView, typeAhead, type MenuItemEntry } from '../menu.tsx';
+import { useOptionalEditorHost } from '../../../host.tsx';
 
 const ROW_HEIGHT = 32;
 const OVERSCAN = 4;
@@ -42,7 +43,7 @@ export function googleFontPreview(
     ),
     note,
     description: note,
-    style: { fontFamily: 'var(--x-font)' },
+    style: { fontFamily: 'var(--uo-x-font)' },
   };
 }
 
@@ -59,9 +60,11 @@ export function GoogleFontList({
   isCurrent: (family: string) => boolean;
   onPick: (family: string) => void;
 }) {
+  const offered = useOptionalEditorHost()?.services.fonts !== undefined;
   const [catalogue, setCatalogue] = useState<ReadonlyMap<string, GoogleFont> | null>();
   const [category, setCategory] = useState<GoogleFontCategory>();
   useEffect(() => {
+    if (!offered) return;
     let active = true;
     void googleFontCatalogue().then(
       (fonts) => {
@@ -74,7 +77,7 @@ export function GoogleFontList({
     return () => {
       active = false;
     };
-  }, []);
+  }, [offered]);
 
   const matching = Array.from(catalogue?.entries() ?? [])
     .filter(([name]) => !local.has(name) && name.includes(query))

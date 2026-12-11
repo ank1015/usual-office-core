@@ -39,7 +39,7 @@
 
 .sl-table-guide {
   position: absolute;
-  border: 0 dashed var(--x-text-2, #555);
+  border: 0 dashed var(--uo-x-text-2, #555);
   pointer-events: none;
 }
 
@@ -78,7 +78,7 @@
 }
 
 .sl-table-pick[data-picked] {
-  background: var(--sl-accent);
+  background: var(--uo-sl-accent);
 }
 
 .sl-table-pick[data-picked]::after {
@@ -110,13 +110,13 @@
 .sl-table-insert:hover {
   width: 13px;
   height: 13px;
-  border-color: var(--sl-accent);
+  border-color: var(--uo-sl-accent);
 }
 
 .sl-table-insert:hover::before {
   position: absolute;
   inset: 0;
-  color: var(--sl-accent);
+  color: var(--uo-sl-accent);
   content: '+';
   font: 11px/11px sans-serif;
   text-align: center;
@@ -129,7 +129,7 @@
   display: none;
   width: 1.5px;
   height: 1.5px;
-  background: var(--sl-accent);
+  background: var(--uo-sl-accent);
   pointer-events: none;
 }
 
@@ -153,9 +153,9 @@
   height: 20px;
   margin: 0 -1px -1px 0;
   padding: 0;
-  border: 1px solid var(--x-stroke);
+  border: 1px solid var(--uo-x-stroke);
   border-radius: 0;
-  background: var(--x-surface, #fff);
+  background: var(--uo-x-surface, #fff);
 }
 
 .sl-table-grid button[data-on] {
@@ -163,8 +163,8 @@
 }
 
 .sl-table-grid button[data-on] {
-  border-color: var(--sl-accent);
-  background: var(--sl-accent-soft);
+  border-color: var(--uo-sl-accent);
+  background: var(--uo-sl-accent-soft);
 }
 
 .sl-table-style-grid {
@@ -185,7 +185,7 @@
 
 .sl-table-style-grid button:hover,
 .sl-table-style-grid button[aria-pressed='true'] {
-  border-color: var(--sl-accent);
+  border-color: var(--uo-sl-accent);
 }
 
 /* Chart ⌄'s tiles. */
@@ -207,8 +207,8 @@
 }
 
 .sl-chart-tiles button:hover {
-  border-color: var(--x-stroke);
-  background: var(--x-hover);
+  border-color: var(--uo-x-stroke);
+  background: var(--uo-x-hover);
 }
 
 /* Dialogs. */
@@ -223,13 +223,13 @@
   border: 0;
   border-bottom: 2px solid transparent;
   background: none;
-  color: var(--x-text-2);
+  color: var(--uo-x-text-2);
   font: inherit;
 }
 
 .sl-dialog-tabs [aria-selected='true'] {
-  border-bottom-color: var(--sl-accent);
-  color: var(--x-text);
+  border-bottom-color: var(--uo-sl-accent);
+  color: var(--uo-x-text);
   font-weight: 600;
 }
 
@@ -248,7 +248,7 @@
   width: 340px;
   height: 30px;
   padding: 0 8px;
-  border: 1px solid var(--x-stroke);
+  border: 1px solid var(--uo-x-stroke);
   border-radius: 4px;
   font: inherit;
 }
@@ -272,12 +272,12 @@
   padding: 6px 14px;
   border: 0;
   border-radius: 4px;
-  background: var(--x-hover);
+  background: var(--uo-x-hover);
   font: inherit;
 }
 
 .sl-chip[aria-pressed='true'] {
-  outline: 2px solid var(--sl-accent);
+  outline: 2px solid var(--uo-sl-accent);
 }
 
 .sl-chips-next {
@@ -305,7 +305,7 @@
 }
 
 .sl-icon-tile[aria-pressed='true'] {
-  border-color: var(--sl-accent);
+  border-color: var(--uo-sl-accent);
 }
 
 .sl-link-dialog {
@@ -322,7 +322,7 @@
   flex: 1;
   height: 28px;
   padding: 0 6px;
-  border: 1px solid var(--x-stroke);
+  border: 1px solid var(--uo-x-stroke);
   border-radius: 4px;
   font: inherit;
 }
@@ -331,7 +331,7 @@
   min-height: 150px;
   padding: 4px 16px 12px;
   border-radius: 4px;
-  background: var(--x-hover);
+  background: var(--uo-x-hover);
 }
 
 .sl-link-places [role='listbox'] {
@@ -362,7 +362,7 @@
 }
 
 .sl-link-place[aria-selected='true'] {
-  background: var(--x-selected, var(--sl-accent-soft));
+  background: var(--x-selected, var(--uo-sl-accent-soft));
 }
 
 .sl-symbol-menu {
@@ -376,18 +376,18 @@
 .sl-symbol-grid button {
   height: 32px;
   margin: 0 -1px -1px 0;
-  border: 1px solid var(--x-stroke);
+  border: 1px solid var(--uo-x-stroke);
   border-radius: 0;
   background: none;
   font-size: 16px;
 }
 
 .sl-symbol-menu button:hover {
-  border-color: var(--x-stroke);
+  border-color: var(--uo-x-stroke);
 }
 
 .sl-symbol-grid button:hover {
-  background: var(--sl-accent-soft);
+  background: var(--uo-sl-accent-soft);
 }
 
 /* 15 columns of cells sharing their lines, as PowerPoint's (`123-`). */
@@ -399,8 +399,8 @@
 
 .sl-symbol-grid [aria-selected='true'] {
   position: relative;
-  border-color: var(--sl-accent);
-  background: var(--sl-accent-soft);
+  border-color: var(--uo-sl-accent);
+  background: var(--uo-sl-accent-soft);
 }
 
 .sl-symbol-name {
@@ -419,9 +419,9 @@
 .sl-pane-button {
   justify-self: start;
   padding: 5px 14px;
-  border: 1px solid var(--x-stroke);
+  border: 1px solid var(--uo-x-stroke);
   border-radius: 4px;
-  background: var(--x-surface, #fff);
+  background: var(--uo-x-surface, #fff);
   font: inherit;
 }
 
@@ -494,9 +494,9 @@
   display: grid;
   gap: 6px;
   padding: 10px 12px;
-  border: 1px solid var(--x-stroke);
+  border: 1px solid var(--uo-x-stroke);
   border-radius: 6px;
-  background: var(--x-surface, #fff);
+  background: var(--uo-x-surface, #fff);
 }
 
 .sl-comment-card[aria-selected='true'] {
@@ -551,7 +551,7 @@
 }
 
 .sl-comment-time {
-  color: var(--x-text-2);
+  color: var(--uo-x-text-2);
   font-size: 12px;
 }
 
@@ -565,7 +565,7 @@
   flex: 1;
   min-height: 32px;
   padding: 6px;
-  border: 1px solid var(--x-stroke);
+  border: 1px solid var(--uo-x-stroke);
   border-radius: 4px;
   font: inherit;
   resize: vertical;
@@ -574,7 +574,7 @@
 .sl-comment-send {
   border: 0;
   background: none;
-  color: var(--sl-accent);
+  color: var(--uo-sl-accent);
 }
 
 .sl-comment-outline {
@@ -620,7 +620,7 @@
 
 .sl-thumb-comments svg {
   display: block;
-  fill: var(--x-text-2);
+  fill: var(--uo-x-text-2);
 }
 
 .sl-thumb-comments span {
@@ -628,7 +628,7 @@
   top: -1px;
   left: 0;
   width: 16px;
-  color: var(--x-surface, #fff);
+  color: var(--uo-x-surface, #fff);
   font-size: 9px;
   font-weight: 600;
   line-height: 12px;

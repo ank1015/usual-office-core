@@ -19,6 +19,7 @@ import type { DocumentBook } from '../doc/DocumentBook.ts';
 import { DocumentTabs } from '../doc/DocumentTabs.tsx';
 import { useFocusView } from '../doc/focusView.ts';
 import { usePdfOpen } from '../file/pdfState.ts';
+import { useEditorHost } from '../host.tsx';
 import { hrefOf } from '../route.ts';
 import type { SheetFrame } from '../sheet/SheetChunk.tsx';
 import type { SlidesFrame } from '../slides/SlidesChunk.tsx';
@@ -44,6 +45,7 @@ import '../ui/chrome.css';
 import '../ui/ribbon-shared.css';
 import './editor.css';
 import './chrome.css';
+import { iconUrl } from '../ui/assets.ts';
 
 const LazyPdfExport = lazy(() =>
   import('../file/exportPdf.tsx').then((m) => ({ default: m.PdfExport })),
@@ -179,27 +181,24 @@ export function DocumentScreen(props: {
     },
     [props.file.sheet, sheetChunk],
   );
-  // Sync active editor kind and `sheet-active` onto `document.body` so portaled sheet dialogs,
-  // popovers, and per-editor accent tokens apply without expensive `body:has(...)` selectors.
+  // Sync active editor kind and `sheet-active` onto this editor's root so its dialogs, popovers,
+  // and per-editor accent tokens apply without expensive `:has(...)` selectors. Another editor
+  // on the page keeps its own.
   const editorKind = sheet ? 'sheet' : canvas ? 'canvas' : slides ? 'slides' : 'doc';
+  const { showKind } = useEditorHost();
   useLayoutEffect(() => {
-    document.body.dataset.editor = editorKind;
-    document.body.classList.toggle('sheet-active', sheet);
-    return () => {
-      delete document.body.dataset.editor;
-      document.body.classList.remove('sheet-active');
-    };
-  }, [editorKind, sheet]);
+    showKind(editorKind);
+    return () => showKind(undefined);
+  }, [showKind, editorKind]);
 
   const ribbonEnv = useMemo<RibbonEnv>(
     () =>
       sheet
         ? {
-            iconPrefix: '/ribbon',
             undo: () => sheetStore.current?.get().undo(),
             redo: () => sheetStore.current?.get().redo(),
           }
-        : { iconPrefix: '/ribbon', shortcutForLabel, displayChord, wordMenus: true },
+        : { shortcutForLabel, displayChord, wordMenus: true },
     [sheet],
   );
   const sheetSearch = useMemo(
@@ -476,7 +475,7 @@ const WorkbookHeader = memo(function WorkbookHeader({
         aria-label="Back to the workspace"
         data-tip="Back to the workspace"
       >
-        <img src="/icon.svg" width="24" height="24" alt="Usual Office" />
+        <img src={iconUrl} width="24" height="24" alt="Usual Office" />
       </a>
       <input
         ref={titleRef}

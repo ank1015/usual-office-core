@@ -256,7 +256,7 @@ export const ParagraphText = memo(
       paddingLeft:
         column === undefined
           ? px(Math.max(0, shown.indentLeft) + (paragraph.borders?.left?.offset ?? 0))
-          : 'calc(var(--doc-note-inset, 0px) + ' +
+          : 'calc(var(--uo-doc-note-inset, 0px) + ' +
             px(Math.max(0, shown.indentLeft) + (paragraph.borders?.left?.offset ?? 0)) +
             ')',
       paddingRight: px(Math.max(0, shown.indentRight) + (paragraph.borders?.right?.offset ?? 0)),

@@ -14,8 +14,8 @@
     padding: 4px 0;
     border: 1px solid transparent;
     border-radius: var(--uo-radius-sm);
-    background: var(--x-surface, var(--uo-surface));
-    box-shadow: var(--x-shadow-menu);
+    background: var(--uo-x-surface, var(--uo-surface));
+    box-shadow: var(--uo-x-shadow-menu);
   }
 
   .comment-menu [role='menuitem'] {
@@ -33,7 +33,7 @@
 
   .comment-menu [role='menuitem']:hover,
   .comment-menu [role='menuitem']:focus-visible {
-    background: var(--x-hover, var(--uo-surface-hover));
+    background: var(--uo-x-hover, var(--uo-surface-hover));
     outline: none;
   }
 
@@ -74,7 +74,7 @@
   }
 
   .comment-cancel:hover {
-    background: var(--x-hover, var(--uo-surface-hover));
+    background: var(--uo-x-hover, var(--uo-surface-hover));
   }
 
   .comment-text-buttons .comment-post {
@@ -88,7 +88,7 @@
 
   .comment-text-buttons .comment-post:disabled {
     background: #f0f0f0;
-    color: var(--x-disabled, var(--uo-text-disabled));
+    color: var(--uo-x-disabled, var(--uo-text-disabled));
   }
 
   .comment-composer[data-focused] {
@@ -117,7 +117,7 @@
 
   .comments-pane-count {
     flex: 1;
-    color: var(--x-text-2, var(--uo-text-secondary));
+    color: var(--uo-x-text-2, var(--uo-text-secondary));
     text-align: center;
   }
 

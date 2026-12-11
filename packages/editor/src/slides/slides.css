@@ -2,27 +2,27 @@
    orange accent, the thumbnails pane, the slide on the backdrop, and the notes pane. */
 
 .editor.slides-active {
-  --sl-accent: var(--uo-accent);
-  --sl-accent-soft: var(--uo-accent-soft);
-  --accent: var(--sl-accent);
-  --accent-soft: var(--sl-accent-soft);
+  --uo-sl-accent: var(--uo-accent);
+  --uo-sl-accent-soft: var(--uo-accent-soft);
+  --uo-tab-accent: var(--uo-sl-accent);
+  --uo-tab-accent-soft: var(--uo-sl-accent-soft);
 }
 
 .slides-active .doc-tabs > button[aria-selected='true'] {
-  box-shadow: inset 0 -3px var(--sl-accent);
+  box-shadow: inset 0 -3px var(--uo-sl-accent);
 }
 
 .slides-active .doc-tabs > button[aria-selected='true']:not([data-tab-colour]) {
-  color: var(--sl-accent);
+  color: var(--uo-sl-accent);
 }
 
 /* The contextual tab's name and the chosen tab's underline in PowerPoint's orange. */
 .slides-active .x-contextual-tab {
-  color: var(--sl-accent);
+  color: var(--uo-sl-accent);
 }
 
 .slides-active .x-tab-underline {
-  background: var(--sl-accent);
+  background: var(--uo-sl-accent);
 }
 
 .sl-editor {
@@ -33,7 +33,7 @@
 }
 
 .sl-editor[aria-busy] {
-  background: var(--x-page);
+  background: var(--uo-x-page);
 }
 
 .sl-error {
@@ -53,7 +53,7 @@
   flex: 0 0 232px;
   flex-direction: column;
   min-height: 0;
-  border-right: 1px solid var(--x-stroke-soft);
+  border-right: 1px solid var(--uo-x-stroke-soft);
 }
 
 .sl-thumbs-closed {
@@ -92,7 +92,7 @@
 .sl-thumb-number {
   flex: 0 0 24px;
   padding-top: 2px;
-  color: var(--x-text-2);
+  color: var(--uo-x-text-2);
   font-size: 12px;
   text-align: right;
 }
@@ -103,7 +103,7 @@
 
 .sl-thumb-canvas {
   display: block;
-  border: 1px solid var(--x-stroke);
+  border: 1px solid var(--uo-x-stroke);
   border-radius: 4px;
   background: white;
 }
@@ -113,7 +113,7 @@
 }
 
 .sl-thumb[aria-selected='true'] .sl-thumb-canvas {
-  outline: 2px solid var(--sl-accent);
+  outline: 2px solid var(--uo-sl-accent);
   outline-offset: 1px;
 }
 
@@ -126,7 +126,7 @@
 }
 
 .sl-thumb-list:focus-visible .sl-thumb[aria-current='true'] .sl-thumb-canvas {
-  outline-color: var(--x-text);
+  outline-color: var(--uo-x-text);
 }
 
 .sl-drop-line {
@@ -134,7 +134,7 @@
   right: 28px;
   left: 26px;
   height: 2px;
-  background: var(--sl-accent);
+  background: var(--uo-sl-accent);
   pointer-events: none;
 }
 
@@ -150,7 +150,7 @@
 .sl-stage {
   flex: 1;
   overflow: auto;
-  background: var(--x-page);
+  background: var(--uo-x-page);
 }
 
 .sl-overlay {
@@ -182,7 +182,7 @@
 .sl-slide-shadow {
   position: absolute;
   background: white;
-  box-shadow: var(--x-shadow-card);
+  box-shadow: var(--uo-x-shadow-card);
 }
 
 .sl-overlay-svg {
@@ -229,7 +229,7 @@
 
 .sl-marquee {
   fill: rgb(196 62 28 / 8%);
-  stroke: var(--sl-accent);
+  stroke: var(--uo-sl-accent);
   stroke-width: 1;
 }
 
@@ -244,8 +244,8 @@
 .sl-notes {
   position: relative;
   flex: none;
-  border-top: 1px solid var(--x-stroke-soft);
-  background: var(--x-surface);
+  border-top: 1px solid var(--uo-x-stroke-soft);
+  background: var(--uo-x-surface);
 }
 
 .sl-notes-grip {
@@ -299,7 +299,7 @@
 
 .sl-status-notes[aria-pressed='true'],
 .sl-zoom [aria-pressed='true'] {
-  background: var(--x-checked);
+  background: var(--uo-x-checked);
 }
 
 .sl-zoom {
@@ -309,7 +309,7 @@
 
 .sl-zoom-slider {
   width: 100px;
-  accent-color: var(--x-text-3);
+  accent-color: var(--uo-x-text-3);
 }
 
 .sl-zoom-value {
@@ -333,7 +333,7 @@
   height: 28px;
   min-height: 28px;
   padding: 0;
-  color: var(--x-text-2);
+  color: var(--uo-x-text-2);
 }
 
 .sl-selection.sl-editing {
@@ -405,7 +405,7 @@
   align-items: center;
   gap: 2px;
   padding: 1px;
-  border: 1px solid var(--x-stroke);
+  border: 1px solid var(--uo-x-stroke);
   border-radius: 4px;
 }
 
@@ -478,7 +478,7 @@
   display: flex;
   gap: 16px;
   margin-bottom: 8px;
-  border-bottom: 1px solid var(--x-stroke);
+  border-bottom: 1px solid var(--uo-x-stroke);
 }
 
 .sl-pane-tab {
@@ -496,7 +496,7 @@
 }
 
 .sl-pane-section {
-  border-bottom: 1px solid var(--x-stroke);
+  border-bottom: 1px solid var(--uo-x-stroke);
 }
 
 .sl-pane-section-head {
@@ -533,7 +533,7 @@
 .sl-pane-select {
   height: 26px;
   padding: 0 6px;
-  border: 1px solid var(--x-stroke);
+  border: 1px solid var(--uo-x-stroke);
   border-radius: 4px;
   font: inherit;
 }
@@ -550,7 +550,7 @@
 .sl-pane-text {
   min-height: 96px;
   padding: 6px;
-  border: 1px solid var(--x-stroke);
+  border: 1px solid var(--uo-x-stroke);
   border-radius: 4px;
   font: inherit;
   resize: vertical;
@@ -640,7 +640,7 @@
   padding: 6px 4px 6px;
   font-size: 12px;
   font-weight: 600;
-  color: var(--x-text, #242424);
+  color: var(--uo-x-text, #242424);
   user-select: none;
 }
 
@@ -682,7 +682,7 @@
 .sl-layout-tile svg {
   width: 104px;
   height: auto;
-  border: 1px solid var(--x-stroke);
+  border: 1px solid var(--uo-x-stroke);
   background: #fff;
 }
 
@@ -719,7 +719,7 @@
   place-items: center;
   width: 52px;
   height: 52px;
-  border: 1px solid var(--x-stroke);
+  border: 1px solid var(--uo-x-stroke);
   background: var(--x-bg, #fff);
   font-size: 16px;
 }
@@ -763,7 +763,7 @@
 .sl-spin {
   display: flex;
   align-items: stretch;
-  border: 1px solid var(--x-stroke);
+  border: 1px solid var(--uo-x-stroke);
   border-radius: 4px;
 }
 
@@ -921,10 +921,10 @@
   inset: auto;
   margin: 0;
   padding: 2px 4px;
-  border: 1px solid var(--x-stroke);
+  border: 1px solid var(--uo-x-stroke);
   border-radius: 6px;
-  background: var(--x-surface);
-  box-shadow: var(--x-shadow-menu);
+  background: var(--uo-x-surface);
+  box-shadow: var(--uo-x-shadow-menu);
   overflow: visible;
 }
 
@@ -946,10 +946,10 @@
   gap: 4px;
   height: 26px;
   padding: 0 6px;
-  border: 1px solid var(--x-stroke);
+  border: 1px solid var(--uo-x-stroke);
   border-radius: 4px;
-  background: var(--x-surface);
-  box-shadow: var(--x-shadow-menu);
-  color: var(--x-text);
-  font: 13px var(--x-font);
+  background: var(--uo-x-surface);
+  box-shadow: var(--uo-x-shadow-menu);
+  color: var(--uo-x-text);
+  font: 13px var(--uo-x-font);
 }

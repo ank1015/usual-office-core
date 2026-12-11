@@ -13,7 +13,7 @@
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: var(--cv-accent, #7719aa);
+  background: var(--uo-cv-accent, #7719aa);
   box-shadow: 0 0 0 1.5px #fff;
   color: #fff;
   pointer-events: auto;

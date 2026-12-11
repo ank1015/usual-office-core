@@ -1,5 +1,5 @@
 @layer editor {
-  @scope (body.sheet-active) {
+  @scope (.uo-editor.sheet-active) {
     /* The red triangle in the top-right corner of a cell with a note, as Excel's. */
     .note-mark {
       position: absolute;

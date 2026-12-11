@@ -11,7 +11,7 @@
 .doc-help-dialog .x-dialog-header {
   margin-bottom: 12px;
   padding-bottom: 12px;
-  border-bottom: 1px solid var(--x-stroke-soft);
+  border-bottom: 1px solid var(--uo-x-stroke-soft);
 }
 
 .doc-help-body {
@@ -26,7 +26,7 @@
   gap: 2px;
   width: 152px;
   padding-right: 12px;
-  border-right: 1px solid var(--x-stroke-soft);
+  border-right: 1px solid var(--uo-x-stroke-soft);
 }
 
 .doc-help-groups button {
@@ -35,18 +35,18 @@
   border: 1px solid transparent;
   border-radius: 4px;
   background: none;
-  color: var(--x-text);
+  color: var(--uo-x-text);
   font: inherit;
   font-size: 13px;
   text-align: left;
 }
 
 .doc-help-groups button:hover {
-  background: var(--x-hover);
+  background: var(--uo-x-hover);
 }
 
 .doc-help-groups button[aria-selected='true'] {
-  border-color: var(--x-text);
+  border-color: var(--uo-x-text);
   background: none;
   color: #0f6cbd;
   font-weight: 600;
@@ -68,9 +68,9 @@
   height: 32px;
   margin-bottom: 4px;
   padding: 0 10px;
-  border: 1px solid var(--x-stroke);
+  border: 1px solid var(--uo-x-stroke);
   border-radius: 4px;
-  color: var(--x-icon);
+  color: var(--uo-x-icon);
 }
 
 .doc-help-search:focus-within {
@@ -108,7 +108,7 @@
   gap: 24px;
   min-height: 44px;
   padding: 8px 0;
-  border-bottom: 1px solid var(--x-stroke-soft);
+  border-bottom: 1px solid var(--uo-x-stroke-soft);
 }
 
 .doc-help-shortcuts > div:last-child {
@@ -146,13 +146,13 @@
   place-items: center;
   border-radius: 4px;
   background: #f0f0f0;
-  color: var(--x-text);
-  font: 600 11px var(--x-font);
+  color: var(--uo-x-text);
+  font: 600 11px var(--uo-x-font);
 }
 
 .doc-help-or,
 .doc-help-plus {
-  color: var(--x-icon);
+  color: var(--uo-x-icon);
   font-size: 11px;
 }
 
@@ -182,7 +182,7 @@
 .doc-whats-new-card {
   padding: 16px;
   border-radius: 8px;
-  background: var(--x-surface, #fff);
+  background: var(--uo-x-surface, #fff);
   box-shadow:
     0 0 2px rgb(0 0 0 / 12%),
     0 1px 2px rgb(0 0 0 / 10%);
@@ -218,7 +218,7 @@
 .doc-whats-new-card li {
   position: relative;
   padding-left: 14px;
-  color: var(--x-text);
+  color: var(--uo-x-text);
   font-size: 13px;
   line-height: 18px;
 }

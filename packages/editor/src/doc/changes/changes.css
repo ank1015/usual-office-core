@@ -16,11 +16,11 @@
   padding: 12px;
   border: 1px solid transparent;
   border-radius: 4px;
-  background: var(--x-surface);
+  background: var(--uo-x-surface);
   box-shadow:
     0 0 2px rgb(0 0 0 / 12%),
     0 1px 2px rgb(0 0 0 / 14%);
-  color: var(--x-text);
+  color: var(--uo-x-text);
   font: inherit;
   text-align: start;
 }
@@ -41,7 +41,7 @@ button.doc-change:focus-visible {
 }
 
 .doc-change-what {
-  color: var(--x-text-2);
+  color: var(--uo-x-text-2);
   font-size: 12px;
 }
 
@@ -57,7 +57,7 @@ button.doc-change:focus-visible {
 }
 
 .doc-change-text[data-gone] {
-  color: var(--x-text-3);
+  color: var(--uo-x-text-3);
   font-style: italic;
 }
 

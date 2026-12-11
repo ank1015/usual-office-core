@@ -1,62 +1,62 @@
 /* Open lookalikes of Excel's fonts, under the SIL Open Font License (licences beside them in
-   public/fonts): Carlito has Calibri's metrics, for the cells' default font; Selawik is
+   assets/fonts): Carlito has Calibri's metrics, for the cells' default font; Selawik is
    Microsoft's open stand-in for Segoe UI, for the editor's chrome. Each is also named by the
    font it stands in for (below), so that "Calibri" and "Segoe UI" work everywhere. */
 @font-face {
   font-family: Carlito;
-  src: url('/fonts/Carlito-Regular.woff') format('woff');
+  src: url('../assets/fonts/Carlito-Regular.woff') format('woff');
   font-weight: 400;
   font-style: normal;
   font-display: swap;
 }
 @font-face {
   font-family: Carlito;
-  src: url('/fonts/Carlito-Bold.woff') format('woff');
+  src: url('../assets/fonts/Carlito-Bold.woff') format('woff');
   font-weight: 700;
   font-style: normal;
   font-display: swap;
 }
 @font-face {
   font-family: Carlito;
-  src: url('/fonts/Carlito-Italic.woff') format('woff');
+  src: url('../assets/fonts/Carlito-Italic.woff') format('woff');
   font-weight: 400;
   font-style: italic;
   font-display: swap;
 }
 @font-face {
   font-family: Carlito;
-  src: url('/fonts/Carlito-BoldItalic.woff') format('woff');
+  src: url('../assets/fonts/Carlito-BoldItalic.woff') format('woff');
   font-weight: 700;
   font-style: italic;
   font-display: swap;
 }
 @font-face {
   font-family: Selawik;
-  src: url('/fonts/selawkl.woff2') format('woff2');
+  src: url('../assets/fonts/selawkl.woff2') format('woff2');
   font-weight: 300;
   font-display: swap;
 }
 @font-face {
   font-family: Selawik;
-  src: url('/fonts/selawksl.woff2') format('woff2');
+  src: url('../assets/fonts/selawksl.woff2') format('woff2');
   font-weight: 350;
   font-display: swap;
 }
 @font-face {
   font-family: Selawik;
-  src: url('/fonts/selawk.woff2') format('woff2');
+  src: url('../assets/fonts/selawk.woff2') format('woff2');
   font-weight: 400;
   font-display: swap;
 }
 @font-face {
   font-family: Selawik;
-  src: url('/fonts/selawksb.woff2') format('woff2');
+  src: url('../assets/fonts/selawksb.woff2') format('woff2');
   font-weight: 600;
   font-display: swap;
 }
 @font-face {
   font-family: Selawik;
-  src: url('/fonts/selawkb.woff2') format('woff2');
+  src: url('../assets/fonts/selawkb.woff2') format('woff2');
   font-weight: 700;
   font-display: swap;
 }
@@ -66,7 +66,7 @@
   font-family: Calibri;
   src:
     local('Calibri'),
-    url('/fonts/Carlito-Regular.woff') format('woff');
+    url('../assets/fonts/Carlito-Regular.woff') format('woff');
   font-weight: 400;
   font-style: normal;
   font-display: swap;
@@ -76,7 +76,7 @@
   src:
     local('Calibri Bold'),
     local('Calibri-Bold'),
-    url('/fonts/Carlito-Bold.woff') format('woff');
+    url('../assets/fonts/Carlito-Bold.woff') format('woff');
   font-weight: 700;
   font-style: normal;
   font-display: swap;
@@ -86,7 +86,7 @@
   src:
     local('Calibri Italic'),
     local('Calibri-Italic'),
-    url('/fonts/Carlito-Italic.woff') format('woff');
+    url('../assets/fonts/Carlito-Italic.woff') format('woff');
   font-weight: 400;
   font-style: italic;
   font-display: swap;
@@ -96,7 +96,7 @@
   src:
     local('Calibri Bold Italic'),
     local('Calibri-BoldItalic'),
-    url('/fonts/Carlito-BoldItalic.woff') format('woff');
+    url('../assets/fonts/Carlito-BoldItalic.woff') format('woff');
   font-weight: 700;
   font-style: italic;
   font-display: swap;
@@ -105,7 +105,7 @@
   font-family: 'Segoe UI';
   src:
     local('Segoe UI'),
-    url('/fonts/selawk.woff2') format('woff2');
+    url('../assets/fonts/selawk.woff2') format('woff2');
   font-weight: 400;
   font-display: swap;
 }
@@ -114,7 +114,7 @@
   src:
     local('Segoe UI Semibold'),
     local('SegoeUI-Semibold'),
-    url('/fonts/selawksb.woff2') format('woff2');
+    url('../assets/fonts/selawksb.woff2') format('woff2');
   font-weight: 600;
   font-display: swap;
 }
@@ -123,7 +123,7 @@
   src:
     local('Segoe UI Bold'),
     local('SegoeUI-Bold'),
-    url('/fonts/selawkb.woff2') format('woff2');
+    url('../assets/fonts/selawkb.woff2') format('woff2');
   font-weight: 700;
   font-display: swap;
 }
@@ -131,7 +131,7 @@
 /* Ellipsis comes from the bundled Inter face across UI font weights. */
 @font-face {
   font-family: 'UI Ellipsis';
-  src: url('/fonts/inter.woff2') format('woff2');
+  src: url('../assets/fonts/inter.woff2') format('woff2');
   font-weight: 100 900;
   font-display: swap;
   unicode-range: U+2026;

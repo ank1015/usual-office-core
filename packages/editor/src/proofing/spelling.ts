@@ -1,4 +1,4 @@
-// English word forms from SCOWL (see public/dictionaries/SCOWL-license.txt).
+// English word forms from SCOWL (see packages/editor/assets/dictionaries/SCOWL-license.txt).
 // Each line contains a frequency band (ranks 1, 2–3, 4–7, …) derived from
 // Chromium's bundled zxcvbn English Wikipedia frequency list.
 import common from './common-words.txt?raw';

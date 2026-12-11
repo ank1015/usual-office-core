@@ -74,8 +74,8 @@ A chart's data is either its own or linked:
 
 ### SLIDES-CHART-004: Charts in the editor
 
-The painter draws a chart item from its spec and data (`apps/web/src/slides/charts/
-paintChart.ts`, drawing what the sheets chart painter draws for these kinds), in the theme's
+The painter draws a chart item from its spec and data (`packages/editor/src/slides/
+charts/paintChart.ts`, drawing what the sheets chart painter draws for these kinds), in the theme's
 accents and body font, at the item's size. Thumbnails, PNG and PDF draw it the same way.
 
 PowerPoint for the web keeps a new chart's data in a linked Excel workbook that it makes and

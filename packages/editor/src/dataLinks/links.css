@@ -48,7 +48,7 @@ dialog.x-dialog.ribbon-dialog.link-edit-dialog {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  border: 1px solid var(--x-stroke);
+  border: 1px solid var(--uo-x-stroke);
   border-radius: 4px;
   overflow: hidden;
 }
@@ -62,8 +62,8 @@ dialog.x-dialog.ribbon-dialog.link-edit-dialog {
   padding: 0 8px;
 }
 .link-edit-head {
-  border-bottom: 1px solid var(--x-stroke-soft);
-  color: var(--x-text-2);
+  border-bottom: 1px solid var(--uo-x-stroke-soft);
+  color: var(--uo-x-text-2);
   font-weight: 600;
 }
 .link-edit-box {
@@ -72,7 +72,7 @@ dialog.x-dialog.ribbon-dialog.link-edit-dialog {
   outline: none;
 }
 .link-edit-row {
-  color: var(--x-text);
+  color: var(--uo-x-text);
   cursor: default;
 }
 .link-edit-head > span,
@@ -83,16 +83,16 @@ dialog.x-dialog.ribbon-dialog.link-edit-dialog {
   white-space: nowrap;
 }
 .link-edit-row:hover {
-  background: var(--x-hover);
+  background: var(--uo-x-hover);
 }
 .link-edit-row[aria-selected='true'] {
   background: #cfe4fa;
 }
 .sheet-active .link-edit-row[aria-selected='true'] {
-  background: var(--x-green-soft);
+  background: var(--uo-x-green-soft);
 }
 .link-edit-box:focus-visible .link-edit-row[data-active] {
-  outline: 1px dashed var(--x-text-3);
+  outline: 1px dashed var(--uo-x-text-3);
   outline-offset: -2px;
 }
 .link-edit-status {
@@ -102,7 +102,7 @@ dialog.x-dialog.ribbon-dialog.link-edit-dialog {
   min-width: 0;
 }
 .link-edit-status[data-broken] {
-  color: var(--x-red);
+  color: var(--uo-x-red);
 }
 .link-edit-status .x-icon {
   flex: none;
@@ -117,20 +117,20 @@ dialog.link-edit-dialog .link-edit-actions button {
   width: 100%;
   height: 32px;
   padding: 0 12px;
-  border: 1px solid var(--x-stroke);
+  border: 1px solid var(--uo-x-stroke);
   border-radius: 4px;
-  background: var(--x-surface);
-  color: var(--x-text);
+  background: var(--uo-x-surface);
+  color: var(--uo-x-text);
   font: inherit;
   font-weight: 600;
   white-space: nowrap;
 }
 dialog.link-edit-dialog .link-edit-actions button:hover:not(:disabled) {
   border-color: #c7c7c7;
-  background: var(--x-hover);
+  background: var(--uo-x-hover);
 }
 dialog.link-edit-dialog .link-edit-actions button:disabled {
-  color: var(--x-disabled);
+  color: var(--uo-x-disabled);
   opacity: 1;
 }
 @media print {

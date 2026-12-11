@@ -49,6 +49,7 @@ import {
   renameGroup,
   ungroup,
 } from '@usual-office/session/indexeddb';
+import { spriteHref } from '../ui/assets.ts';
 
 const report = (e: unknown) => showToast(e instanceof Error ? e.message : String(e));
 /** A tab's icon in the tab list and its menus. */
@@ -697,7 +698,7 @@ export const DocumentTabs = memo(function DocumentTabs({
               <Icon icon={tabIcon(d)} size={14} />
               {d.sheet && protectedSheets.includes(d.sheet) && (
                 <svg width="13" height="13" role="img" aria-label="Protected sheet">
-                  <use href="/sheet/ribbon-protection.svg#lock" />
+                  <use href={spriteHref('protection:lock')} />
                 </svg>
               )}
               <span className="workbook-tab-name" data-name={d.name}>

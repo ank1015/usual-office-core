@@ -31,7 +31,7 @@
 
 .editor .cv-ed-code:focus,
 .cv-ed-code:focus {
-  border-color: var(--cv-accent, #7719aa);
+  border-color: var(--uo-cv-accent, #7719aa);
   outline: none;
   background: #fff;
 }
@@ -49,7 +49,7 @@
 
 .cv-de-note {
   padding: 8px 16px;
-  border-bottom: 1px solid var(--cv-ui-line, #e6e6e6);
+  border-bottom: 1px solid var(--uo-cv-ui-line, #e6e6e6);
   color: var(--uo-text-muted);
   font-size: 11px;
 }
@@ -189,7 +189,7 @@
 }
 
 .cv-de-slider input[type='range']:focus-visible::-webkit-slider-thumb {
-  box-shadow: 0 0 0 2px var(--cv-accent, #7719aa);
+  box-shadow: 0 0 0 2px var(--uo-cv-accent, #7719aa);
 }
 
 /* The 3 × 3 alignment of auto layout: dots, the chosen one a bar in the accent. */
@@ -235,7 +235,7 @@
   width: 10px;
   height: 3px;
   border-radius: 1px;
-  background: var(--cv-accent, #7719aa);
+  background: var(--uo-cv-accent, #7719aa);
 }
 
 .cv-de-stack {
@@ -268,7 +268,7 @@
 .cv-de-tokened > .cv-de-token-button[aria-expanded='true'] {
   opacity: 1;
   pointer-events: auto;
-  background: var(--cv-ui-fill, #f5f5f5);
+  background: var(--uo-cv-ui-fill, #f5f5f5);
 }
 
 /* A narrow field (the four sides of padding) is mostly its number, so the button, over it, shows
@@ -333,7 +333,7 @@
 }
 
 .cv-de-menu-select:has(> button:focus-visible) {
-  border-color: var(--cv-accent, #7719aa);
+  border-color: var(--uo-cv-accent, #7719aa);
 }
 
 /* The font picker (FontPicker): a search field over a list drawn as it scrolls. */
@@ -395,7 +395,7 @@
 }
 
 .cv-de-font-option[data-active] {
-  background: var(--cv-accent-soft, #f3eaf8);
+  background: var(--uo-cv-accent-soft, #f3eaf8);
 }
 
 .cv-de-font-check {

@@ -15,10 +15,10 @@
   padding: 0;
   border: 0;
   background: #f5f5f5;
-  color: var(--x-text);
-  font-family: var(--x-font);
+  color: var(--uo-x-text);
+  font-family: var(--uo-x-font);
   font-size: 14px;
-  animation: x-fade-in var(--x-fast) linear;
+  animation: x-fade-in var(--uo-x-fast) linear;
 }
 
 /* The top bar stays in sight, as Excel's. */
@@ -43,13 +43,13 @@
   border: 1px solid transparent;
   border-radius: 4px;
   background: transparent;
-  color: var(--x-text);
+  color: var(--uo-x-text);
   font: inherit;
   font-size: 14px;
 }
 
 .x-print-back:hover {
-  background: var(--x-pressed);
+  background: var(--uo-x-pressed);
 }
 
 .x-print-body {
@@ -76,7 +76,7 @@
   flex: none;
   overflow: hidden;
   background: #fff;
-  box-shadow: var(--x-shadow-card);
+  box-shadow: var(--uo-x-shadow-card);
 }
 
 .x-print-empty {
@@ -88,7 +88,7 @@
 
 .x-print-empty p {
   margin: 0;
-  color: var(--x-text);
+  color: var(--uo-x-text);
   font-size: 14px;
 }
 
@@ -97,7 +97,7 @@
   flex: none;
   align-items: center;
   gap: 6px;
-  color: var(--x-text-2);
+  color: var(--uo-x-text-2);
 }
 
 .x-print-nav-button {
@@ -108,32 +108,32 @@
   border: 0;
   border-radius: 4px;
   background: transparent;
-  color: var(--x-icon);
+  color: var(--uo-x-icon);
 }
 
 .x-print-nav-button:hover:not(:disabled) {
-  background: var(--x-pressed);
+  background: var(--uo-x-pressed);
 }
 
 .x-print-nav-button:disabled {
-  color: var(--x-disabled);
+  color: var(--uo-x-disabled);
 }
 
 .x-print-page-box {
   width: 40px;
   height: 28px;
   padding: 0 4px;
-  border: 1px solid var(--x-stroke);
-  border-bottom-color: var(--x-text-3);
+  border: 1px solid var(--uo-x-stroke);
+  border-bottom-color: var(--uo-x-text-3);
   border-radius: 4px;
   background: #fff;
-  color: var(--x-text);
+  color: var(--uo-x-text);
   font: inherit;
   text-align: center;
 }
 
 .x-print-page-box:focus {
-  border-bottom: 2px solid var(--x-green);
+  border-bottom: 2px solid var(--uo-x-green);
 }
 
 .x-print-settings {
@@ -171,24 +171,24 @@
   border: 1px solid #9e9d9b;
   border-radius: 4px;
   background: #fff;
-  color: var(--x-text);
+  color: var(--uo-x-text);
   font: inherit;
   font-size: 12px;
 }
 
 .x-print-button:hover:not(:disabled) {
-  background: var(--x-hover);
+  background: var(--uo-x-hover);
 }
 
 .x-print-button:active:not(:disabled) {
-  background: var(--x-pressed);
+  background: var(--uo-x-pressed);
 }
 
 .x-print-button:disabled {
-  border-color: var(--x-stroke);
+  border-color: var(--uo-x-stroke);
   background: #f0efed;
-  color: var(--x-disabled);
-  --x-icon-accent: var(--x-disabled);
+  color: var(--uo-x-disabled);
+  --uo-x-icon-accent: var(--uo-x-disabled);
 }
 
 .x-printer-side {
@@ -202,7 +202,7 @@
   display: flex;
   gap: 4px;
   margin: 0;
-  color: var(--x-text-2);
+  color: var(--uo-x-text-2);
   font-size: 11px;
   line-height: 14px;
 }
@@ -217,7 +217,7 @@
   padding: 4px 12px 12px;
   border-radius: 6px;
   background: #fff;
-  box-shadow: var(--x-shadow-card);
+  box-shadow: var(--uo-x-shadow-card);
 }
 
 .x-print-card-title {
@@ -237,7 +237,7 @@
   border: 0;
   border-radius: 4px;
   background: transparent;
-  color: var(--x-text);
+  color: var(--uo-x-text);
   font: inherit;
   text-align: left;
 }
@@ -274,10 +274,10 @@
   height: 32px;
   padding: 0 8px 0 10px;
   border: 1px solid transparent;
-  border-bottom-color: var(--x-text-3);
+  border-bottom-color: var(--uo-x-text-3);
   border-radius: 4px;
   background: #f5f5f5;
-  color: var(--x-text);
+  color: var(--uo-x-text);
   font: inherit;
   font-size: 14px;
   text-align: left;
@@ -338,7 +338,7 @@
   width: 16px;
   height: 16px;
   margin: 0;
-  accent-color: var(--x-green);
+  accent-color: var(--uo-x-green);
 }
 
 .x-print-input {
@@ -346,20 +346,20 @@
   min-width: 0;
   height: 32px;
   padding: 0 8px;
-  border: 1px solid var(--x-stroke);
-  border-bottom-color: var(--x-text-3);
+  border: 1px solid var(--uo-x-stroke);
+  border-bottom-color: var(--uo-x-text-3);
   border-radius: 4px;
   background: #fff;
-  color: var(--x-text);
+  color: var(--uo-x-text);
   font: inherit;
 }
 
 .x-print-input:focus {
-  border-bottom: 2px solid var(--x-green);
+  border-bottom: 2px solid var(--uo-x-green);
 }
 
 .x-print-input[aria-invalid] {
-  border-bottom: 2px solid var(--x-red);
+  border-bottom: 2px solid var(--uo-x-red);
 }
 
 .x-print-sections {
@@ -385,16 +385,16 @@
 .x-print-code {
   height: 26px;
   padding: 0 8px;
-  border: 1px solid var(--x-stroke);
+  border: 1px solid var(--uo-x-stroke);
   border-radius: 4px;
   background: #fff;
-  color: var(--x-text);
+  color: var(--uo-x-text);
   font: inherit;
   font-size: 12px;
 }
 
 .x-print-code:hover {
-  background: var(--x-hover);
+  background: var(--uo-x-hover);
 }
 
 .x-print-dialog-grid {
@@ -419,8 +419,8 @@
   width: 64px;
   height: 32px;
   padding: 0 8px;
-  border: 1px solid var(--x-stroke);
-  border-bottom-color: var(--x-text-3);
+  border: 1px solid var(--uo-x-stroke);
+  border-bottom-color: var(--uo-x-text-3);
   border-radius: 4px;
   font: inherit;
 }

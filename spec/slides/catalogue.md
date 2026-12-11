@@ -231,7 +231,7 @@ Then agents can invent effects while the slides stay ordinary and editable.
    list: geometry paths, fills, pictures, positioned text lines. One painter draws that list
    into a 2D canvas (editor, thumbnails, PNG, PDF), which the show uploads as a WebGL texture
    (transitions, video).
-   Text is measured the way the docs engine measures it (`apps/web/src/doc/lineMetrics.ts`).
+   Text is measured the way the docs engine measures it (`packages/editor/src/doc/lineMetrics.ts`).
    This is what makes frames deterministic and lets transitions work on textures.
 4. **Reuse.** `crates/ooxml` for zip and XML. The DrawingML readers and writers in the docx and
    xlsx code move into a shared crate, so shapes match across tabs. Charts come from the sheets

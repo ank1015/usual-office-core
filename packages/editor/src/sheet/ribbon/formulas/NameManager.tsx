@@ -25,6 +25,7 @@ import { Icon } from '../../../editor/ribbon/Icon.tsx';
 import { Dropdown, MenuEntries, useDropdown } from '../../../editor/ribbon/menu.tsx';
 import { openDialog, openPane } from '../hosts.tsx';
 import { RibbonDialog } from '../RibbonDialog.tsx';
+import { spriteHref } from '../../../ui/assets.ts';
 
 /** Opens Name Manager: its list, or with `define`, the form for a new name. */
 export function openNameManager(define = false) {
@@ -190,7 +191,7 @@ function NameManager({ initialQuery }: { initialQuery: string }) {
       <div className="x-names-empty">
         <strong>Defined names appear here</strong>
         <svg width="120" height="112" aria-hidden="true">
-          <use href="/sheet/ribbon-formulas.svg#names-empty" />
+          <use href={spriteHref('formulas:names-empty')} />
         </svg>
         <p>
           Use the Name Manager to work with all the defined names and table names in a workbook.

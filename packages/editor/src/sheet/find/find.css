@@ -1,10 +1,10 @@
 @layer editor {
-  @scope (body.sheet-active) {
+  @scope (.uo-editor.sheet-active) {
     .sheet-dialog {
       padding: 0;
-      border: 1px solid var(--line);
+      border: 1px solid var(--uo-line);
       border-radius: 4px;
-      color: var(--ink);
+      color: var(--uo-ink);
       font-size: 13px;
       box-shadow: 0 8px 28px rgb(0 0 0 / 14%);
     }
@@ -30,29 +30,29 @@
     .print-view button {
       height: 32px;
       padding: 0 16px;
-      border: 1px solid var(--line);
+      border: 1px solid var(--uo-line);
       border-radius: 4px;
       background: white;
-      color: var(--accent);
+      color: var(--uo-tab-accent);
       font-weight: 500;
     }
 
     .sheet-dialog button:not(.sheet-tool):not(:disabled):hover,
     .print-view button:not(:disabled):hover {
-      background: var(--accent-soft);
+      background: var(--uo-tab-accent-soft);
     }
 
     .sheet-dialog button:disabled,
     .print-view button:disabled {
-      color: var(--muted);
+      color: var(--uo-muted);
       opacity: 0.55;
       cursor: default;
     }
 
     .sheet-dialog button.primary,
     .print-view button.primary {
-      border-color: var(--accent);
-      background: var(--accent);
+      border-color: var(--uo-tab-accent);
+      background: var(--uo-tab-accent);
       color: white;
     }
 
@@ -102,7 +102,7 @@
       inset: auto 8px 0;
       height: 2px;
       border-radius: 2px;
-      background: var(--accent);
+      background: var(--uo-tab-accent);
       content: '';
     }
 
@@ -123,21 +123,21 @@
       width: 100%;
       min-height: 32px;
       padding: 0 10px;
-      border: 1px solid var(--x-stroke);
+      border: 1px solid var(--uo-x-stroke);
       border-radius: 4px;
       font: inherit;
       color: inherit;
-      background: var(--x-surface);
+      background: var(--uo-x-surface);
     }
 
     .find-body input:not([type='checkbox']):focus {
-      border-bottom: 2px solid var(--accent);
+      border-bottom: 2px solid var(--uo-tab-accent);
       outline: none;
     }
 
     .sheet-dialog .find-hint {
       margin: 5px 0 0;
-      color: var(--muted);
+      color: var(--uo-muted);
       font-size: 12px;
       line-height: 16px;
     }
@@ -147,7 +147,7 @@
       width: auto;
       height: auto;
       padding: 0;
-      color: var(--accent);
+      color: var(--uo-tab-accent);
       font: inherit;
     }
 
@@ -206,7 +206,7 @@
     .print-check input,
     .print-radios input {
       margin: 0;
-      accent-color: var(--accent);
+      accent-color: var(--uo-tab-accent);
     }
 
     .find-checks input {
@@ -221,13 +221,13 @@
       margin: 0;
       padding: 8px 12px;
       border-radius: 4px;
-      background: var(--x-hover);
+      background: var(--uo-x-hover);
       overflow-wrap: anywhere;
     }
 
     .find-message[data-success] {
-      background: var(--accent-soft);
-      color: var(--accent);
+      background: var(--uo-tab-accent-soft);
+      color: var(--uo-tab-accent);
     }
 
     dialog.sheet-dialog.find-dialog .find-buttons {
@@ -266,7 +266,7 @@
       top: 0;
       z-index: 1;
       border-radius: 4px;
-      background: color-mix(in srgb, var(--accent) 20%, var(--x-surface));
+      background: color-mix(in srgb, var(--uo-tab-accent) 20%, var(--uo-x-surface));
       font-weight: 600;
     }
 
@@ -280,17 +280,17 @@
     }
 
     .find-result-scroll tbody tr {
-      background: var(--x-hover);
+      background: var(--uo-x-hover);
       cursor: pointer;
     }
 
     .find-result-scroll tbody tr:nth-child(even) {
-      background: color-mix(in srgb, var(--x-hover) 55%, var(--x-surface));
+      background: color-mix(in srgb, var(--uo-x-hover) 55%, var(--uo-x-surface));
     }
 
     .find-result-scroll tbody tr:hover,
     .find-result-scroll tbody tr:focus-within {
-      background: var(--accent-soft);
+      background: var(--uo-tab-accent-soft);
     }
 
     .find-result-scroll .find-result-cell {

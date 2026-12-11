@@ -132,7 +132,7 @@ no Header and Footer dialog.
   tab kept: a search box, the categories as chips with a › to scroll them, and a grid of icon
   tiles; clicking tiles selects them, and Insert adds each as an SVG picture 96 × 96 px in the
   theme's text colour, side by side in the slide's middle, as one undo step; Cancel closes it.
-  The icons are the app's own (`apps/web/src/slides/insert/icons.ts`), drawn for it and licensed
+  The icons are the app's own (`packages/editor/src/slides/insert/icons.ts`), drawn for it and licensed
   as the app is.
 - Chart ⌄ (`114-` to `117-insert-chart-gallery-*.png`) shows its groups as tiles named in their
   tooltips: Column (Clustered, Stacked, 100% Stacked), Line (Line, Stacked Line, 100% Stacked

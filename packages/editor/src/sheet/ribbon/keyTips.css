@@ -23,13 +23,13 @@
   padding-inline: 3px;
   transform: translateX(-50%);
   border-radius: 2px;
-  background: var(--x-text);
-  color: var(--x-surface);
-  font: 400 11px/16px var(--x-font);
+  background: var(--uo-x-text);
+  color: var(--uo-x-surface);
+  font: 400 11px/16px var(--uo-x-font);
 }
 
 .x-ribbon-area:has(.sheet-key-tips[data-level='root']:popover-open) .x-tab[aria-selected='true'] {
-  outline: 1px solid var(--x-text);
+  outline: 1px solid var(--uo-x-text);
   outline-offset: -2px;
 }
 

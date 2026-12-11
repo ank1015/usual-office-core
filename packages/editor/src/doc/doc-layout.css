@@ -16,7 +16,7 @@
 
 .doc-layout-icon {
   display: flex;
-  color: var(--x-text-2);
+  color: var(--uo-x-text-2);
 }
 
 .doc-layout-icon[data-mirrored] {
@@ -41,7 +41,7 @@
   align-items: center;
   height: 28px;
   padding-inline: 5px 13px;
-  border: 1px solid var(--x-stroke);
+  border: 1px solid var(--uo-x-stroke);
   border-radius: 4px;
 }
 
@@ -84,7 +84,7 @@
 }
 
 .doc-layout-stepper > button:hover:not(:disabled) {
-  background: var(--x-hover);
+  background: var(--uo-x-hover);
 }
 
 .doc-layout-stepper > button > span {
@@ -118,7 +118,7 @@
   display: flex;
   gap: 16px;
   padding: 6px 10px;
-  border: 1px solid var(--x-stroke);
+  border: 1px solid var(--uo-x-stroke);
   accent-color: #0f6cbd;
 }
 
@@ -141,11 +141,11 @@
   top: 112px;
   margin: 0;
   padding: 8px 12px;
-  border: 1px solid var(--x-stroke);
+  border: 1px solid var(--uo-x-stroke);
   border-radius: 4px;
-  box-shadow: var(--x-shadow-card);
-  background: var(--x-surface);
-  color: var(--x-red);
+  box-shadow: var(--uo-x-shadow-card);
+  background: var(--uo-x-surface);
+  color: var(--uo-x-red);
 }
 
 .doc-page-border-dialog .ribbon-dialog-fields {
@@ -171,7 +171,7 @@
 .doc-page-border-sample {
   height: 125px;
   padding: 10px;
-  border: 1px solid var(--x-stroke);
+  border: 1px solid var(--uo-x-stroke);
   background: white;
 }
 
@@ -180,7 +180,7 @@
 }
 
 .doc-page-border-options {
-  border: 1px solid var(--x-stroke);
+  border: 1px solid var(--uo-x-stroke);
 }
 
 /* Page Borders' edges, as Word's: the box and each edge in a row, pressed when drawn. */
@@ -197,5 +197,5 @@
 }
 
 .doc-border-edges .x-btn[aria-pressed='true'] {
-  background: var(--x-checked);
+  background: var(--uo-x-checked);
 }

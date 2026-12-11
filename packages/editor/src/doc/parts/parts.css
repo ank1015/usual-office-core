@@ -37,10 +37,10 @@
 .doc-close-margin button {
   cursor: pointer;
   padding: 5px 10px;
-  border: 1px solid var(--x-stroke);
+  border: 1px solid var(--uo-x-stroke);
   border-radius: 4px;
-  background: var(--x-surface);
-  color: var(--x-text);
+  background: var(--uo-x-surface);
+  color: var(--uo-x-text);
 }
 .doc-footnote {
   pointer-events: none;
@@ -129,7 +129,7 @@
   pointer-events: none;
   user-select: none;
   color: #666;
-  font: 11px/1.4 var(--x-font);
+  font: 11px/1.4 var(--uo-x-font);
 }
 .doc-break-marker::before {
   content: attr(aria-label);
@@ -141,7 +141,7 @@
 }
 
 .doc-print-page {
-  --doc-screen: 0;
+  --uo-doc-screen: 0;
 }
 
 .doc-section-break {

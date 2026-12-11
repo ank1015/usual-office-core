@@ -39,6 +39,7 @@ import { finishPath, penHover, penPress } from './pen.ts';
 import { Rulers } from './Rulers.tsx';
 import { pixelGridStrength, RULER_SIZE } from './rulers.ts';
 import { held, useHeld } from './held.ts';
+import { spriteHref } from '../../ui/assets.ts';
 
 /**
  * Whether an event is the stage's own, not that of a menu or dialog its overlays opened. A
@@ -875,7 +876,7 @@ function Label({
         <>
           {frame.locked ? (
             <svg className="x-icon" width={12} height={12} aria-label="Locked" role="img">
-              <use href="/ribbon-canvas.svg#lock" />
+              <use href={spriteHref('canvas:lock')} />
             </svg>
           ) : null}
           <span>{frame.name}</span>

@@ -23,7 +23,7 @@
   padding: 0;
   border: 2px solid #fff;
   border-radius: 14px 14px 14px 2px;
-  background: var(--cv-accent, #7719aa);
+  background: var(--uo-cv-accent, #7719aa);
   box-shadow: 0 1px 4px rgb(0 0 0 / 0.25);
   color: #fff;
   font: 600 11px/1 var(--cv-font, system-ui, sans-serif);
@@ -36,7 +36,7 @@
 .cm-pin[aria-expanded='true'],
 .cm-pin:hover {
   box-shadow:
-    0 0 0 2px var(--cv-accent, #7719aa),
+    0 0 0 2px var(--uo-cv-accent, #7719aa),
     0 2px 8px rgb(0 0 0 / 0.25);
 }
 
@@ -50,7 +50,7 @@
 }
 
 .cm-pin:focus-visible {
-  outline: 2px solid var(--cv-accent, #7719aa);
+  outline: 2px solid var(--uo-cv-accent, #7719aa);
   outline-offset: 2px;
 }
 
@@ -230,12 +230,12 @@
 }
 
 .cm-reply:focus-within {
-  border-color: var(--cv-accent, #7719aa);
+  border-color: var(--uo-cv-accent, #7719aa);
   background: #fff;
 }
 
 .cm-send {
-  color: var(--cv-accent, #7719aa);
+  color: var(--uo-cv-accent, #7719aa);
 }
 
 /* The pane. */
@@ -273,7 +273,7 @@
 }
 
 .cm-row-main:focus-visible {
-  outline: 2px solid var(--cv-accent, #7719aa);
+  outline: 2px solid var(--uo-cv-accent, #7719aa);
   outline-offset: -2px;
 }
 

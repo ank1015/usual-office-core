@@ -1,6 +1,6 @@
 import { lazy, Suspense, useSyncExternalStore } from 'react';
 
-import { hrefOf, WorkbookEditor } from '@usual-office/editor';
+import { googleFonts, hrefOf, WorkbookEditor, type EditorServices } from '@usual-office/editor';
 import { HomeShellSkeleton } from '@usual-office/editor';
 import { isUpgradeBlocked, subscribeToUpgrade } from '@usual-office/session/indexeddb';
 
@@ -13,6 +13,8 @@ const Workspace = lazy(() =>
 const open = (book: string, id?: string) =>
   navigate({ page: 'doc', book, ...(id !== undefined && { id }) });
 const href = (book: string) => hrefOf({ page: 'doc', book });
+// The app offers Google Fonts; a person can still turn their download off in File > Options.
+const services: EditorServices = { fonts: googleFonts() };
 
 export function App() {
   const route = useRoute();
@@ -20,7 +22,7 @@ export function App() {
   return (
     <>
       {blocked && (
-        <p role="alert" className="error">
+        <p role="alert" className="app-alert">
           Close other Usual Office tabs and installed app windows, or reload them, to finish
           updating. This page will continue automatically.
         </p>
@@ -35,6 +37,7 @@ export function App() {
           key={route.book}
           book={route.book}
           tab={tabOf(route)}
+          services={services}
           onTabChange={(address) => navigate({ page: 'doc', ...address })}
           onOpenWorkbook={(book, address) => navigate({ page: 'doc', ...address, book })}
           onClose={() => navigate({ page: 'workspace' })}

@@ -1,5 +1,5 @@
 @layer editor {
-  @scope (body.sheet-active) {
+  @scope (.uo-editor.sheet-active) {
     /* Tables: the header band and row colours, the cells of typed columns, the name tab, and the
    tables' menus and dialogs. */
 
@@ -13,7 +13,7 @@
     }
 
     .grid-cell.table-cell[aria-selected='true'] {
-      background: color-mix(in srgb, var(--table-fill), var(--accent) 10%);
+      background: color-mix(in srgb, var(--table-fill), var(--uo-tab-accent) 10%);
     }
 
     /* The active cell keeps its fill, as in Excel: its text stays readable on it. */
@@ -137,15 +137,15 @@
       flex-direction: column;
       gap: 6px;
       margin: 0 0 14px;
-      color: var(--muted, #5f6368);
+      color: var(--uo-muted, #5f6368);
       font-size: 12px;
     }
 
     .table-field input {
       padding: 7px 8px;
-      border: 1px solid var(--line);
+      border: 1px solid var(--uo-line);
       border-radius: 4px;
-      color: var(--ink);
+      color: var(--uo-ink);
       font: inherit;
       font-size: 13px;
     }
@@ -174,7 +174,7 @@
     }
 
     .sheet-dialog.table-dialog button.table-color[aria-checked='true'] {
-      outline: 2px solid var(--ink);
+      outline: 2px solid var(--uo-ink);
       outline-offset: 1px;
     }
 
@@ -197,7 +197,7 @@
     .table-option input {
       flex: 1;
       padding: 6px 8px;
-      border: 1px solid var(--line);
+      border: 1px solid var(--uo-line);
       border-radius: 4px;
       font: inherit;
     }
@@ -217,23 +217,23 @@
       border: 0;
       border-radius: 4px;
       background: none;
-      color: var(--muted, #5f6368);
+      color: var(--uo-muted, #5f6368);
       font: inherit;
     }
 
     .sheet-dialog.table-dialog button.table-option-remove:hover,
     .sheet-dialog.table-dialog button.table-add-option:hover {
-      background: var(--hover);
+      background: var(--uo-hover);
     }
 
     .sheet-dialog.table-dialog button.table-add-option {
-      color: var(--accent);
+      color: var(--uo-tab-accent);
     }
   }
 
-  @scope (body.sheet-active) {
+  @scope (.uo-editor.sheet-active) {
     .x-contextual-tab {
-      color: var(--x-green, #107c41);
+      color: var(--uo-x-green, #107c41);
     }
     .table-design-name {
       display: flex;
@@ -374,7 +374,7 @@
     }
   }
 
-  @scope (body.sheet-active) {
+  @scope (.uo-editor.sheet-active) {
     .grid-column-header[data-table-heading] {
       justify-content: start;
       padding-inline-start: 4px;
@@ -394,7 +394,7 @@
     }
   }
 
-  @scope (body.sheet-active) {
+  @scope (.uo-editor.sheet-active) {
     :scope .sheet-dialog.x-dialog.create-table-dialog {
       position: fixed;
       inset: 0;

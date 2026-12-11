@@ -1,5 +1,5 @@
 @layer editor {
-  @scope (body.sheet-active) {
+  @scope (.uo-editor.sheet-active) {
     /* The Insert tab: its chart buttons and galleries, its dialogs and the PivotTable Fields pane,
    and the objects it puts over the cells (drawings, PivotTable reports, slicers). Colours and
    motion are excel.css's tokens. */
@@ -59,15 +59,15 @@
     .insert-link-target input[type='radio'] {
       width: 18px;
       height: 18px;
-      accent-color: var(--x-green);
+      accent-color: var(--uo-x-green);
     }
 
     .insert-link-target input:not([type='radio']) {
       min-width: 0;
       height: 32px;
       padding-inline: 8px;
-      border: 1px solid var(--x-stroke);
-      background: var(--x-surface);
+      border: 1px solid var(--uo-x-stroke);
+      background: var(--uo-x-surface);
       font: inherit;
     }
 
@@ -91,7 +91,7 @@
       height: 28px;
       min-height: 28px;
       padding: 0;
-      color: var(--x-text-2);
+      color: var(--uo-x-text-2);
     }
 
     .insert-chart-gallery {
@@ -143,7 +143,7 @@
       width: 16px;
       height: 16px;
       margin: 0;
-      accent-color: var(--x-green);
+      accent-color: var(--uo-x-green);
     }
 
     .editor .x-dialog.sheet-dialog.insert-value-field-dialog {
@@ -239,7 +239,7 @@
     }
 
     .editor .insert-value-field-dialog .x-dialog-header h2 {
-      color: var(--x-text);
+      color: var(--uo-x-text);
       font-size: 15px;
       font-weight: 500;
     }
@@ -260,7 +260,7 @@
 
     /* Excel's: the chosen tab in green, its name not bold; Custom Name on one line. */
     .insert-value-field-dialog .insert-tabs button[aria-selected='true'] {
-      color: var(--x-green);
+      color: var(--uo-x-green);
       font-weight: 400;
     }
 
@@ -294,7 +294,7 @@
       display: flex;
       gap: 16px;
       margin: 8px 0 12px;
-      border-bottom: 1px solid var(--x-stroke-soft);
+      border-bottom: 1px solid var(--uo-x-stroke-soft);
     }
 
     .insert-tabs button {
@@ -302,20 +302,20 @@
       border: 0;
       border-bottom: 3px solid transparent;
       background: none;
-      color: var(--x-text-2);
+      color: var(--uo-x-text-2);
       font: inherit;
     }
 
     .insert-tabs button[aria-selected='true'] {
-      border-bottom-color: var(--x-green);
-      color: var(--x-text);
+      border-bottom-color: var(--uo-x-green);
+      color: var(--uo-x-text);
       font-weight: 600;
     }
 
     .insert-listbox {
       max-height: 200px;
       overflow: auto;
-      border: 1px solid var(--x-stroke);
+      border: 1px solid var(--uo-x-stroke);
       border-radius: 4px;
     }
 
@@ -325,11 +325,11 @@
     }
 
     .insert-listbox [role='option']:hover {
-      background: var(--x-hover);
+      background: var(--uo-x-hover);
     }
 
     .insert-listbox [role='option'][aria-selected='true'] {
-      background: var(--x-green-soft);
+      background: var(--uo-x-green-soft);
     }
 
     /* ─── PivotTable Fields pane ────────────────────────────────────────────────────────────── */
@@ -367,7 +367,7 @@
 
     .pivot-fields-caption {
       margin: 4px 0 0;
-      color: var(--x-text-2);
+      color: var(--uo-x-text-2);
     }
 
     .pivot-fields-search {
@@ -375,10 +375,10 @@
       align-items: center;
       gap: 6px;
       padding: 0 8px;
-      border: 1px solid var(--x-stroke);
-      border-bottom-color: var(--x-text-3);
+      border: 1px solid var(--uo-x-stroke);
+      border-bottom-color: var(--uo-x-text-3);
       border-radius: 4px;
-      color: var(--x-text-3);
+      color: var(--uo-x-text-3);
     }
 
     .editor .x-pane .pivot-fields .pivot-fields-search > input {
@@ -396,7 +396,7 @@
       margin: 0;
       padding: 4px 0;
       overflow: auto;
-      border: 1px solid var(--x-stroke-soft);
+      border: 1px solid var(--uo-x-stroke-soft);
       border-radius: 4px;
       list-style: none;
     }
@@ -409,14 +409,14 @@
     }
 
     .pivot-field-list li:hover {
-      background: var(--x-hover);
+      background: var(--uo-x-hover);
     }
 
     .pivot-field-list input {
       width: 16px;
       height: 16px;
       margin: 0;
-      accent-color: var(--x-green);
+      accent-color: var(--uo-x-green);
     }
 
     .pivot-areas {
@@ -433,7 +433,7 @@
     }
 
     .pivot-area[data-over] {
-      border-color: var(--x-green);
+      border-color: var(--uo-x-green);
       background: rgb(16 124 65 / 5%);
     }
 
@@ -451,7 +451,7 @@
       min-height: 36px;
       margin: 0;
       padding: 2px;
-      border: 1px solid var(--x-stroke);
+      border: 1px solid var(--uo-x-stroke);
       border-radius: 2px;
       list-style: none;
     }
@@ -461,9 +461,9 @@
       align-items: center;
       margin-bottom: 4px;
       padding-left: 8px;
-      border: 1px solid var(--x-stroke);
+      border: 1px solid var(--uo-x-stroke);
       border-radius: 4px;
-      background: var(--x-surface);
+      background: var(--uo-x-surface);
       cursor: grab;
     }
 
@@ -487,7 +487,7 @@
     }
 
     .pivot-chip > button:hover {
-      background: var(--x-hover);
+      background: var(--uo-x-hover);
     }
 
     .pivot-field-list > li {
@@ -515,14 +515,14 @@
     :scope .x-menu.pivot-chip-menu,
     :scope .x-menu.pivot-header-menu {
       min-width: 228px;
-      background: var(--x-surface, white);
+      background: var(--uo-x-surface, white);
       max-height: min(580px, calc(100vh - 24px));
       overflow-y: auto;
     }
 
     .pivot-header-menu .insert-filter-choices {
       padding: 8px;
-      border-top: 1px solid var(--x-stroke-soft);
+      border-top: 1px solid var(--uo-x-stroke-soft);
     }
 
     .pivot-header-menu .insert-filter-choices > input {
@@ -531,12 +531,12 @@
     }
 
     .pivot-chip[data-drop-before] {
-      box-shadow: 0 -3px var(--x-green);
+      box-shadow: 0 -3px var(--uo-x-green);
     }
 
     .pivot-drop-end {
       height: 2px;
-      background: var(--x-green);
+      background: var(--uo-x-green);
     }
 
     .pivot-expand-item {
@@ -545,9 +545,9 @@
       height: 13px;
       margin-inline-end: 4px;
       padding: 0;
-      border: 1px solid var(--x-stroke);
-      background: var(--x-surface);
-      color: var(--x-text);
+      border: 1px solid var(--uo-x-stroke);
+      background: var(--uo-x-surface);
+      color: var(--uo-x-text);
       line-height: 10px;
     }
 
@@ -632,7 +632,7 @@
       justify-content: center;
       padding: 4.8px 9.6px;
       overflow: hidden;
-      font-family: var(--x-cell-font);
+      font-family: var(--uo-x-cell-font);
       font-size: 11pt;
       line-height: 1.2;
       text-align: center;
@@ -781,7 +781,7 @@
       position: absolute;
       background: #fff;
       color: #000;
-      font-family: var(--x-cell-font);
+      font-family: var(--uo-x-cell-font);
       font-size: 11pt;
       pointer-events: auto;
     }
@@ -844,7 +844,7 @@
     }
 
     .insert-pivot[data-selected] {
-      outline: 1px solid var(--x-green-line);
+      outline: 1px solid var(--uo-x-green-line);
     }
 
     .insert-pivot-placeholder {
@@ -869,7 +869,7 @@
     .insert-pivot-error {
       margin: 0;
       padding: 8px;
-      color: var(--x-red);
+      color: var(--uo-x-red);
     }
 
     .insert-filter-menu {
@@ -901,22 +901,22 @@
     .insert-filter-buttons button {
       min-width: 64px;
       height: 28px;
-      border: 1px solid var(--x-stroke);
+      border: 1px solid var(--uo-x-stroke);
       border-radius: 4px;
-      background: var(--x-surface);
+      background: var(--uo-x-surface);
       font: inherit;
       font-weight: 600;
     }
 
     .insert-filter-buttons .primary {
       border-color: transparent;
-      background: var(--x-green);
+      background: var(--uo-x-green);
       color: #fff;
     }
 
     .insert-filter-buttons .primary:disabled {
       background: #f0f0f0;
-      color: var(--x-disabled);
+      color: var(--uo-x-disabled);
     }
 
     /* A slicer: Excel's default style, Light 1. */
@@ -929,7 +929,7 @@
       border-radius: 2px;
       background: #fff;
       color: #000;
-      font-family: var(--x-cell-font);
+      font-family: var(--uo-x-cell-font);
       font-size: 11pt;
       outline: 0;
       pointer-events: auto;
@@ -967,20 +967,20 @@
       border: 1px solid transparent;
       border-radius: 2px;
       background: none;
-      color: var(--x-icon);
+      color: var(--uo-x-icon);
     }
 
     .insert-slicer-heading button:hover:not(:disabled) {
-      background: var(--x-hover);
+      background: var(--uo-x-hover);
     }
 
     .insert-slicer-heading button[aria-pressed='true'] {
       border-color: #8a8886;
-      background: var(--x-checked);
+      background: var(--uo-x-checked);
     }
 
     .insert-slicer-heading button:disabled {
-      color: var(--x-disabled);
+      color: var(--uo-x-disabled);
       filter: grayscale(1) opacity(0.5);
     }
 
@@ -1055,15 +1055,15 @@
       width: 88px;
       height: 32px;
       padding: 0 8px;
-      border: 1px solid var(--x-stroke);
-      border-bottom-color: var(--x-text-3);
+      border: 1px solid var(--uo-x-stroke);
+      border-bottom-color: var(--uo-x-text-3);
       border-radius: 4px;
       font: inherit;
     }
 
     .editor .pivot-value-filter-row input:focus {
       outline: none;
-      border-bottom: 2px solid var(--x-green);
+      border-bottom: 2px solid var(--uo-x-green);
     }
   }
 

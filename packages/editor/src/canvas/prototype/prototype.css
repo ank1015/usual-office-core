@@ -1,7 +1,7 @@
 /* The Prototype pane (CANVAS-PROTO-020), on the panel primitives. */
 
 .proto-pane {
-  --proto-muted: var(--uo-text-muted);
+  --uo-proto-muted: var(--uo-text-muted);
   color: #1e1e1e;
   font-size: 11px;
 }
@@ -39,7 +39,7 @@
 
 .proto-note {
   margin: 0;
-  color: var(--proto-muted);
+  color: var(--uo-proto-muted);
 }
 
 .proto-flow {
@@ -54,7 +54,7 @@
 
 .proto-flow .proto-glyph {
   flex: none;
-  color: var(--cv-accent, #7719aa);
+  color: var(--uo-cv-accent, #7719aa);
 }
 
 .proto-flow-name {
@@ -67,7 +67,7 @@
 
 .proto-flow-note {
   flex: none;
-  color: var(--proto-muted);
+  color: var(--uo-proto-muted);
 }
 
 /* Prototype mode over the stage (CANVAS-PROTO-021, -022). Nothing but the handle and the
@@ -85,7 +85,7 @@
 
 .proto-hotspot {
   fill: none;
-  stroke: var(--cv-accent, #7719aa);
+  stroke: var(--uo-cv-accent, #7719aa);
   stroke-width: 1;
   stroke-dasharray: 2 2;
 }
@@ -94,22 +94,22 @@
 .proto-badge-curve,
 .proto-drag-line {
   fill: none;
-  stroke: var(--cv-accent, #7719aa);
+  stroke: var(--uo-cv-accent, #7719aa);
   stroke-width: 1.5;
 }
 
 .proto-connector circle {
   fill: #fff;
-  stroke: var(--cv-accent, #7719aa);
+  stroke: var(--uo-cv-accent, #7719aa);
   stroke-width: 1.5;
 }
 
 .proto-arrowhead {
-  fill: var(--cv-accent, #7719aa);
+  fill: var(--uo-cv-accent, #7719aa);
 }
 
 .proto-badge rect {
-  fill: var(--cv-accent, #7719aa);
+  fill: var(--uo-cv-accent, #7719aa);
 }
 
 .proto-badge {
@@ -125,7 +125,7 @@
 }
 
 .proto-start-flag rect {
-  fill: var(--cv-accent, #7719aa);
+  fill: var(--uo-cv-accent, #7719aa);
 }
 
 .proto-start-flag {
@@ -139,7 +139,7 @@
 
 .proto-anchor-preview rect {
   fill: rgb(119 25 170 / 6%);
-  stroke: var(--cv-accent, #7719aa);
+  stroke: var(--uo-cv-accent, #7719aa);
   stroke-width: 1;
   stroke-dasharray: 4 3;
   pointer-events: auto;
@@ -151,13 +151,13 @@
 }
 
 .proto-anchor-preview text {
-  fill: var(--cv-accent, #7719aa);
+  fill: var(--uo-cv-accent, #7719aa);
   font-size: 11px;
 }
 
 .proto-handle {
   fill: #fff;
-  stroke: var(--cv-accent, #7719aa);
+  stroke: var(--uo-cv-accent, #7719aa);
   stroke-width: 2;
   pointer-events: auto;
   cursor: crosshair;

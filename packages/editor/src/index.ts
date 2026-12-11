@@ -14,8 +14,8 @@ export type {
   EditorMode,
   EditorServices,
   FontProvider,
-  OfferedFont,
 } from './host.tsx';
+export { googleFonts } from './fonts/provider.ts';
 export { hrefOf, parseRoute, type Route } from './route.ts';
 export { EditorShellSkeleton, HomeShellSkeleton } from './ui/Skeleton.tsx';
 /** The name the person gave, that their changes and comments are made under. */

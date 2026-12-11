@@ -163,7 +163,7 @@ test('[SHEETS-CHROME-002] the header: the logo back to the workspace, the name, 
   const back = backLink(page);
   await expect(back).toBeVisible();
   const logo = page.getByRole('img', { name: 'Usual Office', exact: true });
-  await expect(logo).toHaveAttribute('src', '/icon.svg');
+  await expect(logo).toHaveAttribute('src', /\/icon[^/]*\.svg$/);
   const logoAt = await box(logo),
     backAt = await box(back);
   const nameAt = await box(page.getByRole('textbox', { name: 'File name' }));

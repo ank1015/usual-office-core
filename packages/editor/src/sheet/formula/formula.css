@@ -1,5 +1,5 @@
 @layer editor {
-  @scope (body.sheet-active) {
+  @scope (.uo-editor.sheet-active) {
     /* Editing formulas: the coloured formula bar, the references' outlines in the grid, and the
    suggestions and function help under the edit (frame 5 of the mock). */
 
@@ -19,7 +19,7 @@
     /* The input's text is transparent over its coloured copy; the caret and selection stay. */
     .cell-input-box.coloured .cell-input {
       color: transparent;
-      caret-color: var(--ink, #1f1f1f);
+      caret-color: var(--uo-ink, #1f1f1f);
     }
 
     .cell-input-mirror {
@@ -106,7 +106,7 @@
 
     /* Greyed as Excel's: the formula belongs to the array's first cell and cannot be edited here. */
     .x-formula-bar .cell-input[data-spill-ghost] {
-      color: var(--x-disabled, #bdbdbd);
+      color: var(--uo-x-disabled, #bdbdbd);
     }
 
     .spill-outline {
@@ -129,13 +129,13 @@
       align-items: flex-start;
       gap: 4px;
       font-size: 13px;
-      color: var(--ink, #1f1f1f);
+      color: var(--uo-ink, #1f1f1f);
     }
 
     .formula-help,
     .formula-suggestions {
       background: white;
-      border: 1px solid var(--line, #e3e3e3);
+      border: 1px solid var(--uo-line, #e3e3e3);
       border-radius: 4px;
       box-shadow: 0 4px 12px rgb(0 0 0 / 8%);
     }
@@ -160,7 +160,7 @@
 
     .formula-help p {
       margin: 10px 0 0;
-      color: var(--muted, #5f6368);
+      color: var(--uo-muted, #5f6368);
       font-size: 12px;
     }
 
@@ -183,12 +183,12 @@
     }
 
     .formula-help-arguments > div[data-current] {
-      background: color-mix(in srgb, var(--x-green) 12%, transparent);
+      background: color-mix(in srgb, var(--uo-x-green) 12%, transparent);
     }
 
     .formula-help-arguments dd {
       margin: 0;
-      color: var(--muted, #5f6368);
+      color: var(--uo-muted, #5f6368);
     }
 
     .formula-help-toggle {
@@ -198,12 +198,12 @@
       border: 0;
       border-radius: 4px;
       background: none;
-      color: var(--muted, #5f6368);
+      color: var(--uo-muted, #5f6368);
       cursor: pointer;
     }
 
     .formula-help-toggle:hover {
-      background: var(--hover, #f2f2f2);
+      background: var(--uo-hover, #f2f2f2);
     }
 
     .formula-suggestions {
@@ -224,7 +224,7 @@
     }
 
     .formula-assist a {
-      color: var(--x-green-text, #107c41);
+      color: var(--uo-x-green-text, #107c41);
     }
 
     .formula-feedback {
@@ -251,7 +251,7 @@
 
     .formula-suggestions [role='option']:hover,
     .formula-suggestions [role='option'][aria-selected='true'] {
-      background: var(--hover, #f2f2f2);
+      background: var(--uo-hover, #f2f2f2);
     }
 
     .formula-suggestion-name {
@@ -263,7 +263,7 @@
       flex: 1;
       min-width: 0;
       overflow: hidden;
-      color: var(--muted, #5f6368);
+      color: var(--uo-muted, #5f6368);
       font-size: 12px;
       text-overflow: ellipsis;
       white-space: nowrap;

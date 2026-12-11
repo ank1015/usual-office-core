@@ -47,11 +47,11 @@
 // - Any dropdown of your own (a box that is not a ribbon control): `useDropdown()` and
 //   `<Dropdown state label>{() => <MenuEntries entries={…} />}</Dropdown>` from `menu.tsx`.
 // - Look and motion: `excel.css` has Excel's colours as `--x-…` tokens on `.editor`, Fluent's
-//   motion (`--x-ease`, `--x-fast` 167ms, `--x-normal` 267ms, `--x-slow` 367ms) and the classes
+//   motion (`--uo-x-ease`, `--uo-x-fast` 167ms, `--uo-x-normal` 267ms, `--uo-x-slow` 367ms) and the classes
 //   of menus (`x-menu`), dialogs (`x-dialog`), panes (`x-pane`) and tooltips; a tab adds
 //   only what is its own, in its own CSS file.
 // - Icons: `Icon.tsx` says how to draw one. A tab keeps its own sprite,
-//   `public/ribbon-<tab>.svg`, and names its icons `<tab>:<name>`.
+//   `assets/ribbon-<tab>.svg` (ui/assets.ts), and names its icons `<tab>:<name>`.
 //
 // Every control registers itself for the search box (`commands.ts`), with its tab and group,
 // while mounted: a tab needs nothing more for its commands to be found and run by name. In the

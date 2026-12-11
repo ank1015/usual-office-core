@@ -24,7 +24,7 @@
 
 /* Instant Home shell skeleton */
 .uo-home-skel {
-  min-height: 100dvh;
+  min-height: 100%;
   background: #ffffff;
 }
 

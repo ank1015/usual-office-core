@@ -1,4 +1,4 @@
-// Proofing for slide text (SLIDES-TEXT-002): the app's speller (apps/web/src/proofing) over each
+// Proofing for slide text (SLIDES-TEXT-002): the editor's speller (src/proofing) over each
 // text item's lines, Editor Settings' spelling options, Hide Proofing Errors and the words
 // ignored. The dictionary loads on first use.
 import { useSyncExternalStore } from 'react';

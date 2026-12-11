@@ -43,14 +43,14 @@ export function columnStyle({
     return {
       position: 'absolute',
       width,
-      left: 'calc(' + (left ?? 0) + 'px + var(--doc-screen, 1) * ' + (originX ?? 0) + 'px)',
-      top: 'calc(' + (columnTop ?? 0) + 'px + var(--doc-screen, 1) * ' + (originY ?? 0) + 'px)',
+      left: 'calc(' + (left ?? 0) + 'px + var(--uo-doc-screen, 1) * ' + (originX ?? 0) + 'px)',
+      top: 'calc(' + (columnTop ?? 0) + 'px + var(--uo-doc-screen, 1) * ' + (originY ?? 0) + 'px)',
     };
   if (column === undefined) return {};
   return {
     position: 'absolute',
     left: 'var(--doc-column-left-' + column + ')',
     width: 'var(--doc-column-width-' + column + ')',
-    top: 'calc(' + (page ?? 0) + ' * var(--doc-page-stride) + ' + (columnTop ?? 0) + 'px)',
+    top: 'calc(' + (page ?? 0) + ' * var(--uo-doc-page-stride) + ' + (columnTop ?? 0) + 'px)',
   };
 }

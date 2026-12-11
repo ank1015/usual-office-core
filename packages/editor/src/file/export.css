@@ -11,7 +11,7 @@
   max-height: 260px;
   overflow-y: auto;
   padding: 4px;
-  border: 1px solid var(--x-stroke);
+  border: 1px solid var(--uo-x-stroke);
   border-radius: 4px;
   background: #fff;
 }
@@ -31,7 +31,7 @@
 }
 
 .export-tabs > label:hover {
-  background: var(--x-hover);
+  background: var(--uo-x-hover);
 }
 
 .export-tabs input {
@@ -40,7 +40,7 @@
 }
 
 .sheet-active .export-tabs input {
-  accent-color: var(--x-green);
+  accent-color: var(--uo-x-green);
 }
 
 .export-tabs .x-icon {
@@ -55,12 +55,12 @@
 }
 
 .export-tabs > label[data-hidden] .export-tab-name {
-  color: var(--x-text-3);
+  color: var(--uo-x-text-3);
 }
 
 .export-note {
   margin: 0;
-  color: var(--x-text-2);
+  color: var(--uo-x-text-2);
   font-size: 12px;
 }
 
@@ -71,8 +71,8 @@
   padding: 16px 20px;
   border: 0;
   border-radius: 8px;
-  box-shadow: var(--x-shadow-dialog);
-  font-family: var(--x-font);
+  box-shadow: var(--uo-x-shadow-dialog);
+  font-family: var(--uo-x-font);
   font-size: 14px;
 }
 
@@ -134,5 +134,5 @@
 }
 
 .sheet-active .workbook-print-preview .doc-print-button {
-  background: var(--x-green);
+  background: var(--uo-x-green);
 }

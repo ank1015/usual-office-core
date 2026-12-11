@@ -12,7 +12,7 @@
   cursor: pointer;
 }
 .ink-tool:hover {
-  background: var(--x-hover, #eee);
+  background: var(--uo-x-hover, #eee);
 }
 .ink-tool[aria-pressed='true'] {
   border-color: #8c8c8c;
@@ -36,7 +36,7 @@
   display: block;
   width: 100%;
   margin: 12px 0;
-  accent-color: var(--x-green, #217346);
+  accent-color: var(--uo-x-green, #217346);
 }
 .ink-colors {
   display: grid;

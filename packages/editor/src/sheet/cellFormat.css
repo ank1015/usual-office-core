@@ -1,5 +1,5 @@
 @layer editor {
-  @scope (body.sheet-active) {
+  @scope (.uo-editor.sheet-active) {
     /* Merged cells and borders in the grid, and the toolbar's alignment, border and merge tools. */
 
     .grid-merge-row {
@@ -46,8 +46,8 @@
 
     .sheet-popup .icon-row > [role^='menuitem'][aria-checked='true'],
     .sheet-popup .icon-row > .sheet-tool[aria-pressed='true'] {
-      background: var(--accent-soft);
-      color: var(--accent);
+      background: var(--uo-tab-accent-soft);
+      color: var(--uo-tab-accent);
     }
 
     .rotation-glyph {
@@ -67,18 +67,18 @@
       gap: 6px;
       margin: 6px 8px 0;
       padding-top: 6px;
-      border-top: 1px solid var(--line);
-      color: var(--muted);
+      border-top: 1px solid var(--uo-line);
+      color: var(--uo-muted);
     }
 
     .custom-angle input {
       width: 64px;
       height: 26px;
       padding: 0 6px;
-      border: 1px solid var(--line);
+      border: 1px solid var(--uo-line);
       border-radius: 4px;
       font: inherit;
-      color: var(--ink);
+      color: var(--uo-ink);
     }
 
     .border-color-tool {

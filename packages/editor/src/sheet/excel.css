@@ -12,7 +12,7 @@
       width: 24px;
       height: 24px;
       margin-left: 2px;
-      color: var(--x-icon);
+      color: var(--uo-x-icon);
     }
 
     :scope .sheet-title {
@@ -25,18 +25,18 @@
       padding: 0 6px;
       border: 1px solid transparent;
       border-radius: var(--uo-radius-sm);
-      color: var(--x-text);
+      color: var(--uo-x-text);
       font-size: 15px;
       font-weight: 400;
     }
 
     :scope .sheet-title:hover {
-      border-color: var(--x-stroke);
+      border-color: var(--uo-x-stroke);
     }
 
     :scope .sheet-title:focus {
-      border-color: var(--x-stroke);
-      background: var(--x-surface);
+      border-color: var(--uo-x-stroke);
+      background: var(--uo-x-surface);
     }
 
     .x-search {
@@ -104,7 +104,7 @@
     }
 
     .x-icon-tile[aria-checked='true'] {
-      border: 2px solid var(--x-text-2);
+      border: 2px solid var(--uo-x-text-2);
     }
 
     .x-border-grid {
@@ -130,8 +130,8 @@
       width: 100%;
       min-height: 24px;
       padding: 0 3px;
-      color: var(--x-text);
-      font-family: var(--x-cell-font);
+      color: var(--uo-x-text);
+      font-family: var(--uo-x-cell-font);
       font-size: 9.5pt;
       line-height: 20px;
       text-align: left;
@@ -160,7 +160,7 @@
     }
 
     .x-cell-styles .x-menu-heading {
-      color: var(--x-text-2);
+      color: var(--uo-x-text-2);
     }
 
     .x-table-styles.x-menu {
@@ -195,13 +195,13 @@
       padding: 0 12px;
       border: 0;
       background: transparent;
-      color: var(--x-text);
+      color: var(--uo-x-text);
       font: inherit;
       font-weight: 600;
     }
 
     .x-font-section:hover {
-      background: var(--x-hover);
+      background: var(--uo-x-hover);
     }
 
     .x-font-menu .x-menu-item {
@@ -224,10 +224,10 @@
     .x-number-options select[size] {
       width: 100%;
       min-width: 0;
-      border: 1px solid var(--x-stroke);
+      border: 1px solid var(--uo-x-stroke);
       border-radius: var(--uo-radius-sm);
-      background: var(--x-surface);
-      color: var(--x-text);
+      background: var(--uo-x-surface);
+      color: var(--uo-x-text);
       font: inherit;
     }
 
@@ -253,17 +253,17 @@
       padding: 8px 10px;
       margin-bottom: 6px;
       border-radius: var(--uo-radius-sm);
-      background: var(--x-hover);
+      background: var(--uo-x-hover);
     }
 
     .x-number-options .x-pane-buttons .x-pane-primary:not(:disabled) {
       border-color: transparent;
-      background: var(--x-green);
+      background: var(--uo-x-green);
       color: #fff;
     }
 
     .x-number-options .x-pane-buttons .x-pane-primary:disabled {
-      background: var(--x-hover);
+      background: var(--uo-x-hover);
     }
 
     .x-number-preview output {
@@ -279,12 +279,12 @@
 
     :scope .sheet-dialog h2,
     .x-dialog-header h2 {
-      color: var(--x-green);
+      color: var(--uo-x-green);
     }
 
     :scope .ribbon-list button:hover,
     :scope .ribbon-list button[aria-pressed='true'] {
-      background: var(--x-hover);
+      background: var(--uo-x-hover);
     }
 
     .x-statistics table {
@@ -304,7 +304,7 @@
 
     .x-statistics :is(th, td) {
       padding: 4px 0;
-      border-bottom: 1px solid var(--x-stroke-soft);
+      border-bottom: 1px solid var(--uo-x-stroke-soft);
       font-weight: 400;
       text-align: left;
     }
@@ -325,13 +325,13 @@
     }
 
     .x-pane {
-      border-left: 1px solid var(--x-stroke-soft);
-      background: var(--x-surface);
+      border-left: 1px solid var(--uo-x-stroke-soft);
+      background: var(--uo-x-surface);
     }
 
     .x-pane-caption {
       margin: 4px 0 10px;
-      color: var(--x-text);
+      color: var(--uo-x-text);
     }
 
     .x-format-tabs {
@@ -346,16 +346,16 @@
       border: 0;
       border-bottom: 2px solid transparent;
       background: transparent;
-      color: var(--x-text);
+      color: var(--uo-x-text);
       font: inherit;
     }
 
     .x-format-tabs > button:hover {
-      background: var(--x-hover);
+      background: var(--uo-x-hover);
     }
 
     .x-format-tabs > button[aria-selected='true'] {
-      border-bottom-color: var(--x-green);
+      border-bottom-color: var(--uo-x-green);
       font-weight: 600;
     }
 
@@ -383,7 +383,7 @@
     }
 
     .x-pane-back:hover {
-      background: var(--x-hover);
+      background: var(--uo-x-hover);
     }
 
     .x-pane-field {
@@ -427,9 +427,9 @@
     .x-pane-primary {
       height: 32px;
       padding: 0 12px;
-      border: 1px solid var(--x-stroke);
+      border: 1px solid var(--uo-x-stroke);
       border-radius: var(--uo-radius-sm);
-      background: var(--x-surface);
+      background: var(--uo-x-surface);
       font: inherit;
       font-weight: 600;
     }
@@ -437,13 +437,13 @@
     .x-pane-primary {
       width: max-content;
       border-color: transparent;
-      background: var(--x-green);
+      background: var(--uo-x-green);
       color: #fff;
     }
 
     .x-pane-primary:disabled {
       background: #f0f0f0;
-      color: var(--x-disabled);
+      color: var(--uo-x-disabled);
     }
 
     .x-pane-empty {
@@ -478,9 +478,9 @@
       align-items: center;
       height: 24px;
       padding: 0;
-      border: 1px solid var(--x-stroke);
+      border: 1px solid var(--uo-x-stroke);
       border-radius: 4px;
-      background: var(--x-surface);
+      background: var(--uo-x-surface);
     }
 
     :scope .x-name-box input {
@@ -508,7 +508,7 @@
     }
 
     .x-name-box-arrow:hover {
-      background: var(--x-hover);
+      background: var(--uo-x-hover);
     }
 
     .x-formula-actions {
@@ -518,9 +518,9 @@
       height: 24px;
       margin-left: 9px;
       padding: 0 2px;
-      border: 1px solid var(--x-stroke);
+      border: 1px solid var(--uo-x-stroke);
       border-radius: 4px;
-      background: var(--x-surface);
+      background: var(--uo-x-surface);
     }
 
     .x-formula-actions button {
@@ -536,11 +536,11 @@
     }
 
     .x-formula-actions button:hover:not(:disabled) {
-      background: var(--x-hover);
+      background: var(--uo-x-hover);
     }
 
     .x-formula-actions button:disabled .x-icon {
-      color: var(--x-disabled);
+      color: var(--uo-x-disabled);
     }
 
     :scope .x-formula-bar .cell-input-box {
@@ -548,10 +548,10 @@
       flex: 1;
       min-width: 0;
       margin-left: 9px;
-      border: 1px solid var(--x-stroke);
+      border: 1px solid var(--uo-x-stroke);
       border-right: 0;
       border-radius: 4px 0 0 4px;
-      background: var(--x-surface);
+      background: var(--uo-x-surface);
     }
 
     :scope .x-formula-bar .cell-input {
@@ -561,7 +561,7 @@
       height: 100%;
       padding: 0 6px;
       overflow: hidden;
-      font-family: var(--x-cell-font);
+      font-family: var(--uo-x-cell-font);
       font-size: 11pt;
       line-height: 22px;
       white-space: pre;
@@ -619,10 +619,10 @@
       place-items: center start;
       width: 32px;
       padding: 0 0 0 6px;
-      border: 1px solid var(--x-stroke);
+      border: 1px solid var(--uo-x-stroke);
       border-left: 0;
       border-radius: 0 4px 4px 0;
-      background: var(--x-surface);
+      background: var(--uo-x-surface);
     }
 
     :scope .x-formula-bar[data-expanded] .x-formula-expand {
@@ -647,21 +647,21 @@
     }
 
     :scope .grid {
-      --cell-line: var(--x-gridline);
-      --head: var(--x-page);
+      --uo-cell-line: var(--uo-x-gridline);
+      --uo-head: var(--uo-x-page);
       margin-top: 14px;
-      background: var(--x-surface);
+      background: var(--uo-x-surface);
       color: #000;
-      font-family: var(--x-cell-font);
+      font-family: var(--uo-x-cell-font);
     }
 
     :scope .grid-header,
     :scope .grid-corner {
-      border-right-color: var(--x-stroke-soft);
-      border-bottom-color: var(--x-stroke-soft);
-      background: var(--x-page);
-      color: var(--x-text-3);
-      font-family: var(--x-cell-font);
+      border-right-color: var(--uo-x-stroke-soft);
+      border-bottom-color: var(--uo-x-stroke-soft);
+      background: var(--uo-x-page);
+      color: var(--uo-x-text-3);
+      font-family: var(--uo-x-cell-font);
     }
 
     :scope .grid-header {
@@ -670,39 +670,39 @@
 
     /* The headers' outer edges: their line against the cells. */
     :scope .grid-column-header {
-      box-shadow: inset 0 -1px var(--x-header-line);
+      box-shadow: inset 0 -1px var(--uo-x-header-line);
     }
 
     :scope .grid-row-header {
       /* Excel's row numbers sit at the header's right. */
       place-items: center end;
       padding-right: 4px;
-      box-shadow: inset -1px 0 var(--x-header-line);
+      box-shadow: inset -1px 0 var(--uo-x-header-line);
     }
 
     /* A selected row's or column's header: light green, green text, a green line on its inner
    edge. */
     :scope .grid-header[data-on='true'] {
-      border-right-color: var(--x-green-line);
-      border-bottom-color: var(--x-green-line);
-      background: var(--x-green-soft);
-      color: var(--x-green-text);
+      border-right-color: var(--uo-x-green-line);
+      border-bottom-color: var(--uo-x-green-line);
+      background: var(--uo-x-green-soft);
+      color: var(--uo-x-green-text);
       font-weight: 400;
     }
 
     :scope .grid-column-header[data-on='true'] {
-      box-shadow: inset 0 -2px var(--x-green);
+      box-shadow: inset 0 -2px var(--uo-x-green);
     }
 
     :scope .grid-row-header[data-on='true'] {
-      box-shadow: inset -2px 0 var(--x-green);
+      box-shadow: inset -2px 0 var(--uo-x-green);
     }
 
     :scope .grid-corner {
       position: sticky;
       box-shadow:
-        inset -1px 0 var(--x-header-line),
-        inset 0 -1px var(--x-header-line);
+        inset -1px 0 var(--uo-x-header-line),
+        inset 0 -1px var(--uo-x-header-line);
     }
 
     /* The corner's triangle, at its bottom right: selects all. */
@@ -719,11 +719,11 @@
     }
 
     :scope .grid-corner:hover {
-      background: var(--x-page);
+      background: var(--uo-x-page);
     }
 
     :scope .grid-corner:hover::after {
-      border-bottom-color: var(--x-text-3);
+      border-bottom-color: var(--uo-x-text-3);
     }
 
     :scope .grid-cell {
@@ -732,12 +732,12 @@
     }
 
     :scope .grid-cell[aria-selected='true'] {
-      background: var(--x-selection-fill);
+      background: var(--uo-x-selection-fill);
     }
 
     :scope .grid-cell.editing[aria-selected='true'],
     :scope .grid-cell.active-cell {
-      background: var(--x-surface);
+      background: var(--uo-x-surface);
     }
 
     :scope .grid-cell.active-cell {
@@ -749,7 +749,7 @@
       position: absolute;
       z-index: 2;
       inset: -1px -1px -1px -1px;
-      border: 2px solid var(--x-green);
+      border: 2px solid var(--uo-x-green);
       pointer-events: none;
       content: '';
     }
@@ -766,7 +766,7 @@
     }
 
     :scope .grid-cell[aria-selected='true']::after {
-      border-color: var(--x-green);
+      border-color: var(--uo-x-green);
     }
 
     :scope .fill-handle {
@@ -776,13 +776,13 @@
       bottom: -4px;
       border-radius: 0;
       border: 1px solid #fff;
-      background: var(--x-green);
+      background: var(--uo-x-green);
     }
 
     /* ─── The sheet bar and the status bar ──────────────────────────────────────────────────── */
 
     :scope .sheet-footer {
-      background: var(--x-page);
+      background: var(--uo-x-page);
     }
 
     :scope .x-sheet-bar {
@@ -791,11 +791,11 @@
       min-height: 32px;
       padding: 0 0 0 0;
       border-top: 0;
-      background: var(--x-page);
+      background: var(--uo-x-page);
     }
 
     .x-bar-button:disabled .x-icon {
-      color: var(--x-disabled);
+      color: var(--uo-x-disabled);
     }
 
     .x-sheet-bar .sheet-step {
@@ -815,8 +815,8 @@
       padding: 0 10px;
       border-radius: 0;
       background: transparent;
-      color: var(--x-text-2);
-      font-family: var(--x-font);
+      color: var(--uo-x-text-2);
+      font-family: var(--uo-x-font);
       font-size: 14px;
     }
 
@@ -825,7 +825,7 @@
     }
 
     :scope .x-sheet-bar .sheet-tabs [role='tab']:hover {
-      background: var(--x-pressed);
+      background: var(--uo-x-pressed);
     }
 
     :scope .x-sheet-bar .sheet-tabs [role='tab'][aria-selected='true'] {
@@ -839,7 +839,7 @@
       bottom: 0;
       left: 10px;
       height: 3px;
-      background: var(--x-sheet-green);
+      background: var(--uo-x-sheet-green);
       content: '';
     }
 
@@ -854,9 +854,9 @@
       width: 120px;
       height: 26px;
       margin: 3px 0;
-      border: 1px solid var(--x-green);
+      border: 1px solid var(--uo-x-green);
       border-radius: 2px;
-      font-family: var(--x-font);
+      font-family: var(--uo-x-font);
     }
 
     :scope .x-status-bar {
@@ -867,9 +867,9 @@
       height: 22px;
       min-height: 22px;
       padding: 0 8px 0 10px;
-      border-top: 1px solid var(--x-status-line);
-      background: var(--x-surface);
-      color: var(--x-status-text);
+      border-top: 1px solid var(--uo-x-status-line);
+      background: var(--uo-x-surface);
+      color: var(--uo-x-status-text);
       font-size: 12px;
     }
 
@@ -885,14 +885,14 @@
       border: 0;
       border-radius: 2px;
       background: transparent;
-      color: var(--x-status-text);
+      color: var(--uo-x-status-text);
       font: inherit;
       font-size: 12px;
       white-space: nowrap;
     }
 
     .x-status-button:hover {
-      background: var(--x-hover);
+      background: var(--uo-x-hover);
     }
 
     /* ─── The older menus (the grid's, the headers', filters'), in Excel's style ────────────── */
@@ -901,8 +901,8 @@
       padding: 4px 0;
       border: 0;
       border-radius: 4px;
-      box-shadow: var(--x-shadow-menu);
-      font-family: var(--x-font);
+      box-shadow: var(--uo-x-shadow-menu);
+      font-family: var(--uo-x-font);
       font-size: 14px;
     }
 
@@ -913,21 +913,21 @@
 
     :scope .sheet-popup [role^='menuitem']:not([aria-disabled='true']):hover,
     :scope .sheet-popup [role^='menuitem']:focus-visible {
-      background: var(--x-hover);
+      background: var(--uo-x-hover);
     }
 
     :scope .sheet-popup [role^='menuitem'][aria-disabled='true'] {
-      color: var(--x-disabled);
+      color: var(--uo-x-disabled);
       opacity: 1;
     }
 
     :scope .sheet-popup .menu-key {
-      color: var(--x-text-3);
+      color: var(--uo-x-text-3);
     }
 
     :scope .sheet-popup .menu-divider {
       margin: 4px 8px;
-      border-top-color: var(--x-stroke-soft);
+      border-top-color: var(--uo-x-stroke-soft);
     }
 
     /* The previous ribbon's buttons, in the tabs not yet rebuilt on the building blocks. */
@@ -937,13 +937,13 @@
       border: 0;
       border-radius: 4px;
       background: transparent;
-      color: var(--x-text);
+      color: var(--uo-x-text);
       font-size: 14px;
       white-space: nowrap;
     }
 
     .x-ribbon-row .sheet-tool:hover:not(:disabled) {
-      background: var(--x-hover);
+      background: var(--uo-x-hover);
     }
 
     /* Excel's message bar, when the workbook was changed by a newer version of the app: over the
@@ -1003,7 +1003,7 @@
     }
 
     .x-merge-message a {
-      color: var(--x-green);
+      color: var(--uo-x-green);
     }
 
     .x-merge-message > svg {
@@ -1026,7 +1026,7 @@
     .x-color-gradient {
       position: relative;
       aspect-ratio: 1.22;
-      border: 1px solid var(--x-stroke);
+      border: 1px solid var(--uo-x-stroke);
       border-radius: 2px;
       background:
         linear-gradient(to top, black, transparent), linear-gradient(to right, white, transparent),
@@ -1083,7 +1083,7 @@
 
     .x-color-preview {
       height: 42px;
-      border: 1px solid var(--x-stroke);
+      border: 1px solid var(--uo-x-stroke);
     }
 
     .x-menu-icon:has(.line-sample) {
@@ -1125,7 +1125,7 @@
     .x-font-menu .x-menu-note {
       padding-inline-end: 8px;
       margin-inline-start: 0;
-      border-inline-end: 1px solid var(--x-stroke);
+      border-inline-end: 1px solid var(--uo-x-stroke);
     }
 
     .x-font-size-menu {
@@ -1152,13 +1152,13 @@
       border: 0;
       border-bottom: 2px solid transparent;
       background: transparent;
-      color: var(--x-text);
+      color: var(--uo-x-text);
       font: inherit;
       padding: 4px;
     }
 
     .x-format-tabs [aria-selected='true'] {
-      border-color: var(--x-green);
+      border-color: var(--uo-x-green);
       font-weight: 600;
     }
 
@@ -1217,11 +1217,11 @@
       display: flex;
       align-items: center;
       justify-content: space-evenly;
-      background: var(--x-surface);
+      background: var(--uo-x-surface);
     }
 
     .x-font-effects .x-btn:nth-child(5) {
-      border-inline-start: 1px solid var(--x-stroke);
+      border-inline-start: 1px solid var(--uo-x-stroke);
     }
 
     .x-pane-border-grid {
@@ -1244,8 +1244,8 @@
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
       padding: 4px;
-      background: var(--x-surface);
-      border: 1px solid var(--x-stroke);
+      background: var(--uo-x-surface);
+      border: 1px solid var(--uo-x-stroke);
     }
 
     .x-pane-border-styles .x-btn {
@@ -1254,7 +1254,7 @@
     }
 
     .x-pane-border-styles .x-btn[aria-pressed='true'] {
-      box-shadow: inset 0 0 0 2px var(--x-stroke);
+      box-shadow: inset 0 0 0 2px var(--uo-x-stroke);
     }
 
     .x-pane-border-styles .line-sample {
@@ -1266,7 +1266,7 @@
     }
 
     .x-font-size-menu [aria-checked='true'] {
-      background: var(--x-hover);
+      background: var(--uo-x-hover);
     }
   }
 }

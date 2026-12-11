@@ -9,7 +9,7 @@
   flex-direction: column;
   background: #1f1f1f;
   color: #f2f2f2;
-  font: 12px/1.3 var(--x-font, system-ui, sans-serif);
+  font: 12px/1.3 var(--uo-x-font, system-ui, sans-serif);
 }
 
 .proto-toolbar {
@@ -142,7 +142,7 @@
 }
 
 .proto-menu-item[data-active] {
-  background: var(--cv-accent, #7719aa);
+  background: var(--uo-cv-accent, #7719aa);
   color: #fff;
 }
 

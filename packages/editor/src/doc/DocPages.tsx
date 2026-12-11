@@ -139,7 +139,7 @@ export function pageStyles(page: DocPage, gap = PAGE_GAP): CSSProperties {
   return {
     ...lengths,
     '--doc-page-gap': gap + 'px',
-    '--doc-page-stride': pixels(page.height) + gap + 'px',
+    '--uo-doc-page-stride': pixels(page.height) + gap + 'px',
     '--doc-page-color': page.color,
     '--doc-page-border-offset': insets.join(' '),
     '--doc-page-border-width': widths.join(' '),

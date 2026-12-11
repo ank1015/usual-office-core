@@ -1,6 +1,6 @@
 @layer editor {
   @media (max-width: 540px) {
-    @scope (body.sheet-active) {
+    @scope (.uo-editor.sheet-active) {
       [aria-label='Review tools'] button[aria-label='Show Comments'] .x-btn-text {
         display: none;
       }

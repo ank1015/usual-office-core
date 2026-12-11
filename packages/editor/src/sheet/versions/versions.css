@@ -8,7 +8,7 @@
 
   .x-versions-day {
     margin: 4px 8px;
-    color: var(--x-text-3);
+    color: var(--uo-x-text-3);
     font-size: 12px;
     font-weight: 600;
   }
@@ -30,18 +30,18 @@
     border-left: 3px solid transparent;
     border-radius: 4px;
     background: transparent;
-    color: var(--x-text);
+    color: var(--uo-x-text);
     font: inherit;
     text-align: left;
   }
 
   .x-version:hover {
-    background: var(--x-hover);
+    background: var(--uo-x-hover);
   }
 
   .x-version[aria-current] {
-    border-left-color: var(--x-green);
-    background: var(--x-checked);
+    border-left-color: var(--uo-x-green);
+    background: var(--uo-x-checked);
   }
 
   .x-version-current {
@@ -49,7 +49,7 @@
   }
 
   .x-version-who {
-    color: var(--x-text-3);
+    color: var(--uo-x-text-3);
     font-size: 12px;
   }
 
@@ -63,7 +63,7 @@
     padding: 4px 8px 4px 12px;
     border-radius: 4px;
     background: #fff4ce;
-    color: var(--x-text);
+    color: var(--uo-x-text);
   }
 
   .x-version-bar-text {
@@ -74,25 +74,25 @@
   .x-version-bar button {
     height: 28px;
     padding: 0 12px;
-    border: 1px solid var(--x-stroke);
+    border: 1px solid var(--uo-x-stroke);
     border-radius: 4px;
-    background: var(--x-surface);
-    color: var(--x-text);
+    background: var(--uo-x-surface);
+    color: var(--uo-x-text);
     font: inherit;
   }
 
   .x-version-bar button:hover {
-    background: var(--x-hover);
+    background: var(--uo-x-hover);
   }
 
   .x-version-bar button.primary {
-    border-color: var(--x-green);
-    background: var(--x-green);
+    border-color: var(--uo-x-green);
+    background: var(--uo-x-green);
     color: #fff;
   }
 
   .x-version-bar button.primary:hover {
-    background: var(--x-green-hover);
+    background: var(--uo-x-green-hover);
   }
 
   /* The earlier version's grid and sheet bar, laid out as the workbook's are. */

@@ -14,6 +14,8 @@ export type EditorMode = 'edit' | 'suggest' | 'comment' | 'view';
 
 /** Which parts of the editor's frame are shown. */
 export type EditorChrome = {
+  /** The title bar: the way back, the workbook's name, search. */
+  header?: boolean;
   /** The ribbon: all of it, its tabs alone (collapsed), or none. */
   ribbon?: 'full' | 'collapsed' | 'none';
   /** The workbook's tab bar. */
@@ -24,29 +26,22 @@ export type EditorChrome = {
   statusBar?: boolean;
 };
 
-/** A font family the host offers, with the weights and whether it has italics. */
-export type OfferedFont = {
-  family: string;
-  category: string;
-  weights: readonly number[];
-  italic: boolean;
+/**
+ * Fonts beyond those the editor bundles and the device has. Made by a provider's function:
+ * `googleFonts()` is the one there is. Its fonts go into the page's `document.fonts`, which
+ * every editor on the page shares.
+ */
+export type FontProvider = {
+  readonly provider: 'google-fonts';
+  /** Starts offering the fonts; the returned function stops. */
+  offer(): () => void;
 };
-
-/** Fonts beyond those the editor bundles and the device has. */
-export interface FontProvider {
-  /** The families offered, by lowercase family name. */
-  catalogue(): Promise<ReadonlyMap<string, OfferedFont>>;
-  /** The CSS that loads a family's faces (`@font-face` rules), or none. */
-  css(family: string, weights: readonly number[], italic: boolean): Promise<string | undefined>;
-}
 
 /** What the host supplies. Each is optional: the editor goes without, or does it itself. */
 export type EditorServices = {
-  /** More fonts (`googleFonts()` is one provider). None: bundled and installed fonts only. */
+  /** More fonts (`googleFonts()`). None: bundled and installed fonts only, and the editor
+   * asks no one for others. */
   fonts?: FontProvider;
-  /** Where a pasted or inserted image goes: answers the URL to show it at, or none to keep
-   * its bytes in the workbook. */
-  upload?: (bytes: Uint8Array, type: string) => Promise<string | undefined>;
   /** What following a link to the web does. Default: a new browser tab. */
   openLink?: (href: string) => void;
   /** Prints. Default: the browser's print dialog. */
@@ -78,14 +73,50 @@ export type EditorHost = {
   root: RefObject<HTMLElement | null>;
   /** This editor's own values (`instanceOf`): what would otherwise be a module's singleton. */
   instances: Map<object, unknown>;
+  /** Says which kind of tab the editor shows, so its root takes that kind's accent tokens
+   * (`data-editor` and `sheet-active`, ui/tokens.css). */
+  showKind: (kind: EditorKind | undefined) => void;
 };
 
+/** The kinds of tab an editor shows, as its theme knows them. */
+export type EditorKind = 'doc' | 'sheet' | 'canvas' | 'slides';
+
 export const DEFAULT_CHROME: Required<EditorChrome> = {
+  header: true,
   ribbon: 'full',
   tabBar: true,
   fileMenu: true,
   statusBar: true,
 };
+
+/** Follows a link to the web as the editor's host says; by default, in a new browser tab. */
+export function openLink(host: EditorHost | undefined, href: string) {
+  if (host?.services.openLink) host.services.openLink(href);
+  else window.open(href, '_blank', 'noopener,noreferrer');
+}
+
+/** Prints as the editor's host says; by default, with the browser's print dialog. */
+export function print(host: EditorHost | undefined) {
+  if (host?.services.print) host.services.print();
+  else window.print();
+}
+
+// Each shown editor's root, for code outside React that has only an element (`hostOf`).
+const hosts = new WeakMap<Element, EditorHost>();
+
+/** Registers an editor's root; the returned function unregisters it. */
+export function registerHost(root: Element, host: EditorHost): () => void {
+  hosts.set(root, host);
+  return () => {
+    if (hosts.get(root) === host) hosts.delete(root);
+  };
+}
+
+/** The host of the editor an element is in, or none outside an editor (or in a frame). */
+export function hostOf(element: Element | null | undefined): EditorHost | undefined {
+  const root = element?.closest('.uo-editor');
+  return root ? hosts.get(root) : undefined;
+}
 
 const HostContext = createContext<EditorHost | undefined>(undefined);
 export const EditorHostProvider = HostContext.Provider;

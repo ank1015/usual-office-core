@@ -19,7 +19,7 @@
   flex: none;
   place-items: center;
   width: 16px;
-  color: var(--cv-accent, #7719aa);
+  color: var(--uo-cv-accent, #7719aa);
 }
 
 .tk-glyph {
@@ -114,7 +114,7 @@
 }
 
 .tk-row:focus-visible {
-  outline: 2px solid var(--cv-accent, #7719aa);
+  outline: 2px solid var(--uo-cv-accent, #7719aa);
   outline-offset: -2px;
 }
 
@@ -204,7 +204,7 @@
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: var(--cv-accent, #7719aa);
+  background: var(--uo-cv-accent, #7719aa);
 }
 
 .tk-value-row {
@@ -249,11 +249,11 @@
 }
 
 .tk-description textarea:focus {
-  border-color: var(--cv-accent, #7719aa);
+  border-color: var(--uo-cv-accent, #7719aa);
   background: #fff;
 }
 
 .tk-dialog .editor-dialog-buttons .primary:not(:disabled) {
-  border-color: var(--cv-accent, #7719aa);
-  background: var(--cv-accent, #7719aa);
+  border-color: var(--uo-cv-accent, #7719aa);
+  background: var(--uo-cv-accent, #7719aa);
 }

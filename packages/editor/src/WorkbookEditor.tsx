@@ -6,6 +6,7 @@ import {
   lazy,
   Suspense,
   useCallback,
+  useEffect,
   useImperativeHandle,
   useLayoutEffect,
   useMemo,
@@ -18,10 +19,12 @@ import {
   DEFAULT_CHROME,
   EditorHostProvider,
   navigatorFor,
+  registerHost,
   type Address,
   type EditorChrome,
   type EditorEvents,
   type EditorHost,
+  type EditorKind,
   type EditorMode,
   type EditorServices,
 } from './host.tsx';
@@ -108,6 +111,8 @@ export function WorkbookEditor({
   const root = useRef<HTMLDivElement>(null);
   // This editor's own values (host.tsx `instanceOf`), kept as long as it is shown.
   const [instances] = useState(() => new Map<object, unknown>());
+  // The kind of tab shown, for the root's accent tokens.
+  const [kind, showKind] = useState<EditorKind>();
   // The host's latest handlers, called when the editor goes elsewhere.
   const events = useRef<EditorEvents>({});
   useLayoutEffect(() => {
@@ -118,6 +123,24 @@ export function WorkbookEditor({
     };
   });
   const navigate = useCallback((route: Route) => navigatorFor(book, events.current)(route), [book]);
+  // The host's latest services, behind functions that stay the same while it offers each.
+  const latest = useRef<EditorServices>({});
+  useLayoutEffect(() => {
+    latest.current = services ?? {};
+  });
+  const fonts = services?.fonts;
+  const openLink = services?.openLink !== undefined;
+  const print = services?.print !== undefined;
+  const shownServices = useMemo<EditorServices>(
+    () => ({
+      ...(fonts && { fonts }),
+      ...(openLink && { openLink: (href: string) => latest.current.openLink?.(href) }),
+      ...(print && { print: () => latest.current.print?.() }),
+    }),
+    [fonts, openLink, print],
+  );
+  // Fonts load into the page's `document.fonts`: offered while an editor offering them is shown.
+  useEffect(() => fonts?.offer(), [fonts]);
   // By value: a host may give a new object each render.
   const chromeKey = JSON.stringify(chrome ?? {});
   const shownChrome = useMemo(
@@ -132,12 +155,18 @@ export function WorkbookEditor({
       navigate,
       mode,
       chrome: shownChrome,
-      services: services ?? {},
+      services: shownServices,
       root,
       instances,
+      showKind,
     }),
-    [book, address, navigate, mode, shownChrome, services, instances],
+    [book, address, navigate, mode, shownChrome, shownServices, instances],
   );
+  // For code outside React that holds one of the editor's elements (`hostOf`).
+  useLayoutEffect(() => {
+    const element = root.current;
+    return element ? registerHost(element, host) : undefined;
+  }, [host]);
   useImperativeHandle(
     ref,
     () => ({
@@ -162,8 +191,17 @@ export function WorkbookEditor({
     <EditorHostProvider value={host}>
       <div
         ref={root}
-        className={className ? `uo-editor ${className}` : 'uo-editor'}
+        className={['uo-editor', kind === 'sheet' && 'sheet-active', className]
+          .filter(Boolean)
+          .join(' ')}
         data-mode={mode}
+        data-editor={kind}
+        // What of the chrome is hidden (styles.css): every kind of tab draws the same parts.
+        data-header={shownChrome.header ? undefined : 'none'}
+        data-ribbon={shownChrome.ribbon === 'full' ? undefined : shownChrome.ribbon}
+        data-tab-bar={shownChrome.tabBar ? undefined : 'none'}
+        data-file-menu={shownChrome.fileMenu ? undefined : 'none'}
+        data-status-bar={shownChrome.statusBar ? undefined : 'none'}
       >
         <Suspense fallback={<EditorShellSkeleton />}>
           <FilePage key={book} book={book} id={address.id} />

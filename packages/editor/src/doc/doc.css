@@ -9,7 +9,7 @@
 /* The next command is inside this gallery. Settle its slide quickly while the fade continues. */
 @media (prefers-reduced-motion: no-preference) {
   .x-menu.doc-styles-menu:popover-open {
-    transition-duration: var(--x-fast), 16ms;
+    transition-duration: var(--uo-x-fast), 16ms;
   }
 }
 
@@ -37,20 +37,20 @@
   border: 2px solid transparent;
   border-radius: 4px;
   background: transparent;
-  color: var(--x-icon);
+  color: var(--uo-x-icon);
 }
 
 .doc-icon-tile:hover,
 .doc-icon-tile:focus-visible {
-  background: var(--x-hover);
+  background: var(--uo-x-hover);
 }
 
 .doc-icon-tile[aria-checked='true'] {
-  border-color: var(--x-text-3);
+  border-color: var(--uo-x-text-3);
 }
 
 .doc-icon-tile[aria-disabled='true'] {
-  color: var(--x-disabled);
+  color: var(--uo-x-disabled);
   background: transparent;
 }
 
@@ -60,8 +60,8 @@
   place-items: center;
   width: 30px;
   height: 30px;
-  color: var(--x-text);
-  font-family: 'Segoe UI Symbol', 'Apple Symbols', var(--x-font);
+  color: var(--uo-x-text);
+  font-family: 'Segoe UI Symbol', 'Apple Symbols', var(--uo-x-font);
   font-size: 20px;
 }
 
@@ -79,7 +79,7 @@
   gap: 4px;
   width: 60px;
   padding: 4px 2px;
-  color: var(--x-text);
+  color: var(--uo-x-text);
   font-size: 12px;
   line-height: 14px;
 }
@@ -97,7 +97,7 @@
 
 .doc-number-line::after {
   flex: 1;
-  border-top: 1px solid var(--x-text-3);
+  border-top: 1px solid var(--uo-x-text-3);
   content: '';
 }
 
@@ -108,7 +108,7 @@
   min-width: 0;
   min-height: 0;
   overflow: auto;
-  background: var(--x-page);
+  background: var(--uo-x-page);
 }
 
 /* Keep the space around the paper outside the zoomed pages, including below the ruler. */
@@ -147,7 +147,7 @@
 }
 
 .doc-zoom .doc-fit[aria-pressed='true'] {
-  background: var(--x-checked);
+  background: var(--uo-x-checked);
 }
 
 .x-overflow-menu .doc-ribbon-zoom-label {
@@ -292,14 +292,14 @@
   align-items: center;
   gap: 6px;
   padding: 0 8px;
-  border: 1px solid var(--x-stroke);
-  border-bottom-color: var(--x-text-3);
+  border: 1px solid var(--uo-x-stroke);
+  border-bottom-color: var(--uo-x-text-3);
   border-radius: 4px;
-  background: var(--x-surface);
+  background: var(--uo-x-surface);
 }
 
 .doc-find-box .x-icon {
-  color: var(--x-text-2);
+  color: var(--uo-x-text-2);
 }
 
 .doc-find-box:focus-within {
@@ -343,7 +343,7 @@
 
 .doc-find-count [role='status'] {
   flex: 1;
-  color: var(--x-text-2);
+  color: var(--uo-x-text-2);
 }
 
 .doc-find-results {
@@ -362,14 +362,14 @@
   border: 0;
   border-radius: 4px;
   background: none;
-  color: var(--x-text);
+  color: var(--uo-x-text);
   font: inherit;
   text-align: left;
   overflow-wrap: anywhere;
 }
 
 .doc-find-results button:hover {
-  background: var(--x-hover);
+  background: var(--uo-x-hover);
 }
 
 .doc-find-results .doc-nav-bookmark {
@@ -379,7 +379,7 @@
 }
 
 .doc-find-results li[aria-current] button {
-  background: var(--x-checked);
+  background: var(--uo-x-checked);
 }
 
 /* Each match in the text, and the one selected more strongly (`FindMarks.tsx`). */
@@ -401,7 +401,7 @@
 .doc-replace-message {
   min-height: 20px;
   margin: 0;
-  color: var(--x-text-2);
+  color: var(--uo-x-text-2);
 }
 
 .doc-word-count dl {
@@ -434,7 +434,7 @@
   border-bottom: 2px solid transparent;
   border-radius: 0;
   background: transparent;
-  color: var(--x-text);
+  color: var(--uo-x-text);
 }
 
 .doc-nav-tabs button[aria-selected='true'] {
@@ -451,7 +451,7 @@
 }
 
 .doc-find-results button[aria-current] {
-  background: var(--x-checked);
+  background: var(--uo-x-checked);
 }
 
 /* The ruler shares the pages' horizontal scroll and stays above the visible page. */
@@ -462,7 +462,7 @@
   width: max-content;
   min-width: 100%;
   padding: 6px 0;
-  background: var(--x-page);
+  background: var(--uo-x-page);
 }
 
 /* As Word's: a thin strip, white over the text and faintly grey over the margins, its scale in
@@ -516,7 +516,7 @@
   height: 16px;
   border-radius: 0;
   background: none;
-  font: 10px/16px var(--x-font);
+  font: 10px/16px var(--uo-x-font);
 }
 
 .doc-ruler-marker {
@@ -578,7 +578,7 @@
   overflow: hidden;
   border: 0;
   background: var(--reader-background, #fff);
-  color: var(--reader-foreground, var(--x-text));
+  color: var(--reader-foreground, var(--uo-x-text));
 }
 
 .doc-reader[open] {
@@ -592,8 +592,8 @@
   align-items: center;
   gap: 16px;
   padding: 12px 16px;
-  border-bottom: 1px solid var(--x-stroke);
-  background: var(--x-surface);
+  border-bottom: 1px solid var(--uo-x-stroke);
+  background: var(--uo-x-surface);
 }
 
 .doc-reader-tools :is([role='group'], label) {
@@ -641,9 +641,9 @@
 
 .doc-reader-voice {
   justify-content: center;
-  border-top: 1px solid var(--x-stroke);
+  border-top: 1px solid var(--uo-x-stroke);
   border-bottom: 0;
-  color: var(--x-text);
+  color: var(--uo-x-text);
 }
 
 .doc-reader-spotlight {
@@ -665,8 +665,8 @@
   padding: 0;
   overflow: hidden;
   border: 0;
-  background: var(--x-page);
-  color: var(--x-text);
+  background: var(--uo-x-page);
+  color: var(--uo-x-text);
 }
 
 .doc-print-preview[open] {
@@ -680,8 +680,8 @@
   align-items: center;
   gap: 8px 20px;
   padding: 10px 20px;
-  border-bottom: 1px solid var(--x-stroke);
-  background: var(--x-surface);
+  border-bottom: 1px solid var(--uo-x-stroke);
+  background: var(--uo-x-surface);
 }
 
 .doc-print-toolbar :is(h2, p) {
@@ -733,7 +733,7 @@
 }
 
 .doc-print-page {
-  --doc-page-stride: 0px;
+  --uo-doc-page-stride: 0px;
 
   position: relative;
   width: var(--doc-page-width);
@@ -747,7 +747,7 @@
 }
 
 .doc-text[data-columns] {
-  --doc-table-max-width: 100%;
+  --uo-doc-table-max-width: 100%;
 }
 
 .doc-text[data-columns] > .doc-body-input {
@@ -763,7 +763,7 @@
   position: static;
 }
 .doc-text[data-columns] .doc-endnotes > .doc-note .doc-p {
-  --doc-note-inset: 1.2em;
+  --uo-doc-note-inset: 1.2em;
 }
 
 .doc-drop-caret {
@@ -869,10 +869,10 @@
   align-items: center;
   gap: 2px;
   padding: 3px;
-  border: 1px solid var(--x-stroke);
+  border: 1px solid var(--uo-x-stroke);
   border-radius: 4px;
-  background: var(--x-surface, #fff);
-  color: var(--x-text);
+  background: var(--uo-x-surface, #fff);
+  color: var(--uo-x-text);
 }
 
 /* Home's row, as Word's: buttons of one size in every group; a narrower window moves commands
@@ -985,11 +985,11 @@
   margin: 0;
   max-width: calc(100vw - 8px);
   padding: 4px;
-  border: 1px solid var(--x-stroke);
+  border: 1px solid var(--uo-x-stroke);
   border-radius: 5px;
-  background: var(--x-surface);
-  box-shadow: var(--x-shadow-menu);
-  font: 14px var(--x-font);
+  background: var(--uo-x-surface);
+  box-shadow: var(--uo-x-shadow-menu);
+  font: 14px var(--uo-x-font);
   overflow: visible;
   transition: opacity 180ms;
 }
@@ -1015,17 +1015,17 @@
   border: 0;
   background: transparent;
   border-radius: 3px;
-  color: var(--x-text);
+  color: var(--uo-x-text);
 }
 .doc-mini-control > button:is(:hover, [aria-pressed='true'], [aria-expanded='true']) {
-  background: var(--x-checked);
+  background: var(--uo-x-checked);
 }
 .doc-mini-control > button.doc-mini-arrow {
   min-width: 12px;
   padding: 0;
 }
 .doc-mini-control > button:is([aria-label='Font'], [aria-label='Font Size']) {
-  border: 1px solid var(--x-stroke);
+  border: 1px solid var(--uo-x-stroke);
   margin-right: 2px;
 }
 .doc-mini-control > button[aria-label='Font'] span {
@@ -1048,7 +1048,7 @@
   background: transparent;
 }
 .doc-paste-icons button:hover {
-  background: var(--x-hover);
+  background: var(--uo-x-hover);
 }
 
 .doc-shortcut-fields,
@@ -1078,15 +1078,15 @@
 .doc-nav-empty {
   margin: 0;
   padding: 16px;
-  border: 1px solid var(--x-stroke-soft);
+  border: 1px solid var(--uo-x-stroke-soft);
   border-radius: 4px;
-  background: var(--x-surface);
-  color: var(--x-text-2);
+  background: var(--uo-x-surface);
+  color: var(--uo-x-text-2);
   line-height: 20px;
 }
 
 .doc-nav-empty strong {
-  color: var(--x-text);
+  color: var(--uo-x-text);
   font-weight: 600;
 }
 

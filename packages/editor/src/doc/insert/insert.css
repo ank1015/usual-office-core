@@ -36,7 +36,7 @@
   box-sizing: border-box;
   width: 100%;
   padding: 5px 8px;
-  border: 1px solid var(--x-stroke);
+  border: 1px solid var(--uo-x-stroke);
   border-radius: 4px;
   font: inherit;
 }
@@ -62,7 +62,7 @@
   background: white;
   color: #242424;
   box-shadow: 0 3px 12px #0002;
-  font: 13px/1.5 var(--x-font, sans-serif);
+  font: 13px/1.5 var(--uo-x-font, sans-serif);
 }
 .doc-link-address {
   display: block;
@@ -182,9 +182,9 @@
 }
 
 .doc-eq-box {
-  border: 1px solid var(--x-stroke-soft);
+  border: 1px solid var(--uo-x-stroke-soft);
   border-radius: 6px;
-  background: var(--x-surface);
+  background: var(--uo-x-surface);
 }
 
 .doc-eq-box:focus-within {
@@ -201,7 +201,7 @@
   border: 0;
   outline: none;
   background: none;
-  font: 14px/20px var(--x-font);
+  font: 14px/20px var(--uo-x-font);
   resize: none;
   field-sizing: content;
 }
@@ -241,7 +241,7 @@
 
 .doc-eq-insert:disabled {
   background: #e0e0e0;
-  color: var(--x-disabled);
+  color: var(--uo-x-disabled);
 }
 
 .doc-eq-tabs {
@@ -255,7 +255,7 @@
   border: 0;
   border-bottom: 2px solid transparent;
   background: none;
-  color: var(--x-text);
+  color: var(--uo-x-text);
   font: inherit;
   font-size: 15px;
 }
@@ -269,7 +269,7 @@
   flex: 1;
   min-height: 240px;
   border-radius: 6px;
-  background: var(--x-surface);
+  background: var(--uo-x-surface);
   box-shadow:
     0 0 2px rgb(0 0 0 / 12%),
     0 1px 2px rgb(0 0 0 / 14%);
@@ -319,8 +319,8 @@
 
 .doc-eq-tile:hover,
 .doc-eq-tile:focus-visible {
-  border-color: var(--x-stroke);
-  background: var(--x-hover);
+  border-color: var(--uo-x-stroke);
+  background: var(--uo-x-hover);
 }
 
 .doc-eq-structures {
@@ -333,7 +333,7 @@
   flex: none;
   flex-direction: column;
   width: 64px;
-  border-right: 1px solid var(--x-stroke-soft);
+  border-right: 1px solid var(--uo-x-stroke-soft);
 }
 
 .doc-eq-rail button {
@@ -348,7 +348,7 @@
 }
 
 .doc-eq-rail button:hover {
-  background: var(--x-hover);
+  background: var(--uo-x-hover);
 }
 
 .doc-eq-rail button[aria-selected='true'] {
@@ -373,8 +373,8 @@
 }
 
 .doc-eq-symbols button:hover {
-  border-color: var(--x-stroke);
-  background: var(--x-hover);
+  border-color: var(--uo-x-stroke);
+  background: var(--uo-x-hover);
 }
 
 /* Page Numbers, as Word's: a page for each place, "1" where the number goes; then Include
@@ -394,12 +394,12 @@
   border: 1px solid transparent;
   border-radius: 4px;
   background: none;
-  color: var(--x-text);
+  color: var(--uo-x-text);
 }
 
 .doc-page-number-places button:is(:hover, :focus-visible) {
-  border-color: var(--x-stroke);
-  background: var(--x-hover);
+  border-color: var(--uo-x-stroke);
+  background: var(--uo-x-hover);
   outline: none;
 }
 
@@ -409,7 +409,7 @@
   height: 14px;
   margin-inline: 3px 9px;
   place-items: center;
-  border: 1px solid var(--x-icon);
+  border: 1px solid var(--uo-x-icon);
   border-radius: 2px;
 }
 
@@ -469,12 +469,12 @@
   border: 1px solid transparent;
   border-radius: 4px;
   background: none;
-  color: var(--x-icon);
+  color: var(--uo-x-icon);
 }
 
 .doc-shape-tiles button:is(:hover, :focus-visible) {
-  border-color: var(--x-stroke);
-  background: var(--x-hover);
+  border-color: var(--uo-x-stroke);
+  background: var(--uo-x-hover);
   outline: none;
 }
 

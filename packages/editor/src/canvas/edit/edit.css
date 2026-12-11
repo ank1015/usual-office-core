@@ -23,11 +23,11 @@
 }
 
 .cv-ed-hover {
-  outline: 1px solid var(--cv-accent);
+  outline: 1px solid var(--uo-cv-accent);
 }
 
 .cv-ed-picked {
-  outline: 1px solid var(--cv-accent);
+  outline: 1px solid var(--uo-cv-accent);
 }
 
 .cv-ed-picked[data-editing] {
@@ -35,20 +35,20 @@
 }
 
 .cv-ed-container {
-  outline: 1px dashed var(--cv-accent);
+  outline: 1px dashed var(--uo-cv-accent);
 }
 
 .cv-ed-line {
-  background: var(--cv-accent);
+  background: var(--uo-cv-accent);
 }
 
 .cv-ed-badge {
   transform: translateX(-50%);
   padding: 2px 6px;
   border-radius: 4px;
-  background: var(--cv-accent);
+  background: var(--uo-cv-accent);
   color: #fff;
-  font: 11px/16px var(--x-font);
+  font: 11px/16px var(--uo-x-font);
   white-space: nowrap;
 }
 
@@ -68,7 +68,7 @@
   width: 8px;
   height: 8px;
   margin: -4px 0 0 -4px;
-  border: 1px solid var(--cv-accent);
+  border: 1px solid var(--uo-cv-accent);
   border-radius: 1px;
   background: #fff;
 }
@@ -144,7 +144,7 @@
 .cv-ed-rotate {
   width: 12px;
   height: 12px;
-  cursor: var(--cv-rotate-cursor, alias);
+  cursor: var(--uo-cv-rotate-cursor, alias);
 }
 
 .cv-ed-rotate[data-at='nw'] {
@@ -180,7 +180,7 @@
   box-sizing: border-box;
   width: 8px;
   height: 8px;
-  border: 1px solid var(--cv-accent);
+  border: 1px solid var(--uo-cv-accent);
   border-radius: 1px;
   background: #fff;
   content: '';
@@ -265,10 +265,10 @@
   display: flex;
   gap: 2px;
   padding: 2px;
-  border: 1px solid var(--x-stroke-soft);
+  border: 1px solid var(--uo-x-stroke-soft);
   border-radius: 6px;
-  background: var(--x-surface);
-  box-shadow: var(--x-shadow-card);
+  background: var(--uo-x-surface);
+  box-shadow: var(--uo-x-shadow-card);
   pointer-events: auto;
 }
 
@@ -281,16 +281,16 @@
   border: 0;
   border-radius: 4px;
   background: transparent;
-  color: var(--x-text);
+  color: var(--uo-x-text);
 }
 
 .cv-ed-tool:hover {
-  background: var(--x-hover);
+  background: var(--uo-x-hover);
 }
 
 .cv-ed-tool[aria-pressed='true'] {
-  background: var(--cv-accent-soft);
-  color: var(--cv-accent);
+  background: var(--uo-cv-accent-soft);
+  color: var(--uo-cv-accent);
 }
 
 /* The crop editor (CANVAS-EDIT-034). */
@@ -310,7 +310,7 @@
 
 .cv-ed-crop-box {
   overflow: hidden;
-  outline: 1px solid var(--cv-accent);
+  outline: 1px solid var(--uo-cv-accent);
 }
 
 .cv-ed-crop-box img {
@@ -319,7 +319,7 @@
 }
 
 .cv-ed-crop-picture {
-  outline: 1px dashed var(--cv-accent);
+  outline: 1px dashed var(--uo-cv-accent);
   cursor: move;
   pointer-events: auto;
 }
@@ -330,7 +330,7 @@
 
 .cv-ed-crop-zoom {
   width: 120px;
-  accent-color: var(--cv-accent);
+  accent-color: var(--uo-cv-accent);
   pointer-events: auto;
 }
 
@@ -345,7 +345,7 @@
 
 .cv-ed-path-outline {
   fill: none;
-  stroke: var(--cv-accent);
+  stroke: var(--uo-cv-accent);
   stroke-width: 1;
 }
 
@@ -358,35 +358,35 @@
 }
 
 .cv-ed-path-arm {
-  stroke: var(--cv-accent);
+  stroke: var(--uo-cv-accent);
   stroke-width: 1;
 }
 
 .cv-ed-path-handle {
   fill: #fff;
-  stroke: var(--cv-accent);
+  stroke: var(--uo-cv-accent);
   pointer-events: auto;
 }
 
 .cv-ed-path-anchor {
   fill: #fff;
-  stroke: var(--cv-accent);
+  stroke: var(--uo-cv-accent);
   pointer-events: auto;
 }
 
 .cv-ed-path-anchor[data-chosen] {
-  fill: var(--cv-accent);
+  fill: var(--uo-cv-accent);
 }
 
 /* Element rows in the layers panel (CANVAS-EDIT-041). */
 .cv-ed-kind {
   flex: none;
-  color: var(--x-text-3);
+  color: var(--uo-x-text-3);
 }
 
 .cv-ed-detail {
   margin-left: 6px;
-  color: var(--x-text-3);
+  color: var(--uo-x-text-3);
 }
 
 /* Mains and instances in Figma's component purple, glyph and name. */
@@ -396,7 +396,7 @@
 }
 
 .cv-layer-row[data-drop='into'] {
-  outline: 1px solid var(--cv-accent);
+  outline: 1px solid var(--uo-cv-accent);
   outline-offset: -1px;
 }
 

@@ -40,7 +40,7 @@
   border: 0;
   border-radius: 5px;
   background: transparent;
-  color: var(--cv-accent, #7719aa);
+  color: var(--uo-cv-accent, #7719aa);
   font: inherit;
   font-weight: 600;
 }
@@ -132,7 +132,7 @@
   flex: none;
   width: 10px;
   height: 12px;
-  border: 1px solid var(--cv-accent, #7719aa);
+  border: 1px solid var(--uo-cv-accent, #7719aa);
   border-left-width: 3px;
   border-radius: 1px 2px 2px 1px;
 }
@@ -142,7 +142,7 @@
   z-index: 1000;
   padding: 4px 8px;
   border-radius: 5px;
-  background: var(--cv-accent, #7719aa);
+  background: var(--uo-cv-accent, #7719aa);
   color: #fff;
   font-size: 11px;
   pointer-events: none;
@@ -156,8 +156,8 @@
 }
 
 .as-dialog .editor-dialog-buttons .primary:not(:disabled) {
-  border-color: var(--cv-accent, #7719aa);
-  background: var(--cv-accent, #7719aa);
+  border-color: var(--uo-cv-accent, #7719aa);
+  background: var(--uo-cv-accent, #7719aa);
 }
 
 /* The design panel's component section (CANVAS-COMP-035). */

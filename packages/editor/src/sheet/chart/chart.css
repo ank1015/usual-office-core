@@ -1,5 +1,5 @@
 @layer editor {
-  @scope (body.sheet-active) {
+  @scope (.uo-editor.sheet-active) {
     /* Charts over the grid, in layers placed as the stage's other overlays: the scrolling one over
    the main pane (and under the frozen panes), the frozen ones stuck to the top or left of the
    cells, over every pane and under the headers (z-index 6, before them). */
@@ -66,7 +66,7 @@
 
     .chart-frame.selected,
     .chart-frame.selected:focus-visible {
-      outline: 2px solid var(--accent);
+      outline: 2px solid var(--uo-tab-accent);
       outline-offset: 0;
       cursor: move;
     }
@@ -76,7 +76,7 @@
       width: 8px;
       height: 8px;
       margin: -4px 0 0 -4px;
-      border: 1px solid var(--accent);
+      border: 1px solid var(--uo-tab-accent);
       border-radius: 50%;
       background: white;
     }
@@ -141,13 +141,13 @@
       border: 0;
       border-radius: 50%;
       background: transparent;
-      color: var(--muted);
+      color: var(--uo-muted);
       fill: currentColor;
     }
 
     .chart-more:hover,
     .chart-more[aria-expanded='true'] {
-      background: var(--hover);
+      background: var(--uo-hover);
     }
 
     .chart-menu.at-pointer {
@@ -169,9 +169,9 @@
       display: flex;
       flex-direction: column;
       width: 320px;
-      border-left: 1px solid var(--line);
+      border-left: 1px solid var(--uo-line);
       background: white;
-      color: var(--ink);
+      color: var(--uo-ink);
       font-size: 13px;
     }
 
@@ -192,7 +192,7 @@
       display: flex;
       gap: 4px;
       padding: 0 12px;
-      border-bottom: 1px solid var(--line);
+      border-bottom: 1px solid var(--uo-line);
     }
 
     .chart-tabs [role='tab'] {
@@ -201,13 +201,13 @@
       border-bottom: 2px solid transparent;
       border-radius: 0;
       background: none;
-      color: var(--muted);
+      color: var(--uo-muted);
       font-weight: 500;
     }
 
     .chart-tabs [role='tab'][aria-selected='true'] {
-      border-bottom-color: var(--accent);
-      color: var(--accent);
+      border-bottom-color: var(--uo-tab-accent);
+      color: var(--uo-tab-accent);
     }
 
     .chart-editor-body {
@@ -224,7 +224,7 @@
     }
 
     .chart-label {
-      color: var(--muted);
+      color: var(--uo-muted);
       font-size: 12px;
       font-weight: 500;
     }
@@ -245,8 +245,8 @@
     .chart-field:focus,
     .chart-select:focus {
       outline: none;
-      border-color: var(--accent);
-      box-shadow: inset 0 0 0 1px var(--accent);
+      border-color: var(--uo-tab-accent);
+      box-shadow: inset 0 0 0 1px var(--uo-tab-accent);
     }
 
     .chart-field[aria-invalid='true'] {
@@ -285,18 +285,18 @@
       border: 0;
       border-radius: 50%;
       background: none;
-      color: var(--muted);
+      color: var(--uo-muted);
     }
 
     .chart-icon-button:hover {
-      background: var(--hover);
+      background: var(--uo-hover);
     }
 
     .chart-add {
       justify-self: start;
       padding: 6px 10px;
-      border-color: var(--line);
-      color: var(--accent);
+      border-color: var(--uo-line);
+      color: var(--uo-tab-accent);
       font-weight: 500;
     }
 
@@ -316,11 +316,11 @@
       width: 16px;
       height: 16px;
       margin: 0;
-      accent-color: var(--accent);
+      accent-color: var(--uo-tab-accent);
     }
 
     .chart-section {
-      border-bottom: 1px solid var(--line);
+      border-bottom: 1px solid var(--uo-line);
     }
 
     .chart-section-head {
@@ -419,7 +419,7 @@
 
   .chart-editor[data-ribbon] .chart-section-head:not(:disabled):hover,
   .chart-editor[data-ribbon] .chart-section-head[aria-expanded='true'] {
-    background: var(--x-hover);
+    background: var(--uo-x-hover);
   }
 
   .chart-section-toggle {
@@ -429,7 +429,7 @@
     width: 36px;
     height: 18px;
     padding: 2px;
-    border: 1px solid var(--x-stroke);
+    border: 1px solid var(--uo-x-stroke);
     border-radius: 12px;
     background: white;
   }
@@ -438,13 +438,13 @@
     width: 12px;
     height: 12px;
     border-radius: 50%;
-    background: var(--x-text);
+    background: var(--uo-x-text);
   }
 
   .chart-section-toggle[aria-checked='true'] {
     justify-content: flex-end;
-    border-color: var(--x-green);
-    background: var(--x-green);
+    border-color: var(--uo-x-green);
+    background: var(--uo-x-green);
   }
 
   .chart-section-toggle[aria-checked='true'] span {
@@ -485,7 +485,7 @@
 
   .chart-axis-value input[type='range'] {
     flex: 1;
-    accent-color: var(--x-green);
+    accent-color: var(--uo-x-green);
   }
 
   .chart-axis-value input[type='range'] + .chart-field {
@@ -510,7 +510,7 @@
   .chart-menu-toolbar,
   .x-object-menu-items {
     padding: 4px;
-    border: 1px solid var(--x-stroke-soft);
+    border: 1px solid var(--uo-x-stroke-soft);
     border-radius: 6px;
     background: white;
     box-shadow: 0 3px 9px rgb(0 0 0 / 14%);
@@ -536,19 +536,19 @@
   }
 
   .chart-color-tool:hover {
-    background: var(--x-hover);
+    background: var(--uo-x-hover);
   }
 
   .chart-data-list {
     padding: 0;
     margin: 0;
-    border: 1px solid var(--x-stroke-soft);
+    border: 1px solid var(--uo-x-stroke-soft);
     background: #fff;
     list-style: none;
   }
 
   .chart-data-list > li + li {
-    border-top: 1px solid var(--x-stroke-soft);
+    border-top: 1px solid var(--uo-x-stroke-soft);
   }
 
   .chart-data-item-head,
@@ -587,7 +587,7 @@
     display: grid;
     gap: 6px;
     padding: 6px;
-    border-top: 1px solid var(--x-stroke-soft);
+    border-top: 1px solid var(--uo-x-stroke-soft);
   }
 
   .chart-excel-data .chart-add {
@@ -600,7 +600,7 @@
     border: 0;
     border-radius: 0;
     background: transparent;
-    color: var(--x-green);
+    color: var(--uo-x-green);
   }
 
   .chart-excel-data .chart-add:disabled {
@@ -609,7 +609,7 @@
 
   /* A range box with its picker inside it, at the end, as Excel's Source box. */
   .chart-excel-data .chart-data-reference {
-    border: 1px solid var(--x-stroke);
+    border: 1px solid var(--uo-x-stroke);
     border-radius: 2px;
     background: #fff;
   }
@@ -619,12 +619,12 @@
   }
 
   .chart-data-item .chart-icon-button:not(:disabled) {
-    color: var(--x-green);
+    color: var(--uo-x-green);
   }
 
   .chart-excel-data .chart-add:not(:disabled):hover,
   .chart-data-item-name:hover {
-    background: var(--x-hover);
+    background: var(--uo-x-hover);
   }
 
   .chart-pick-range {

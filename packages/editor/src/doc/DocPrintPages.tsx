@@ -150,7 +150,7 @@ function PrintPages({
               key={i}
               style={{
                 ...pageStyles(sheet),
-                ['--doc-page-stride' as string]: '0px',
+                ['--uo-doc-page-stride' as string]: '0px',
                 page: 'sheet-' + i,
               }}
               className="doc-print-page"

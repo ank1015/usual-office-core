@@ -54,6 +54,7 @@ import { isLine } from './shapes.ts';
 import { InkStroke } from '../draw/InkStroke.tsx';
 import { SHAPE_TEXT, ShapeSvg } from './ShapeSvg.tsx';
 import { Picture } from './Picture.tsx';
+import { spriteHref } from '../../../ui/assets.ts';
 
 /** A drawing over the cells, not in one. */
 export type Floating = Drawing & {
@@ -580,7 +581,7 @@ export function DrawingFrame({
               onPointerDown={(e) => start(e, 'rotate')}
             >
               <svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true">
-                <use href="/ribbon-insert.svg#rotate" />
+                <use href={spriteHref('insert:rotate')} />
               </svg>
             </span>
           </>

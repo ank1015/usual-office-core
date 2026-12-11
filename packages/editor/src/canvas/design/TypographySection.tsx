@@ -21,6 +21,7 @@ import { colorParts, lengthValue, pickedColor, withAlpha } from './cssValues.ts'
 import { FontPicker } from './FontPicker.tsx';
 import { Tokened } from './Tokened.tsx';
 import { shared, type Shared, type Writer } from './writer.ts';
+import { useOptionalEditorHost } from '../../host.tsx';
 
 /** The first family of a `font-family` list, unquoted. */
 export function firstFamily(list: string): string {
@@ -75,8 +76,10 @@ const ALIGNS = [
 ] as const;
 
 function useGoogleFonts(): readonly GoogleFont[] {
+  const offered = useOptionalEditorHost()?.services.fonts !== undefined;
   const [fonts, setFonts] = useState<readonly GoogleFont[]>([]);
   useEffect(() => {
+    if (!offered) return;
     let live = true;
     googleFontCatalogue().then(
       (map) => {
@@ -87,8 +90,8 @@ function useGoogleFonts(): readonly GoogleFont[] {
     return () => {
       live = false;
     };
-  }, []);
-  return fonts;
+  }, [offered]);
+  return offered ? fonts : [];
 }
 
 /** A text field's shared value: "Mixed" when the elements or their runs differ. */

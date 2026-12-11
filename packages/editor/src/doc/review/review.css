@@ -35,12 +35,12 @@
   padding: 12px;
   border: 1px solid transparent;
   border-radius: 8px;
-  background: var(--x-surface, #fff);
+  background: var(--uo-x-surface, #fff);
   box-shadow:
     0 0 2px rgb(0 0 0 / 12%),
     0 2px 4px rgb(0 0 0 / 14%);
-  color: var(--x-text);
-  font: 14px/1.4 var(--x-font);
+  color: var(--uo-x-text);
+  font: 14px/1.4 var(--uo-x-font);
   cursor: auto;
   overflow-wrap: anywhere;
 }
@@ -61,7 +61,7 @@
 }
 .doc-revision time {
   font-size: 11px;
-  color: var(--x-text-3);
+  color: var(--uo-x-text-3);
 }
 .doc-revision p {
   margin: 6px 0;
@@ -70,13 +70,13 @@
 .doc-revision button {
   font: inherit;
   padding: 3px 10px;
-  border: 1px solid var(--x-stroke);
+  border: 1px solid var(--uo-x-stroke);
   border-radius: 4px;
-  background: var(--x-surface);
+  background: var(--uo-x-surface);
   margin-right: 6px;
 }
 .doc-revision button:hover {
-  background: var(--x-hover);
+  background: var(--uo-x-hover);
 }
 .doc-p[data-joined],
 .doc-p[data-joined] + .doc-p {
@@ -121,7 +121,7 @@
   text-overflow: ellipsis;
 }
 .doc-comment-resolved {
-  color: var(--x-text-3);
+  color: var(--uo-x-text-3);
   font-size: 12px;
 }
 .doc-review-card:has(.doc-comment-resolved) {

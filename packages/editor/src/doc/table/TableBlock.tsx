@@ -444,7 +444,7 @@ export const TableBlock = memo(
           style={{
             width: table.autoFit ? 'max-content' : width + 'pt',
             tableLayout: table.autoFit ? 'auto' : 'fixed',
-            maxWidth: 'min(100%, var(--doc-table-max-width))',
+            maxWidth: 'min(100%, var(--uo-doc-table-max-width))',
             marginTop: print || part.column !== undefined ? 0 : part.margin,
             marginLeft:
               table.align === 'center' || table.align === 'right'

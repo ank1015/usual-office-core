@@ -1,5 +1,5 @@
 @layer editor {
-  @scope (body.sheet-active) {
+  @scope (.uo-editor.sheet-active) {
     /* A linked cell's text: Sheets' link blue, underlined. A text colour or line set on the cell
    (inline) wins, as in Sheets. */
     .grid-cell.linked:not(.editing) > span {
@@ -12,7 +12,7 @@
       z-index: 10;
       top: 0;
       left: 0;
-      border: 1px solid var(--line);
+      border: 1px solid var(--uo-line);
       border-radius: 4px;
       background: white;
       box-shadow: 0 4px 12px rgb(0 0 0 / 12%);

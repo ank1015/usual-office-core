@@ -26,7 +26,7 @@
   .cf-editor-card {
     gap: 8px;
     padding: 12px;
-    border: 1px solid var(--x-stroke-soft);
+    border: 1px solid var(--uo-x-stroke-soft);
     border-radius: 8px;
     background: white;
   }
@@ -66,7 +66,7 @@
   .cf-stop::before {
     content: '';
     flex: 1;
-    border-top: 1px solid var(--x-stroke-soft);
+    border-top: 1px solid var(--uo-x-stroke-soft);
   }
 
   .cf-editor form[hidden] {
@@ -149,7 +149,7 @@
 
   .cf-tabs {
     gap: 0;
-    border-top: 1px solid var(--x-stroke-soft);
+    border-top: 1px solid var(--uo-x-stroke-soft);
     padding-top: 5px;
   }
 
@@ -162,7 +162,7 @@
   }
 
   .cf-tabs button[aria-pressed='true'] {
-    border-bottom-color: var(--accent);
+    border-bottom-color: var(--uo-tab-accent);
   }
 
   .cf-editor .cf-back {
@@ -184,7 +184,7 @@
     bottom: -16px;
     padding-block: 10px;
     margin-top: auto;
-    background: var(--x-surface);
+    background: var(--uo-x-surface);
   }
 
   .cf-editor-actions > .cf-button {
@@ -341,7 +341,7 @@
 
   .cf-rule-list li {
     position: relative;
-    border: 1px solid var(--x-stroke-soft);
+    border: 1px solid var(--uo-x-stroke-soft);
     border-radius: 6px;
     background: white;
   }
@@ -391,9 +391,9 @@
 
   .cf-rule-range {
     grid-column: 1 / -1;
-    border-top: 1px solid var(--x-stroke-soft);
+    border-top: 1px solid var(--uo-x-stroke-soft);
     padding-top: 6px;
-    color: var(--x-text);
+    color: var(--uo-x-text);
     font-size: 11px;
   }
 

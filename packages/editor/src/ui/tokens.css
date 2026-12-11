@@ -58,7 +58,7 @@
   }
 
   /* Docs accent contract (Word blue) */
-  body[data-editor='doc'],
+  .uo-editor[data-editor='doc'],
   .editor:not(.sheet-active, .canvas-active, .slides-active),
   .x-dialog.editor-dialog:not(.sheet-tab-dialog, .cv-dialog),
   .doc-insert-dialog {
@@ -71,8 +71,8 @@
   }
 
   /* Sheets accent contract (Excel green) */
-  body[data-editor='sheet'],
-  body.sheet-active,
+  .uo-editor[data-editor='sheet'],
+  .uo-editor.sheet-active,
   .editor.sheet-active,
   .sheet-surface,
   .editor-dialog.sheet-tab-dialog {
@@ -85,7 +85,7 @@
   }
 
   /* Slides accent contract (PowerPoint orange) */
-  body[data-editor='slides'],
+  .uo-editor[data-editor='slides'],
   .editor.slides-active {
     --uo-accent: #c43e1c;
     --uo-accent-hover: #a73417;
@@ -96,7 +96,7 @@
   }
 
   /* Canvas accent contract (Figma/OneNote purple) */
-  body[data-editor='canvas'],
+  .uo-editor[data-editor='canvas'],
   .editor.canvas-active,
   .x-dialog.editor-dialog.cv-dialog,
   .harness-page {

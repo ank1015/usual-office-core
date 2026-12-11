@@ -15,6 +15,7 @@ import { HomeListSkeleton } from '../ui/Skeleton.tsx';
 import { Artwork } from './Artwork.tsx';
 import { FileList, type DocumentRow } from './FileList.tsx';
 import './workspace.css';
+import { iconUrl } from '../ui/assets.ts';
 
 let bookPrefetched = false;
 function prefetchBook() {
@@ -114,10 +115,10 @@ export function Workspace({
   const listed = rows.filter((f) => f.name.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
   const busy = blocked || creating || Boolean(stage);
   return (
-    <div className="home">
+    <div className="uo-workspace home">
       <header className="home-header">
         <div className="brand">
-          <img src="/icon.svg" width="25" height="25" alt="" />
+          <img src={iconUrl} width="25" height="25" alt="" />
           Usual Office
         </div>
         <label className="search">

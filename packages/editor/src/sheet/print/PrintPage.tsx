@@ -348,7 +348,7 @@ function runStyle(run: HeaderFooterRun): CSSProperties {
     textDecorationStyle: run.underline === 'double' ? 'double' : undefined,
     verticalAlign:
       run.script === 'superscript' ? 'super' : run.script === 'subscript' ? 'sub' : undefined,
-    fontFamily: run.font === undefined ? undefined : `"${run.font}", var(--x-cell-font)`,
+    fontFamily: run.font === undefined ? undefined : `"${run.font}", var(--uo-x-cell-font)`,
     // A script's text is smaller, as Excel draws it.
     fontSize:
       run.size === undefined

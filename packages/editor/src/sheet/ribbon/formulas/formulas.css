@@ -1,5 +1,5 @@
 @layer editor {
-  @scope (body.sheet-active) {
+  @scope (.uo-editor.sheet-active) {
     /* Formulas: what is its own beyond the ribbon's building blocks (excel.css). Sizes are read from
    spec/reference/excel 13, 14, 51, 52, 63 and 64 (the last four at 0.8 scale). */
 
@@ -13,12 +13,12 @@
       gap: 4px;
       height: 32px;
       padding: 0 6px;
-      color: var(--x-text);
+      color: var(--uo-x-text);
       white-space: nowrap;
     }
 
     .x-calculation-label .x-icon {
-      color: var(--x-icon);
+      color: var(--uo-x-icon);
     }
 
     /* In the ⋯ overflow menu, the box's item is named Calculation Options already. */
@@ -68,19 +68,19 @@
       height: 32px;
       margin-bottom: 20px;
       padding: 0 10px;
-      border: 1px solid var(--x-stroke);
+      border: 1px solid var(--uo-x-stroke);
       border-radius: 4px;
-      background: var(--x-surface);
+      background: var(--uo-x-surface);
     }
 
     .x-function-search:focus-within {
-      border: 2px solid var(--x-green);
+      border: 2px solid var(--uo-x-green);
       padding: 0 9px;
     }
 
     .x-function-search .x-icon {
       flex: none;
-      color: var(--x-text-2);
+      color: var(--uo-x-text-2);
     }
 
     .editor .x-function-search input[type='search'] {
@@ -92,7 +92,7 @@
       border: 0;
       outline: none;
       background: transparent;
-      color: var(--x-text);
+      color: var(--uo-x-text);
       font: inherit;
     }
 
@@ -114,14 +114,14 @@
       height: 168px;
       overflow-y: auto;
       padding: 1px 0;
-      border: 1px solid var(--x-stroke);
+      border: 1px solid var(--uo-x-stroke);
       border-radius: 2px;
       outline: none;
       font-size: 12px;
     }
 
     .x-function-list:focus-visible {
-      border-color: var(--x-green);
+      border-color: var(--uo-x-green);
     }
 
     .x-function-list [role='option'] {
@@ -134,17 +134,17 @@
     }
 
     .x-function-list [role='option']:hover {
-      background: var(--x-hover);
+      background: var(--uo-x-hover);
     }
 
     .x-function-list [role='option'][aria-selected='true'] {
-      background: var(--x-pressed);
+      background: var(--uo-x-pressed);
     }
 
     .x-function-none {
       margin: 0;
       padding: 8px 12px;
-      color: var(--x-text-3);
+      color: var(--uo-x-text-3);
     }
 
     .x-function-about {
@@ -163,7 +163,7 @@
 
     .x-function-about a,
     .x-arguments-help {
-      color: var(--x-green-text);
+      color: var(--uo-x-green-text);
       text-decoration: none;
     }
 
@@ -175,7 +175,7 @@
     .x-function-feedback {
       margin-inline-end: auto;
       align-self: center;
-      color: var(--x-green-text);
+      color: var(--uo-x-green-text);
     }
 
     .x-function-preview {
@@ -242,17 +242,17 @@
     .editor .x-argument input {
       min-height: 32px;
       padding: 0 8px;
-      border: 1px solid var(--x-stroke);
-      border-bottom-color: var(--x-text-3);
+      border: 1px solid var(--uo-x-stroke);
+      border-bottom-color: var(--uo-x-text-3);
       border-radius: 4px;
-      background: var(--x-surface);
-      color: var(--x-text);
+      background: var(--uo-x-surface);
+      color: var(--uo-x-text);
       font: inherit;
     }
 
     .editor .x-argument input:focus {
       outline: none;
-      border-bottom: 2px solid var(--x-green);
+      border-bottom: 2px solid var(--uo-x-green);
     }
 
     .x-argument-entry {
@@ -276,12 +276,12 @@
       border: 0;
       border-radius: 3px;
       background: none;
-      color: var(--x-text);
+      color: var(--uo-x-text);
     }
 
     .x-argument-pick:hover,
     .x-argument-pick[aria-pressed='true'] {
-      background: var(--x-hover);
+      background: var(--uo-x-hover);
     }
 
     .x-argument-add {
@@ -292,13 +292,13 @@
       padding: 2px;
       border: 0;
       background: transparent;
-      color: var(--x-green-text);
+      color: var(--uo-x-green-text);
       font: inherit;
     }
 
     .x-argument output {
       overflow: hidden;
-      color: var(--x-text-2);
+      color: var(--uo-x-text-2);
       text-overflow: ellipsis;
       white-space: nowrap;
     }
@@ -306,7 +306,7 @@
     .x-arguments-description {
       margin: 16px 0 8px;
       padding: 8px;
-      background: var(--x-hover);
+      background: var(--uo-x-hover);
       line-height: 20px;
     }
 
@@ -331,7 +331,7 @@
 
     .x-names-empty p {
       margin: 0;
-      color: var(--x-text);
+      color: var(--uo-x-text);
       font-size: 12px;
       line-height: 16px;
     }
@@ -355,20 +355,20 @@
       width: max-content;
       height: 32px;
       padding: 0 8px 0 6px;
-      border: 1px solid var(--x-stroke);
+      border: 1px solid var(--uo-x-stroke);
       border-radius: 4px;
-      background: var(--x-surface);
-      color: var(--x-text);
+      background: var(--uo-x-surface);
+      color: var(--uo-x-text);
       font: inherit;
       justify-self: end;
     }
 
     .x-names-new:hover {
-      background: var(--x-hover);
+      background: var(--uo-x-hover);
     }
 
     .x-names-new .x-icon {
-      color: var(--x-green);
+      color: var(--uo-x-green);
     }
 
     .x-names-list {
@@ -387,12 +387,12 @@
       padding: 4px;
       border: 1px solid transparent;
       border-radius: 4px;
-      background: var(--x-surface);
-      box-shadow: var(--x-shadow-card);
+      background: var(--uo-x-surface);
+      box-shadow: var(--uo-x-shadow-card);
     }
 
     .x-name-card:hover {
-      border-color: var(--x-stroke);
+      border-color: var(--uo-x-stroke);
     }
 
     .x-name-select {
@@ -426,8 +426,8 @@
       max-width: 100%;
       padding: 2px 6px;
       border-radius: 4px;
-      background: var(--x-hover);
-      color: var(--x-text-2);
+      background: var(--uo-x-hover);
+      color: var(--uo-x-text-2);
     }
 
     .x-name-card > .x-pane-button {
@@ -460,11 +460,11 @@
     }
 
     .x-name-error {
-      color: var(--x-red);
+      color: var(--uo-x-red);
     }
 
     :scope .editor .x-define-name input[aria-invalid='true'] {
-      border-color: var(--x-red);
+      border-color: var(--uo-x-red);
     }
 
     .x-name-scope {
@@ -472,7 +472,7 @@
       align-items: flex-start;
       gap: 6px;
       margin: 0;
-      color: var(--x-text-2);
+      color: var(--uo-x-text-2);
     }
 
     .x-name-scope .x-icon {
@@ -482,18 +482,18 @@
     .x-define-name textarea {
       min-height: 64px;
       padding: 6px 8px;
-      border: 1px solid var(--x-stroke);
-      border-bottom-color: var(--x-text-3);
+      border: 1px solid var(--uo-x-stroke);
+      border-bottom-color: var(--uo-x-text-3);
       border-radius: 4px;
-      background: var(--x-surface);
-      color: var(--x-text);
+      background: var(--uo-x-surface);
+      color: var(--uo-x-text);
       font: inherit;
       resize: vertical;
     }
 
     .x-define-name textarea:focus {
       outline: none;
-      border-bottom: 2px solid var(--x-green);
+      border-bottom: 2px solid var(--uo-x-green);
     }
 
     .x-define-name-buttons {

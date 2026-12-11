@@ -1,5 +1,5 @@
 @layer editor {
-  @scope (body.sheet-active) {
+  @scope (.uo-editor.sheet-active) {
     /* The fill handle: a small square on the selection's bottom-right corner, as in Sheets, centred
    on the cell's last pixel (its grid line). */
     .fill-handle {
@@ -12,7 +12,7 @@
       height: 8px;
       border: 1px solid #fff;
       border-radius: 1px;
-      background: var(--accent);
+      background: var(--uo-tab-accent);
       cursor: crosshair;
       touch-action: none;
     }
@@ -22,7 +22,7 @@
       position: absolute;
       z-index: 3;
       box-sizing: border-box;
-      border: 1px dashed var(--ink);
+      border: 1px dashed var(--uo-ink);
       pointer-events: none;
     }
 
@@ -40,7 +40,7 @@
   }
   .x-series-options fieldset {
     flex: 1;
-    border: 1px solid var(--line);
+    border: 1px solid var(--uo-line);
   }
   .x-series-options label {
     display: flex;
@@ -49,11 +49,11 @@
     margin-block: 4px;
   }
 
-  @scope (body.sheet-active) {
+  @scope (.uo-editor.sheet-active) {
     .fill-options {
       position: absolute;
       z-index: 6;
-      border: 1px solid var(--line, #d1d1d1);
+      border: 1px solid var(--uo-line, #d1d1d1);
       background: var(--paper, #fff);
       border-radius: 3px;
     }

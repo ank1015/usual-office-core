@@ -29,7 +29,7 @@
     max-height: 132px;
     overflow: auto;
     padding: 7px 8px;
-    border: 1px solid var(--x-stroke);
+    border: 1px solid var(--uo-x-stroke);
     border-radius: 4px;
     overflow-wrap: anywhere;
     white-space: pre-wrap;
@@ -38,7 +38,7 @@
   .sheet-spelling-context mark {
     background: transparent;
     color: inherit;
-    text-decoration: underline wavy var(--x-red);
+    text-decoration: underline wavy var(--uo-x-red);
     text-underline-offset: 2px;
   }
 
@@ -49,7 +49,7 @@
   }
 
   .sheet-spelling-fields .x-pane-buttons button:enabled:hover {
-    background: var(--x-hover);
+    background: var(--uo-x-hover);
   }
 
   .sheet-spelling-done {
@@ -74,7 +74,7 @@
     margin: 6px 0;
     place-items: center;
     border-radius: 50%;
-    background: var(--x-green-soft);
-    color: var(--x-green-text);
+    background: var(--uo-x-green-soft);
+    color: var(--uo-x-green-text);
   }
 }

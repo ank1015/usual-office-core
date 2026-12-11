@@ -1,4 +1,5 @@
 import './skeleton.css';
+import { iconUrl } from './assets.ts';
 
 const LIST_WIDTHS = ['54%', '38%', '62%', '46%'] as const;
 
@@ -21,10 +22,10 @@ export function HomeListSkeleton() {
 
 export function HomeShellSkeleton() {
   return (
-    <div className="uo-home-skel" aria-busy="true" aria-label="Loading workspace">
+    <div className="uo-workspace uo-home-skel" aria-busy="true" aria-label="Loading workspace">
       <header className="uo-home-skel-header">
         <div className="uo-home-skel-brand">
-          <img src="/icon.svg" width="25" height="25" alt="" />
+          <img src={iconUrl} width="25" height="25" alt="" />
           Usual Office
         </div>
         <span className="uo-skel uo-home-skel-search" />
@@ -47,7 +48,7 @@ export function EditorShellSkeleton() {
   return (
     <div className="uo-editor-skel" aria-busy="true" aria-label="Loading workbook">
       <header className="uo-editor-skel-header">
-        <img src="/icon.svg" width="24" height="24" alt="" />
+        <img src={iconUrl} width="24" height="24" alt="" />
         <span className="uo-skel" style={{ width: 180, height: 18 }} />
         <span className="uo-skel" style={{ width: 96, height: 14, marginLeft: 'auto' }} />
       </header>

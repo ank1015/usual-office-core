@@ -18,7 +18,7 @@ import {
   downloadGoogleFontsWhenUsed,
   setDownloadGoogleFontsWhenUsed,
 } from '../../fonts/googleFonts.ts';
-import { useNavigate } from '../../host.tsx';
+import { useEditorHost, useNavigate } from '../../host.tsx';
 import type { Route } from '../../route.ts';
 import { TEMPLATES, type Template } from '../../sheet/ribbon/templates.ts';
 import { downloadWorkbook } from '../../file/workbookFile.ts';
@@ -242,6 +242,7 @@ export function fileMenu(
   file: FileInfo | undefined,
   recent: readonly FileRecord[],
   navigate: Navigate,
+  fontsOffered = false,
 ): MenuEntry[] {
   const name = file?.name ?? 'Document';
   const others = recent.filter((entry) => entry.book !== file?.book).slice(0, RECENT);
@@ -575,13 +576,18 @@ export function fileMenu(
           icon: 'layout:person',
           run: () => openDialog((close) => <Options close={close} />),
         },
-        {
-          label: 'Download Google Fonts when used',
-          checked: downloadGoogleFontsWhenUsed(),
-          checkRole: 'menuitemcheckbox',
-          icon: downloadGoogleFontsWhenUsed() ? 'checkmark' : undefined,
-          run: () => setDownloadGoogleFontsWhenUsed(!downloadGoogleFontsWhenUsed()),
-        },
+        // Only where the host offers Google Fonts (`EditorServices.fonts`).
+        ...(fontsOffered
+          ? [
+              {
+                label: 'Download Google Fonts when used',
+                checked: downloadGoogleFontsWhenUsed(),
+                checkRole: 'menuitemcheckbox' as const,
+                icon: downloadGoogleFontsWhenUsed() ? 'checkmark' : undefined,
+                run: () => setDownloadGoogleFontsWhenUsed(!downloadGoogleFontsWhenUsed()),
+              },
+            ]
+          : []),
         ...(file?.sheetExport
           ? []
           : [{ label: 'AutoCorrect', icon: 'layout:autocorrect', run: openAutoCorrectOptions }]),
@@ -597,6 +603,7 @@ export function fileMenu(
 export function useFileMenu(): () => MenuEntry[] {
   const editor = useContext(EditorContext);
   const navigate = useNavigate();
+  const fontsOffered = useEditorHost().services.fonts !== undefined;
   const file = useFileInfo();
   const [recent, setRecent] = useState<FileRecord[]>([]);
   useEffect(() => {
@@ -614,5 +621,5 @@ export function useFileMenu(): () => MenuEntry[] {
       live = false;
     };
   }, []);
-  return () => fileMenu(editor, file, recent, navigate);
+  return () => fileMenu(editor, file, recent, navigate, fontsOffered);
 }

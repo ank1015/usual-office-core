@@ -1,14 +1,14 @@
 .editor {
-  --ink: #1f1f1f;
-  --line: #e3e3e3;
-  --hover: #f2f2f2;
-  --accent: #1e6b45;
-  --accent-soft: #e8f2ec;
+  --uo-ink: #1f1f1f;
+  --uo-line: #e3e3e3;
+  --uo-hover: #f2f2f2;
+  --uo-tab-accent: #1e6b45;
+  --uo-tab-accent-soft: #e8f2ec;
   display: flex;
   flex-direction: column;
   height: 100%;
   overflow: clip;
-  color: var(--ink);
+  color: var(--uo-ink);
   font-size: 13px;
 }
 
@@ -40,12 +40,12 @@
 
 .editor-title:hover,
 .editor-title:focus {
-  border-color: var(--line);
+  border-color: var(--uo-line);
 }
 
 .editor-status {
   flex: none;
-  color: var(--muted);
+  color: var(--uo-muted);
   font-size: 12px;
 }
 
@@ -59,10 +59,10 @@
   padding: 24px;
   border: 0;
   border-radius: var(--uo-radius-lg);
-  color: var(--ink);
+  color: var(--uo-ink);
   box-shadow: 0 8px 24px rgb(0 0 0 / 20%);
   font-size: 13px;
-  accent-color: var(--accent);
+  accent-color: var(--uo-tab-accent);
 }
 
 .editor-dialog::backdrop {
@@ -84,16 +84,16 @@
 
 .editor-dialog-buttons button {
   padding: 8px 16px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--uo-line);
   border-radius: 4px;
   background: white;
-  color: var(--accent);
+  color: var(--uo-tab-accent);
   font: inherit;
 }
 
 .editor-dialog-buttons .primary {
-  border-color: var(--accent);
-  background: var(--accent);
+  border-color: var(--uo-tab-accent);
+  background: var(--uo-tab-accent);
   color: white;
 }
 

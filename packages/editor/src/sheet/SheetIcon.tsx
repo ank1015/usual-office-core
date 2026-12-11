@@ -1,3 +1,4 @@
+import { sheetSpriteUrl } from '../ui/assets.ts';
 const icons = [
   'caret',
   'search',
@@ -52,7 +53,7 @@ export type SheetIconName = (typeof icons)[number];
 export function SheetIcon({ name, size = 18 }: { name: SheetIconName; size?: number }) {
   return (
     <svg width={size} height={size} aria-hidden="true">
-      <use href={`/sheet.svg#${name}`} />
+      <use href={`${sheetSpriteUrl}#${name}`} />
     </svg>
   );
 }

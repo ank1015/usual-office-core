@@ -80,8 +80,28 @@ function changed() {
   changes.dispatchEvent(new Event('change'));
 }
 
+// How many mounted editors' hosts offer Google Fonts (`googleFonts()`). With none, nothing is
+// downloaded from Google: a family already in the font cache still loads from it. Faces go into
+// `document.fonts`, which the page shares, so one editor offering them loads them for all.
+let offers = 0;
+
+/** Offers Google Fonts until the returned function withdraws the offer. */
+export function offerGoogleFonts(): () => void {
+  offers++;
+  if (offers === 1) updatePreference(downloadGoogleFontsWhenUsed(true));
+  let withdrawn = false;
+  return () => {
+    if (withdrawn) return;
+    withdrawn = true;
+    offers--;
+    if (offers === 0) updatePreference(false, false);
+  };
+}
+
 let preference: boolean | undefined;
-export function downloadGoogleFontsWhenUsed() {
+/** Whether a family in use is downloaded: the person's choice, while a host offers them. */
+export function downloadGoogleFontsWhenUsed(offered = offers > 0) {
+  if (!offered) return false;
   if (preference === undefined) {
     try {
       preference = localStorage.getItem(PREFERENCE) !== 'false';
@@ -101,8 +121,8 @@ export function setDownloadGoogleFontsWhenUsed(enabled: boolean) {
   updatePreference(enabled);
 }
 
-function updatePreference(enabled: boolean) {
-  preference = enabled;
+function updatePreference(enabled: boolean, keep = true) {
+  if (keep) preference = enabled;
   if (!enabled) for (const task of pending.values()) task.abort();
   else googleFontsLoaded.dispatchEvent(new Event('load'));
   changed();

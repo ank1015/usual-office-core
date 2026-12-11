@@ -5,6 +5,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import type { LinkValue } from '@usual-office/core';
 import './links.css';
+import { spriteHref } from '../ui/assets.ts';
 
 export type LinkRow = {
   /** Unique among the rows: what `selected` holds. */
@@ -149,7 +150,7 @@ export function LinksList({
                 {row.broken && (
                   // The Data tab's warning, which the document's own icons have none of.
                   <svg className="x-icon" width={16} height={16} aria-hidden="true">
-                    <use href="/sheet/ribbon-data.svg#alert-warning" />
+                    <use href={spriteHref('data:alert-warning')} />
                   </svg>
                 )}
                 <span title={row.status}>{row.status}</span>
