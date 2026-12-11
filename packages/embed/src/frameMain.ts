@@ -3,8 +3,9 @@
 
 import { assetsBase } from './assets.ts';
 import { mount } from './mount.tsx';
-import type { EmbedEditor } from './options.ts';
+import type { EmbedEditor, EmbedOptions } from './options.ts';
 import type { Call, FromFrame, Open } from './protocol.ts';
+import { backendOverPort } from './remotePort.ts';
 
 // The embed's files are beside this page, and the editor fills it (set here, not in a
 // stylesheet, which a page that mounts the editor itself would load too).
@@ -23,8 +24,16 @@ addEventListener('message', (event: MessageEvent<Open>) => {
   const send = (message: FromFrame) => port.postMessage(message);
   const root = document.getElementById('root');
   if (!root) throw new Error('frame.html has no #root.');
+  const { storage, ...crossed } = event.data.options;
+  const options: EmbedOptions = crossed;
+  if (typeof storage === 'object') {
+    // The parent's backend, over the second port.
+    const backendPort = event.ports[1];
+    if (!backendPort) return;
+    options.storage = { remote: backendOverPort(backendPort, storage.remote) };
+  } else if (storage) options.storage = storage;
   const shown = mount(root, {
-    ...event.data.options,
+    ...options,
     onChange: (value) => send({ event: 'change', value }),
     onSelection: (value) => send({ event: 'selection', value }),
   });

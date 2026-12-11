@@ -4,11 +4,11 @@
 the same handle. The types are in `packages/embed/src/options.ts` and `protocol.ts`.
 `examples/embed-script` has a page for each way.
 
-| Way                                   | Where the editor runs                                                                | What crosses                                                                    |
-| ------------------------------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------- |
-| `UsualOffice.mount(element, options)` | In the page, under `element`; its styles join the page's.                            | Everything, functions included.                                                 |
-| `<usual-office-workbook>`             | In the page, in the element's Shadow DOM: page styles and editor styles do not meet. | Attributes, the `file` and `extensions` properties, and DOM events.             |
-| `UsualOffice.frame(element, options)` | In an iframe of `frame.html`, served from where the embed's files are.               | Only values that can be cloned: no extensions, no callbacks, no remote backend. |
+| Way                                   | Where the editor runs                                                                | What crosses                                                                          |
+| ------------------------------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
+| `UsualOffice.mount(element, options)` | In the page, under `element`; its styles join the page's.                            | Everything, functions included.                                                       |
+| `<usual-office-workbook>`             | In the page, in the element's Shadow DOM: page styles and editor styles do not meet. | Attributes, the `file` and `extensions` properties, and DOM events.                   |
+| `UsualOffice.frame(element, options)` | In an iframe of `frame.html`, served from where the embed's files are.               | Values that can be cloned, and a remote backend's calls: no extensions, no callbacks. |
 
 ## The script and its files
 
@@ -47,18 +47,18 @@ and edited without them.
 
 ## Options
 
-| Option                    | What it is                                                                                                                                                                                                                                 |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `file`                    | A `.docx`, `.xlsx`, `.pptx` or `.uoffice` to open, as bytes, a `Blob` or a URL to fetch. It becomes a new workbook in `storage`. With neither `file` nor `book`, a blank document.                                                         |
-| `name`                    | The file's name, for its kind when `file` is bytes.                                                                                                                                                                                        |
-| `book`                    | A workbook already in `storage`, by ID, to open instead.                                                                                                                                                                                   |
-| `storage`                 | `'memory'` (the default: kept in the page's memory, gone when it closes), `'indexeddb'` (kept on the device), or `{ remote }`, a `RemoteBackend` (`backend.md`) with a copy on the device. One page keeps one storage: the first editor's. |
-| `author`                  | `{ id?, name }`. Without an ID, one is kept on the device.                                                                                                                                                                                 |
-| `assetsUrl`               | Where the embed's files are served. Default: beside `embed.js`.                                                                                                                                                                            |
-| `mode`                    | `'edit' \| 'suggest' \| 'comment' \| 'view'`.                                                                                                                                                                                              |
-| `chrome`                  | Which parts of the editor are shown (`extensions.md`).                                                                                                                                                                                     |
-| `extensions`              | Extensions (`extensions.md`). Not across `frame`.                                                                                                                                                                                          |
-| `onChange`, `onSelection` | Told of changes to the workbook (`{ own, parts }`) and the selection (`presence.schema.json`'s `Selected`).                                                                                                                                |
+| Option                    | What it is                                                                                                                                                                                                                                                                                                                   |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `file`                    | A `.docx`, `.xlsx`, `.pptx` or `.uoffice` to open, as bytes, a `Blob` or a URL to fetch. It becomes a new workbook in `storage`. With neither `file` nor `book`, a blank document.                                                                                                                                           |
+| `name`                    | The file's name, for its kind when `file` is bytes.                                                                                                                                                                                                                                                                          |
+| `book`                    | A workbook already in `storage`, by ID, to open instead.                                                                                                                                                                                                                                                                     |
+| `storage`                 | `'memory'` (the default: kept in the page's memory, gone when it closes), `'indexeddb'` (kept on the device), or `{ remote }`, a `RemoteBackend` (`backend.md`) with a copy on the device. One page keeps one storage: the first editor's. Across `frame` the page keeps `{ remote }` itself and the frame calls it (below). |
+| `author`                  | `{ id?, name }`. Without an ID, one is kept on the device.                                                                                                                                                                                                                                                                   |
+| `assetsUrl`               | Where the embed's files are served. Default: beside `embed.js`.                                                                                                                                                                                                                                                              |
+| `mode`                    | `'edit' \| 'suggest' \| 'comment' \| 'view'`.                                                                                                                                                                                                                                                                                |
+| `chrome`                  | Which parts of the editor are shown (`extensions.md`).                                                                                                                                                                                                                                                                       |
+| `extensions`              | Extensions (`extensions.md`). Not across `frame`.                                                                                                                                                                                                                                                                            |
+| `onChange`, `onSelection` | Told of changes to the workbook (`{ own, parts }`) and the selection (`presence.schema.json`'s `Selected`).                                                                                                                                                                                                                  |
 
 ## The handle
 
@@ -105,4 +105,24 @@ Over the port, to the frame: `{ id, method, args }`, where `method` is `export`,
 | `{ id, error }`    | A call failed.                         |
 | `{ event, value }` | A `change` or `selection`.             |
 
-A frame keeps its workbook in its own origin: `storage` is `memory` or `indexeddb` there.
+With `storage: 'memory'` or `'indexeddb'` a frame keeps its workbook in its own origin.
+
+With `storage: { remote }` the page keeps its `RemoteBackend`, and the frame's editor keeps a
+copy of each workbook in the frame's origin (`withLocalCache`, as `mount` does) that commits
+to and follows the page's backend. `open` then carries `options.storage` as `{ remote: has }`,
+the optional members the backend has (`opened`, `watch`, `size`), and a second `MessagePort`
+for the backend's calls (`packages/embed/src/remotePort.ts`):
+
+| To the page                                  | What it does                                                                                                                                                                                     |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `{ id, call, args }`                         | A backend's `list`, `create`, `delete`, `opened` or `size`.                                                                                                                                      |
+| `{ id, call: 'log', log, args: [workbook] }` | Opens the backend's log of a workbook as `log`, a number the frame chose; answers which of the log's optional members it has (`accepted`, `fold`, `foldCheckpoints`, `versions`, `saveVersion`). |
+| `{ id, call, log, args }`                    | That log's `open`, `content`, `commit`, `changesAfter`, `snapshot`, `seed`, `assets.put`, `assets.get`, `assets.has`, or an optional member it has.                                              |
+| `{ id, call: 'follow', log, subscription }`  | Follows the log: the page sends `{ subscription, value }` with each call's accepted changes.                                                                                                     |
+| `{ id, call: 'watch', subscription }`        | Watches the backend: `{ subscription }` each time its list may have changed.                                                                                                                     |
+| `{ call: 'stop', subscription }`             | Stops a subscription. No answer.                                                                                                                                                                 |
+| `{ id, call: 'dispose', log }`               | Disposes the log.                                                                                                                                                                                |
+
+Each call is answered `{ id, value }` or `{ id, error: { name, message } }`, an error the frame
+throws again. Values are cloned, bytes and checkpoints included. Taking the editor out of the
+page (`destroy`) disposes the logs the frame opened and stops what it followed.

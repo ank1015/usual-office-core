@@ -29,4 +29,9 @@ decision 0045). Its options, handle, element and frame messages are a contract:
   when the editor goes. It gives every editor of the page one preferences store, so Copy in one
   pastes in another: in memory with `memory` storage, else `localPreferences()`. The author is
   the host's `author`, else one kept on the device named `You`.
+- `frame` with `storage: { remote }` keeps the page's backend in the page and serves it to the
+  frame over a second port (`src/remotePort.ts`: `serveBackend` in the page, `backendOverPort`
+  in the frame). Its messages are in `contracts/embed.md`; `test/remotePort.test.ts` runs the
+  backend conformance suite through the port, and `apps/web/e2e/embed-frames.spec.ts` has two
+  frames edit one workbook in a page's `memoryBackend()` (`src/harness/frames.ts`).
 - Never touch IndexedDB directly here (boundaries.json); use `@usual-office/session`.

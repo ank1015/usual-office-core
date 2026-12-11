@@ -4,10 +4,9 @@
 import { assetsBase } from './assets.ts';
 import type { EmbedEditor, EmbedEvents, EmbedOptions, Opened } from './options.ts';
 import type { Call, FromFrame, FrameOptions, Hello, Method } from './protocol.ts';
+import { backendHas, serveBackend } from './remotePort.ts';
 
 export function frame(element: HTMLElement, options: EmbedOptions = {}): EmbedEditor {
-  if (typeof options.storage === 'object')
-    throw new Error('A frame keeps its workbooks itself: storage is "memory" or "indexeddb".');
   const src = new URL('frame.html', assetsBase(options.assetsUrl));
   const iframe = document.createElement('iframe');
   iframe.src = src.href;
@@ -36,15 +35,25 @@ export function frame(element: HTMLElement, options: EmbedOptions = {}): EmbedEd
   const { promise: ready, resolve: opened, reject: failed } = Promise.withResolvers<Opened>();
 
   const { extensions: _e, onChange, onSelection, storage, assetsUrl: _a, ...rest } = options;
-  const crossing: FrameOptions = { ...rest, ...(storage && { storage }) };
+  // The page's own backend stays here: the frame's calls to it come over a port of their own.
+  const crossing: FrameOptions = rest;
+  let backendChannel: MessageChannel | undefined;
+  let stopServing: (() => void) | undefined;
+  if (typeof storage === 'object') {
+    backendChannel = new MessageChannel();
+    stopServing = serveBackend(storage.remote, backendChannel.port1);
+    crossing.storage = { remote: backendHas(storage.remote) };
+  } else if (storage) crossing.storage = storage;
 
   const hello = (event: MessageEvent<Hello>) => {
     if (event.source !== iframe.contentWindow || event.origin !== src.origin) return;
     if (event.data?.usualOffice !== 'hello') return;
     removeEventListener('message', hello);
-    iframe.contentWindow?.postMessage({ usualOffice: 'open', options: crossing }, src.origin, [
-      channel.port2,
-    ]);
+    iframe.contentWindow?.postMessage(
+      { usualOffice: 'open', options: crossing },
+      src.origin,
+      backendChannel ? [channel.port2, backendChannel.port2] : [channel.port2],
+    );
   };
   addEventListener('message', hello);
 
@@ -99,6 +108,7 @@ export function frame(element: HTMLElement, options: EmbedOptions = {}): EmbedEd
       destroyed = true;
       removeEventListener('message', hello);
       port.close();
+      stopServing?.();
       iframe.remove();
       for (const { reject } of calls.values())
         reject(new Error('The editor was taken out of the page.'));
