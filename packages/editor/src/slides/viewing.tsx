@@ -44,7 +44,7 @@ export function ModeMenu({ book, view }: { book: SlidesBook; view: SlidesView })
         text
         icon={mode.icon}
         menu={() =>
-          MODES.map((choice) => ({
+          MODES.filter((choice) => !book.viewOnly || choice.label === 'Viewing').map((choice) => ({
             label: choice.label,
             icon: choice.icon,
             preview: choice.note,

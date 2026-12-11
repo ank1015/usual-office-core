@@ -1,7 +1,13 @@
 // The open canvas of a canvas tab: the engine handle, what the editor shows and has selected,
 // and the one way to change the canvas, `apply`, which records the undo step and schedules the
 // save (CANVAS-EDIT-045, CANVAS-STAGE-034). See README.md.
-import { currentEditor, type EditorHost, type EditorInstance, type Going } from '../host.tsx';
+import {
+  currentEditor,
+  type EditorHost,
+  type EditorInstance,
+  type EditorMode,
+  type Going,
+} from '../host.tsx';
 import type { Route } from '../route.ts';
 import {
   Canvas,
@@ -21,6 +27,14 @@ import { UndoHistory, type Step } from './undo.ts';
 
 /** CANVAS-STAGE-001's modes. */
 export type CanvasMode = 'editing' | 'prototype' | 'comment' | 'viewing';
+
+/** The modes the host allows (`WorkbookEditor`'s `mode`), the first one a canvas falls back to. */
+export function canvasModesFor(mode: EditorMode): readonly CanvasMode[] {
+  if (mode === 'edit') return ['editing', 'prototype', 'comment', 'viewing'];
+  // A canvas has no suggestions: suggesting hosts may comment.
+  if (mode === 'suggest' || mode === 'comment') return ['comment', 'viewing'];
+  return ['viewing'];
+}
 /** CANVAS-STAGE-007's tools (Zoom is a held key, Comment a mode). */
 /** `interact` passes the pointer and keys to an HTML tab's page (HTML-VIEW-002). */
 export type ToolId =
@@ -363,6 +377,7 @@ export class CanvasSession {
   }
 
   setMode(mode: CanvasMode): void {
+    if (!canvasModesFor(this.host?.mode ?? 'edit').includes(mode)) return;
     if (mode === this.#view.mode) return;
     // An HTML tab is viewed as a browser shows it: its page has the pointer (HTML-VIEW-002).
     const viewTool = this.page ? 'interact' : 'select';

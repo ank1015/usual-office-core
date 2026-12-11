@@ -2,6 +2,7 @@
 // under the month it came in.
 
 import { openPane } from '../../editor/ribbon/hosts.tsx';
+import type { EditorInstance } from '../../host.tsx';
 import { WHATS_NEW } from './whatsNew.ts';
 
 function WhatsNew() {
@@ -27,6 +28,6 @@ function WhatsNew() {
   );
 }
 
-export function openWhatsNew() {
-  openPane({ id: 'whats-new', title: "What's New", render: () => <WhatsNew /> });
+export function openWhatsNew(editor: EditorInstance) {
+  openPane({ id: 'whats-new', title: "What's New", render: () => <WhatsNew /> }, editor);
 }

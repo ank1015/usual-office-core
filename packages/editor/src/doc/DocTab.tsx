@@ -186,7 +186,7 @@ function useDocKeys() {
           openDialog((close) => <GoToDialog close={close} />, editor);
           break;
         case 'shortcuts':
-          openKeyboardShortcuts();
+          openKeyboardShortcuts(editor);
           break;
         default:
           return;

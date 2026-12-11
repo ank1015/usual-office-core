@@ -12,6 +12,17 @@ async function newWorkbook(page: Page): Promise<string> {
   return decodeURIComponent(book);
 }
 
+/** A new workbook shown at a new tab of `kind`: its ID. */
+async function newWorkbookAt(page: Page, kind: 'Sheet' | 'Presentation'): Promise<string> {
+  const book = await newWorkbook(page);
+  const previous = page.url();
+  await page.getByRole('button', { name: 'Add Document', exact: true }).click();
+  await page.getByRole('menuitem', { name: `New ${kind}`, exact: true }).click();
+  await expect.poll(() => page.url()).not.toBe(previous);
+  await expect(page.getByRole('status')).toHaveText('Saved to this device');
+  return book;
+}
+
 const document = (page: Page) => page.getByRole('textbox', { name: 'Document', exact: true });
 
 test('chrome hides the header, ribbon, tab bar and status bar', async ({ page }) => {
@@ -73,4 +84,33 @@ test('a host that lets people view keeps the document as it is', async ({ page }
   await page.getByRole('button', { name: 'Viewing', exact: true }).click();
   await expect(page.getByRole('menuitemradio', { name: /^Viewing/ })).toBeVisible();
   await expect(page.getByRole('menuitemradio', { name: /^(Editing|Reviewing)/ })).toHaveCount(0);
+});
+
+test('a host that lets people view keeps a sheet and a presentation as they are', async ({
+  page,
+}) => {
+  const sheet = await newWorkbookAt(page, 'Sheet');
+  await page.goto(`/harness/embed.html?book=${sheet}`);
+  const a1 = page.getByRole('gridcell', { name: 'A1', exact: true });
+  await a1.click();
+  await page.keyboard.type('Kept\n');
+  await expect(a1).toHaveText('Kept');
+
+  await page.goto(`/harness/embed.html?book=${sheet}&mode=view`);
+  await expect(a1).toHaveText('Kept');
+  await expect(page.getByRole('button', { name: 'Viewing', exact: true })).toBeVisible();
+  await a1.click();
+  await page.keyboard.type('Changed\n');
+  await page.keyboard.press('Delete');
+  await expect(a1).toHaveText('Kept');
+  await page.getByRole('button', { name: 'Viewing', exact: true }).click();
+  await expect(page.getByRole('menuitemradio', { name: /^Viewing/ })).toBeVisible();
+  await expect(page.getByRole('menuitemradio', { name: /^Editing/ })).toHaveCount(0);
+
+  const deck = await newWorkbookAt(page, 'Presentation');
+  await page.goto(`/harness/embed.html?book=${deck}&mode=view`);
+  await expect(page.getByRole('button', { name: 'Viewing', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Viewing', exact: true }).click();
+  await expect(page.getByRole('menuitemradio', { name: /^Viewing/ })).toBeVisible();
+  await expect(page.getByRole('menuitemradio', { name: /^Editing/ })).toHaveCount(0);
 });

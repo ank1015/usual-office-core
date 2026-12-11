@@ -18,5 +18,5 @@ export function canvasShortcutRows(session: CanvasSession): Row[] {
 }
 
 export function openCanvasShortcuts(session: CanvasSession): void {
-  openKeyboardShortcuts(() => canvasShortcutRows(session));
+  openKeyboardShortcuts(session.editor, () => canvasShortcutRows(session));
 }

@@ -97,6 +97,7 @@ export const SlidesTab = memo(function SlidesTab({
   }, [view, host]);
   useLayoutEffect(() => {
     book?.showIn(host);
+    book?.setViewOnly(host.mode !== 'edit');
   }, [book, host]);
   const [error, setError] = useState<string>();
   const nameStatusRef = useRef<SaveStatus>('saved');

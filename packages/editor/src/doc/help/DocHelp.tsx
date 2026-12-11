@@ -4,10 +4,12 @@
 import './help.css';
 
 import { Button, Group, RibbonTab } from '../../editor/ribbon/controls.tsx';
+import { useEditorInstance } from '../../host.tsx';
 import { openKeyboardShortcuts } from './KeyboardShortcuts.tsx';
 import { openWhatsNew } from './WhatsNew.tsx';
 
 export function DocHelp() {
+  const editor = useEditorInstance();
   return (
     <RibbonTab label="Help">
       <Group name="Help">
@@ -15,9 +17,9 @@ export function DocHelp() {
           label="Keyboard Shortcuts"
           icon="doc:keyboard"
           text
-          onClick={openKeyboardShortcuts}
+          onClick={() => openKeyboardShortcuts(editor)}
         />
-        <Button label="What's New" icon="doc:whats-new" text onClick={openWhatsNew} />
+        <Button label="What's New" icon="doc:whats-new" text onClick={() => openWhatsNew(editor)} />
       </Group>
     </RibbonTab>
   );

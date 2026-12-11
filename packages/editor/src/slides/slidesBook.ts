@@ -274,6 +274,8 @@ export class SlidesBook {
   #assetsDirty = false;
   /** Viewing mode (SLIDES-EDIT-015): nothing the editor does changes the deck. */
   #viewing = false;
+  // The host lets people only view (`WorkbookEditor`'s `mode` other than `edit`).
+  #viewOnly = false;
   /** What the tab was, newest first, as its record keeps them (SLIDES-TAB-002). */
   versions: SheetVersion[] = [];
   /** Version history is shown in place of the editor. */
@@ -525,8 +527,20 @@ export class SlidesBook {
     this.#notify();
   }
 
+  get viewOnly(): boolean {
+    return this.#viewOnly;
+  }
+
+  /** Whether the host lets people only view: the deck is Viewing while it does. */
+  setViewOnly(viewOnly: boolean): void {
+    this.#viewOnly = viewOnly;
+    if (viewOnly) this.setViewing(true);
+    else this.#notify();
+  }
+
   /** Editing or Viewing, as the mode menu sets it. */
   setViewing(viewing: boolean): void {
+    if (!viewing && this.#viewOnly) return;
     if (viewing === this.#viewing) return;
     this.#viewing = viewing;
     this.#notify();

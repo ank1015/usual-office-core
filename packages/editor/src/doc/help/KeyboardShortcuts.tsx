@@ -6,6 +6,7 @@ import { useId, useState } from 'react';
 
 import { RibbonDialog } from '../../editor/ribbon/controls.tsx';
 import { openDialog } from '../../editor/ribbon/hosts.tsx';
+import type { EditorInstance } from '../../host.tsx';
 import { Icon } from '../../editor/ribbon/Icon.tsx';
 import { chordKeys, chordOf, shortcuts } from '../../editor/shortcuts.ts';
 
@@ -145,6 +146,6 @@ export function KeyboardShortcuts({
   );
 }
 
-export function openKeyboardShortcuts(source?: () => Row[]) {
-  openDialog((close) => <KeyboardShortcuts close={close} {...(source && { source })} />);
+export function openKeyboardShortcuts(editor: EditorInstance, source?: () => Row[]) {
+  openDialog((close) => <KeyboardShortcuts close={close} {...(source && { source })} />, editor);
 }

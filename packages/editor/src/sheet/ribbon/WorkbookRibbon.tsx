@@ -7,7 +7,7 @@ import { MenuButton } from '../../editor/ribbon/controls.tsx';
 import { Ribbon as BaseRibbon, type RibbonTabSpec } from '../../editor/ribbon/DocumentRibbon.tsx';
 import { openCommentsPane } from '../comments/CommentsPane.tsx';
 import { COMMENTS_PANE } from '../comments/navigate.ts';
-import { resetSheetMode, SHEET_MODES, setSheetMode, useSheetMode } from '../sheetMode.ts';
+import { resetSheetMode, setSheetMode, sheetModesFor, useSheetMode } from '../sheetMode.ts';
 import { useSheetScope } from '../scope.ts';
 import { useContextualTabs } from './contextualTabs.ts';
 import { DataRibbon } from './DataRibbon.tsx';
@@ -98,7 +98,7 @@ function ModeMenu() {
       text
       icon={MODE_ICON[mode]}
       menu={() =>
-        SHEET_MODES.map((choice) => ({
+        sheetModesFor(scope).map((choice) => ({
           label: choice,
           icon: MODE_ICON[choice],
           checked: choice === mode,

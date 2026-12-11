@@ -31,6 +31,7 @@ import { CanvasEditor } from './CanvasEditor.tsx';
 import { CanvasErrorBoundary } from './CanvasErrorBoundary.tsx';
 import { CanvasBook, type SaveStatus } from './canvasBook.ts';
 import { CanvasSkeleton } from '../../ui/Skeleton.tsx';
+import { canvasModesFor } from '../session.ts';
 
 /** What the workbook screen shows of the canvas tab: the top bar's and status bar's parts. */
 export type CanvasFrame = {
@@ -82,6 +83,10 @@ export const CanvasTab = memo(function CanvasTab({
     if (!session) return;
     session.navigate = navigate;
     session.host = host;
+    // The host's mode bounds the canvas's.
+    const allowed = canvasModesFor(host?.mode ?? 'edit');
+    const first = allowed[0];
+    if (first && !allowed.includes(session.view.mode)) session.setMode(first);
   }, [session, navigate, host]);
   const [error, setError] = useState<string>();
   const nameStatusRef = useRef<SaveStatus>('saved');
