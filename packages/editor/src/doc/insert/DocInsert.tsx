@@ -11,6 +11,7 @@ import { HeaderFooterGroup } from './HeaderFooterGroup.tsx';
 import { SymbolsGroup } from './SymbolsGroup.tsx';
 
 import { InsertCommentGroup } from '../review/ReviewRibbon.tsx';
+import { BuiltIn } from '../../extensions/BuiltIn.tsx';
 
 export function DocInsert() {
   return (
@@ -19,7 +20,9 @@ export function DocInsert() {
       <TablesGroup />
       <IllustrationsGroup />
       <LinksGroup />
-      <InsertCommentGroup />
+      <BuiltIn name={'usual-office.comments'}>
+        <InsertCommentGroup />
+      </BuiltIn>
       <HeaderFooterGroup />
       <SymbolsGroup />
     </RibbonTab>

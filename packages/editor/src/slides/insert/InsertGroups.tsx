@@ -15,6 +15,7 @@ import { insertTable } from '../tables/tables.ts';
 import { type SlidesView, useView } from '../view.ts';
 import { canLink, IconsDialog, openFooterPane, openLink, symbolEntries } from './dialogs.tsx';
 import { choosePictures, insertPictureFiles } from './pictures.ts';
+import { BuiltIn } from '../../extensions/BuiltIn.tsx';
 
 type Env = { book: SlidesBook; view: SlidesView };
 
@@ -162,14 +163,16 @@ export function InsertTail({ book, view }: Env) {
           onClick={() => openLink(book, view)}
         />
       </Group>
-      <Group name="Comments">
-        <Button
-          label="New Comment"
-          icon="insert:new-comment"
-          text
-          onClick={() => newComment(book, view)}
-        />
-      </Group>
+      <BuiltIn name="usual-office.comments">
+        <Group name="Comments">
+          <Button
+            label="New Comment"
+            icon="insert:new-comment"
+            text
+            onClick={() => newComment(book, view)}
+          />
+        </Group>
+      </BuiltIn>
       <Group name="Text">
         <MenuButton
           label="Header & Footer"

@@ -114,3 +114,31 @@ test('a host that lets people view keeps a sheet and a presentation as they are'
   await expect(page.getByRole('menuitemradio', { name: /^Viewing/ })).toBeVisible();
   await expect(page.getByRole('menuitemradio', { name: /^Editing/ })).toHaveCount(0);
 });
+
+test('a host replaces the built-in comments with its own extension', async ({ page }) => {
+  const calls = page.getByRole('status', { name: 'Host calls' });
+  const book = await newWorkbook(page);
+  await page.goto(`/harness/embed.html?book=${book}&stub-comments`);
+  await expect(document(page)).toBeVisible();
+  // The editor's comments are gone: their button, their ribbon group and their menu item.
+  await expect(page.getByRole('button', { name: 'Comments', exact: true })).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Review', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'New Comment', exact: true })).toHaveCount(0);
+  // The host's are there in their place, on the ribbon and in the text's menu.
+  await page.getByRole('button', { name: 'Comment in Host', exact: true }).click();
+  await expect(calls).toContainText('comment doc');
+  await document(page).click({ button: 'right' });
+  await expect(page.getByRole('menuitem', { name: 'New Comment', exact: true })).toHaveCount(0);
+  await page.getByRole('menuitem', { name: 'Comment in Host', exact: true }).click();
+  await expect(calls).toHaveText(/comment doc\ncomment doc/);
+
+  // A sheet's too.
+  const sheet = await newWorkbookAt(page, 'Sheet');
+  await page.goto(`/harness/embed.html?book=${sheet}&stub-comments`);
+  const a1 = page.getByRole('gridcell', { name: 'A1', exact: true });
+  await a1.click({ button: 'right' });
+  await expect(page.getByRole('menuitem', { name: 'New Comment', exact: true })).toHaveCount(0);
+  await page.getByRole('menuitem', { name: 'Comment in Host', exact: true }).click();
+  await expect(calls).toContainText('comment sheet');
+  await expect(page.getByRole('button', { name: 'Comments', exact: true })).toHaveCount(0);
+});

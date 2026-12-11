@@ -16,7 +16,7 @@ import { collapsed, textOf, type Place } from './model.ts';
 import { newComment } from './review/actions.ts';
 import { pasteEntries } from './menus.tsx';
 import type { DocTextActions } from './ribbonState.ts';
-import { extensionEntries } from '../extensions/registry.ts';
+import { extensionEntries, isBuiltIn } from '../extensions/registry.ts';
 
 /** The text's context menu in `host`'s editor. */
 export function contextEntries(
@@ -167,13 +167,17 @@ export function contextEntries(
           : []),
       ],
     },
-    {
-      label: 'New Comment',
-      icon: 'review:new-comment',
-      shortcut: 'mod+alt+m',
-      disabled: readOnly,
-      run: () => newComment(docState),
-    },
+    ...(isBuiltIn(host, 'usual-office.comments')
+      ? [
+          {
+            label: 'New Comment',
+            icon: 'review:new-comment',
+            shortcut: 'mod+alt+m',
+            disabled: readOnly,
+            run: () => newComment(docState),
+          },
+        ]
+      : []),
     {
       label: 'Paragraph Options…',
       icon: 'page:paragraph',

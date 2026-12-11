@@ -42,6 +42,7 @@ const TABLE_TABS = [
 ];
 
 import type { DocView } from './docState.ts';
+import { BuiltIn } from '../extensions/BuiltIn.tsx';
 function contextualTabs({ index, selection, body, selectedLinkedTable }: DocView) {
   const part = surfaceAt(body, selection?.focus.paragraph)?.part;
   const inside = selection && index?.cells.has(selection.focus.paragraph);
@@ -59,7 +60,9 @@ const PICTURE_TAB: RibbonTabSpec = { name: 'Picture', Commands: PictureRibbon };
 const RIBBON_END = (
   <div className="doc-mode">
     <ModeMenu />
-    <CommentsButton />
+    <BuiltIn name={'usual-office.comments'}>
+      <CommentsButton />
+    </BuiltIn>
   </div>
 );
 

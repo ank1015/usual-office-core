@@ -18,6 +18,7 @@ import { type EditorInstance, useEditorInstance } from '../../host.tsx';
 import { newComment } from '../review/actions.ts';
 import { floating, wrapChoices } from './placement.ts';
 import { pixels } from '../pages.ts';
+import { isBuiltIn } from '../../extensions/registry.ts';
 
 const WRAP_ICONS: Record<(typeof wrapChoices)[number][0], string> = {
   'In Line with Text': 'picture:wrap-inline',
@@ -287,8 +288,12 @@ export function pictureCommands(
     { label: 'Crop…', icon: 'picture:crop', run: crop },
     { label: 'Rotate Right', icon: 'insert:rotate-right', run: () => rotate(90) },
     { label: 'Reset Picture', icon: 'picture:reset-picture', run: reset },
-    { type: 'divider' },
-    { label: 'New Comment', icon: 'review:new-comment', run: () => newComment(docState) },
+    ...(docState.editor === undefined || isBuiltIn(docState.editor, 'usual-office.comments')
+      ? [
+          { type: 'divider' as const },
+          { label: 'New Comment', icon: 'review:new-comment', run: () => newComment(docState) },
+        ]
+      : []),
   ];
   return {
     entries,

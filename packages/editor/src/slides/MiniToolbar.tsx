@@ -25,6 +25,7 @@ import {
 import type { SlidesBook } from './slidesBook.ts';
 import { MiniTextControls } from './SlidesRibbon.tsx';
 import type { SlidesView } from './view.ts';
+import { BuiltIn } from '../extensions/BuiltIn.tsx';
 
 export type MiniKind = 'text' | 'shape' | 'picture' | 'graphic';
 
@@ -131,14 +132,16 @@ export function MiniToolbar({
       ) : (
         <PictureControls book={book} view={view} />
       )}
-      <div className="x-group" role="group" aria-label="Comments">
-        <Button
-          label="New Comment"
-          icon="insert:new-comment"
-          shortcut="mod+shift+m"
-          onClick={() => newComment(book, view)}
-        />
-      </div>
+      <BuiltIn name="usual-office.comments">
+        <div className="x-group" role="group" aria-label="Comments">
+          <Button
+            label="New Comment"
+            icon="insert:new-comment"
+            shortcut="mod+shift+m"
+            onClick={() => newComment(book, view)}
+          />
+        </div>
+      </BuiltIn>
     </div>
   );
 }

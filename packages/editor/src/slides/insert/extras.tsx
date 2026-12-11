@@ -10,7 +10,7 @@ import { useChartLinks } from '../charts/charts.ts';
 import type { selectedObjects } from '../commands.ts';
 import { bulletMenu, numberingMenu } from '../menus.tsx';
 import { openParagraph } from '../ParagraphDialog.tsx';
-import { CommentMarker, newComment, ReviewTab } from '../comments/Comments.tsx';
+import { CommentMarker, commentEntries, ReviewTab } from '../comments/Comments.tsx';
 import { setAsBackgroundEntries } from '../background.tsx';
 import { openFormatShape } from '../FormatPane.tsx';
 import { arrangeEntries, openAltText, openSelectionPane } from '../ShapeRibbon.tsx';
@@ -34,6 +34,7 @@ import {
 } from './PictureTab.tsx';
 import { insertPictureFiles } from './pictures.ts';
 import './insert.css';
+import { BuiltIn } from '../../extensions/BuiltIn.tsx';
 
 type Env = { book: SlidesBook; view: SlidesView };
 
@@ -116,7 +117,9 @@ export const StageExtras = memo(function StageExtras({
       <span ref={anchor} hidden />
       <TableOverlay book={book} view={view} list={list} objects={objects} z={z} />
       {cropped && <CropOverlay key={cropped.id} book={book} view={view} object={cropped} z={z} />}
-      <CommentMarker book={book} view={view} objects={objects} z={z} />
+      <BuiltIn name="usual-office.comments">
+        <CommentMarker book={book} view={view} objects={objects} z={z} />
+      </BuiltIn>
       {list && <Squiggles book={book} list={list} z={z} />}
     </>
   );
@@ -138,13 +141,7 @@ export function textMenu(book: SlidesBook, view: SlidesView, entries: MenuEntry[
     },
     { type: 'divider' },
     proofingLanguageEntry(book, view),
-    { type: 'divider' },
-    {
-      label: 'New Comment',
-      icon: 'insert:new-comment',
-      shortcut: 'mod+shift+m',
-      run: () => newComment(book, view),
-    },
+    ...commentEntries(book, view),
   ];
 }
 
@@ -175,13 +172,7 @@ export function objectMenu(
       { label: 'Insert Link', icon: 'insert:link', shortcut: 'mod+k', run: link },
       { type: 'divider' },
       proofingLanguageEntry(book, view),
-      { type: 'divider' },
-      {
-        label: 'New Comment',
-        icon: 'insert:new-comment',
-        shortcut: 'mod+shift+m',
-        run: () => newComment(book, view),
-      },
+      ...commentEntries(book, view),
     ];
   // A graphic's (`201-`, `189-`); Add Animation comes with Phase 4.
   if (only?.kind === 'picture' && selectedGraphic(book, view) === only.id)
@@ -232,13 +223,7 @@ export function objectMenu(
         ],
       },
       { label: 'Alt Text', icon: 'picture:alt-text', run: () => openAltText(book, view) },
-      { type: 'divider' },
-      {
-        label: 'New Comment',
-        icon: 'insert:new-comment',
-        shortcut: 'mod+shift+m',
-        run: () => newComment(book, view),
-      },
+      ...commentEntries(book, view),
     ];
   if (only?.kind === 'picture')
     return [
@@ -268,13 +253,7 @@ export function objectMenu(
         icon: 'picture:format-picture',
         run: () => openFormatPicture(book, view),
       },
-      { type: 'divider' },
-      {
-        label: 'New Comment',
-        icon: 'insert:new-comment',
-        shortcut: 'mod+shift+m',
-        run: () => newComment(book, view),
-      },
+      ...commentEntries(book, view),
     ];
   return undefined;
 }

@@ -23,6 +23,7 @@ import { insertDrawing, useObjects } from './insert/objectStore.ts';
 import { pickPicture } from './insert/pictures.ts';
 import { openCreatePivot } from './insert/pivot/CreatePivot.tsx';
 import './insert/insert.css';
+import { BuiltIn } from '../../extensions/BuiltIn.tsx';
 
 /** The ribbon's chart buttons: the gallery's first seven sections. */
 const RIBBON_CHARTS = CHART_SECTIONS.slice(0, 7);
@@ -163,13 +164,15 @@ export function InsertRibbon() {
           shortcut="mod+k"
           onClick={() => openInsertLink(editor)}
         />
-        <Button
-          label="New Comment"
-          disabled={!may(editor, 'editObjects')}
-          icon="insert:new-comment"
-          text
-          onClick={() => insertComment(editor)}
-        />
+        <BuiltIn name="usual-office.comments">
+          <Button
+            label="New Comment"
+            disabled={!may(editor, 'editObjects')}
+            icon="insert:new-comment"
+            text
+            onClick={() => insertComment(editor)}
+          />
+        </BuiltIn>
         <Button
           label="Text Box"
           disabled={!may(editor, 'editObjects')}

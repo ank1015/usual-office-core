@@ -7,12 +7,14 @@ import { memo, useState, useSyncExternalStore } from 'react';
 
 import { currentAuthor } from '../../editor/comments/author.ts';
 import { Button, Group, MenuButton, openPane, RibbonTab } from '../../editor/ribbon/controls.tsx';
-import { Dropdown, MenuEntries, useDropdown } from '../../editor/ribbon/menu.tsx';
+import { Dropdown, MenuEntries, type MenuEntry, useDropdown } from '../../editor/ribbon/menu.tsx';
 import { run, selectedObjects } from '../commands.ts';
 import { useDeckVersion } from '../hooks.ts';
 import { MarkAllAsRead, ProofingButton } from '../review/Review.tsx';
 import type { SlidesBook } from '../slidesBook.ts';
 import { type SlidesView, useView } from '../view.ts';
+import { isBuiltIn } from '../../extensions/registry.ts';
+import { BuiltIn } from '../../extensions/BuiltIn.tsx';
 
 type Env = { book: SlidesBook; view: SlidesView };
 
@@ -100,8 +102,23 @@ export function openComments(book: SlidesBook, view: SlidesView): void {
   );
 }
 
+/** A menu's New Comment, after a divider: none while a host replaces the built-in comments. */
+export function commentEntries(book: SlidesBook, view: SlidesView): MenuEntry[] {
+  if (!isBuiltIn(book.editor, 'usual-office.comments')) return [];
+  return [
+    { type: 'divider' },
+    {
+      label: 'New Comment',
+      icon: 'insert:new-comment',
+      shortcut: 'mod+shift+m',
+      run: () => newComment(book, view),
+    },
+  ];
+}
+
 /** New Comment: a new card in the pane, on the selected object or the slide. */
 export function newComment(book: SlidesBook, view: SlidesView): void {
+  if (!isBuiltIn(book.editor, 'usual-office.comments')) return;
   const { slide } = view.state;
   if (!slide) return;
   const object = selectedObjects(book, view)[0];
@@ -520,7 +537,9 @@ export function ReviewTab({ book, view }: Env) {
       <Group name="Activity">
         <MarkAllAsRead />
       </Group>
-      <CommentsGroup book={book} view={view} />
+      <BuiltIn name="usual-office.comments">
+        <CommentsGroup book={book} view={view} />
+      </BuiltIn>
     </RibbonTab>
   );
 }

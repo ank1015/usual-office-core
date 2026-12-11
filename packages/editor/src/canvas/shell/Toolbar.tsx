@@ -12,6 +12,7 @@ import { pageViewOf, usePageView, type PageWidth } from '../page/pageView.ts';
 import { useCanvasView, type CanvasSession, type CanvasView, type ToolId } from '../session.ts';
 import { present } from './present.ts';
 import { IconButton } from '../ui/index.ts';
+import { useBuiltIn } from '../../extensions/registry.ts';
 
 const NAMES: Record<ToolId, { label: string; key: string }> = {
   select: { label: 'Select', key: 'V' },
@@ -87,6 +88,7 @@ export const Toolbar = memo(function Toolbar({
   const currentTool = useCanvasView(session, selectTool);
   const counts = useCanvasCommentCounts(session);
   const commenting = mode === 'comment';
+  const comments = useBuiltIn('usual-office.comments');
   const count = counts[page]?.active ?? 0;
   const tool = commenting ? undefined : currentTool;
   const presentAction = actions.get('view.present');
@@ -119,7 +121,7 @@ export const Toolbar = memo(function Toolbar({
       onClick={() => choose(id)}
     />
   );
-  const comment = (
+  const comment = comments && (
     <span className="cv-toolbar-group">
       <IconButton
         icon="canvas:comment"

@@ -22,6 +22,7 @@ import { LayoutRibbon } from './LayoutRibbon.tsx';
 import { ViewRibbon } from './ViewRibbon.tsx';
 import { ReviewRibbon } from './ReviewRibbon.tsx';
 import { closePane, usePaneId } from './hosts.tsx';
+import { BuiltIn } from '../../extensions/BuiltIn.tsx';
 
 export type { RibbonTabSpec };
 
@@ -78,7 +79,9 @@ export function WorkbookRibbon() {
         end={
           <div className="x-mode">
             <ModeMenu />
-            <CommentsButton />
+            <BuiltIn name="usual-office.comments">
+              <CommentsButton />
+            </BuiltIn>
           </div>
         }
         after={<KeyTips area={area} />}

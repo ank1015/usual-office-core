@@ -4,7 +4,7 @@
 // Section Up and Move Section Down. Slide Master view's pane has the slide's items, off but Paste.
 import type { SectionView } from '@usual-office/core/slides';
 
-import { newComment } from '../comments/Comments.tsx';
+import { commentEntries } from '../comments/Comments.tsx';
 import { layoutGallery } from '../menus.tsx';
 
 import type { MenuEntry } from '../../editor/ribbon/menu.tsx';
@@ -138,17 +138,7 @@ export function slideMenu(
       disabled: off,
       run: () => addSection(book, view),
     },
-    ...(thumbnails
-      ? ([
-          { type: 'divider' },
-          {
-            label: 'New Comment',
-            icon: 'insert:new-comment',
-            shortcut: 'mod+shift+m',
-            run: () => newComment(book, view),
-          },
-        ] as MenuEntry[])
-      : []),
+    ...(thumbnails ? commentEntries(book, view) : []),
   ];
   // Viewing (`191-viewing-thumbnail-menu.png`): only Copy and Link to this Slide.
   return book.viewing

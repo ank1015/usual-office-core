@@ -60,7 +60,7 @@ import { layoutStarts, timedPaint } from './perf.ts';
 import { endEditing, plainText, startEditing, typeText } from './textEdit.ts';
 import { hitText, paragraphAt, textItemOf, toItem, wordAt } from './textGeometry.ts';
 import { imageOf } from './images.ts';
-import { newComment } from './comments/Comments.tsx';
+import { commentEntries, newComment } from './comments/Comments.tsx';
 import { useCropping } from './insert/crop.tsx';
 import { openLink } from './insert/dialogs.tsx';
 import { objectMenu, StageExtras, textMenu } from './insert/extras.tsx';
@@ -485,12 +485,6 @@ export const Stage = memo(function Stage({ book, view }: { book: SlidesBook; vie
   /** The right-click menus PowerPoint for the web has: in text, on objects, on the slide. */
   function contextEntries(): MenuEntry[] {
     const picked = selectedObjects(book, view);
-    const commentEntry: MenuEntry = {
-      label: 'New Comment',
-      icon: 'insert:new-comment',
-      shortcut: 'mod+shift+m',
-      run: () => newComment(book, view),
-    };
     const editing = view.state.editing;
     if (editing) {
       const field = () => overlay.current?.querySelector<HTMLTextAreaElement>('.sl-text-field');
@@ -580,8 +574,7 @@ export const Stage = memo(function Stage({ book, view }: { book: SlidesBook; vie
           checked: view.state.ruler,
           run: () => view.set({ ruler: !view.state.ruler }),
         },
-        { type: 'divider' },
-        commentEntry,
+        ...commentEntries(book, view),
       ];
     const only = picked.length === 1 ? picked[0] : undefined;
     const theirs = objectMenu(book, view, picked, clipboard);
@@ -670,8 +663,7 @@ export const Stage = memo(function Stage({ book, view }: { book: SlidesBook; vie
       },
       { type: 'divider' },
       proofingLanguageEntry(book, view),
-      { type: 'divider' },
-      commentEntry,
+      ...commentEntries(book, view),
     ];
   }
 

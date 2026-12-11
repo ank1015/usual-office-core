@@ -7,6 +7,7 @@ import { useDocView } from './docState.ts';
 import { selectionMarks } from './edits.ts';
 import { stylesByName } from './model.ts';
 import { newComment } from './review/actions.ts';
+import { useBuiltIn } from '../extensions/registry.ts';
 
 export type ToolbarPoint = { x: number; top: number; bottom: number };
 const controls = [
@@ -37,6 +38,7 @@ export function MiniToolbar({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const editor = useEditorInstance();
+  const comments = useBuiltIn('usual-office.comments');
   const { index, selection, styles, pending, mode } = useDocView();
   useLayoutEffect(() => {
     const bar = ref.current;
@@ -144,45 +146,47 @@ export function MiniToolbar({
         }
       }}
     >
-      {controls.map((label) => {
-        const command = commands.find((c) => c.label === label && c.tab === 'Home');
-        const run = label === 'New Comment' ? newComment : command?.run;
-        const value =
-          label === 'Font' ? marks?.font : label === 'Font Size' ? marks?.size : undefined;
-        const icon =
-          label === 'New Comment'
-            ? 'review:new-comment'
-            : label === 'Styles'
-              ? 'page:paragraph'
-              : command?.icon;
-        const mark =
-          label === 'Bold'
-            ? 'bold'
-            : label === 'Italic'
-              ? 'italic'
-              : label === 'Underline'
-                ? 'underline'
-                : undefined;
-        return (
-          <MiniControl
-            key={label}
-            label={label}
-            icon={icon}
-            value={value}
-            pressed={mark && marks?.[mark]}
-            disabled={mode === 'Viewing' || command?.disabled === true}
-            entries={command?.entries}
-            run={
-              run &&
-              (() => {
-                close();
-                run();
-              })
-            }
-            close={close}
-          />
-        );
-      })}
+      {controls
+        .filter((label) => label !== 'New Comment' || comments)
+        .map((label) => {
+          const command = commands.find((c) => c.label === label && c.tab === 'Home');
+          const run = label === 'New Comment' ? newComment : command?.run;
+          const value =
+            label === 'Font' ? marks?.font : label === 'Font Size' ? marks?.size : undefined;
+          const icon =
+            label === 'New Comment'
+              ? 'review:new-comment'
+              : label === 'Styles'
+                ? 'page:paragraph'
+                : command?.icon;
+          const mark =
+            label === 'Bold'
+              ? 'bold'
+              : label === 'Italic'
+                ? 'italic'
+                : label === 'Underline'
+                  ? 'underline'
+                  : undefined;
+          return (
+            <MiniControl
+              key={label}
+              label={label}
+              icon={icon}
+              value={value}
+              pressed={mark && marks?.[mark]}
+              disabled={mode === 'Viewing' || command?.disabled === true}
+              entries={command?.entries}
+              run={
+                run &&
+                (() => {
+                  close();
+                  run();
+                })
+              }
+              close={close}
+            />
+          );
+        })}
     </div>
   );
 }

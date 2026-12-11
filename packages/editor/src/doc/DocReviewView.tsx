@@ -12,6 +12,7 @@ import { openAccessibility } from './review/AccessibilityPane.tsx';
 import { CommentGroup, TrackingGroup } from './review/ReviewRibbon.tsx';
 import { documentCount } from './words.ts';
 import { MAX_ZOOM, MIN_ZOOM, ZOOM_CHOICES as ZOOMS } from './zoom.ts';
+import { BuiltIn } from '../extensions/BuiltIn.tsx';
 
 export function DocViewRibbon() {
   const finding = useFinding();
@@ -196,7 +197,9 @@ export function DocReview() {
       <Group name="Proofing">
         <Button label="Word Count" icon="doc:word-count" text onClick={() => openWordCount()} />
       </Group>
-      <CommentGroup />
+      <BuiltIn name={'usual-office.comments'}>
+        <CommentGroup />
+      </BuiltIn>
       <TrackingGroup />
       <Group name="Accessibility">
         <Button

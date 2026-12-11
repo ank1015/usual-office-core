@@ -24,16 +24,22 @@ import { useState, useSyncExternalStore } from 'react';
 import { canUndoAdded, undoAdded } from '@usual-office/session';
 import { CanvasMirror } from './mirror.ts';
 import { UndoHistory, type Step } from './undo.ts';
+import { isBuiltIn } from '../extensions/registry.ts';
 
 /** CANVAS-STAGE-001's modes. */
 export type CanvasMode = 'editing' | 'prototype' | 'comment' | 'viewing';
 
 /** The modes the host allows (`WorkbookEditor`'s `mode`), the first one a canvas falls back to. */
-export function canvasModesFor(mode: EditorMode): readonly CanvasMode[] {
-  if (mode === 'edit') return ['editing', 'prototype', 'comment', 'viewing'];
-  // A canvas has no suggestions: suggesting hosts may comment.
-  if (mode === 'suggest' || mode === 'comment') return ['comment', 'viewing'];
-  return ['viewing'];
+export function canvasModesFor(mode: EditorMode, comments = true): readonly CanvasMode[] {
+  const all: readonly CanvasMode[] =
+    mode === 'edit'
+      ? ['editing', 'prototype', 'comment', 'viewing']
+      : // A canvas has no suggestions: suggesting hosts may comment.
+        mode === 'suggest' || mode === 'comment'
+        ? ['comment', 'viewing']
+        : ['viewing'];
+  // Commenting is the built-in comments' (extensions/builtIns.ts): gone when a host replaces them.
+  return comments ? all : all.filter((m) => m !== 'comment');
 }
 /** CANVAS-STAGE-007's tools (Zoom is a held key, Comment a mode). */
 /** `interact` passes the pointer and keys to an HTML tab's page (HTML-VIEW-002). */
@@ -376,8 +382,16 @@ export class CanvasSession {
     });
   }
 
+  /** The modes the host and the installed extensions allow. */
+  get modes(): readonly CanvasMode[] {
+    return canvasModesFor(
+      this.host?.mode ?? 'edit',
+      isBuiltIn(this.editor, 'usual-office.comments'),
+    );
+  }
+
   setMode(mode: CanvasMode): void {
-    if (!canvasModesFor(this.host?.mode ?? 'edit').includes(mode)) return;
+    if (!this.modes.includes(mode)) return;
     if (mode === this.#view.mode) return;
     // An HTML tab is viewed as a browser shows it: its page has the pointer (HTML-VIEW-002).
     const viewTool = this.page ? 'interact' : 'select';

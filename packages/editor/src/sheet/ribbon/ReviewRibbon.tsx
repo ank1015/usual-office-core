@@ -37,6 +37,7 @@ import {
 import './review.css';
 import { closePane, openDialog, usePaneId } from './hosts.tsx';
 import type { InScope } from '../scope.ts';
+import { BuiltIn } from '../../extensions/BuiltIn.tsx';
 
 const statistics = (scope: InScope) =>
   openDialog(scope, (close) => <WorkbookStatistics close={close} />);
@@ -103,40 +104,42 @@ export function ReviewRibbon() {
   const none = threadsInOrder(editor).length === 0;
   return (
     <RibbonTab label="Review tools">
-      <Group name="Comments">
-        <Button
-          label="New Comment"
-          icon="review:new-comment"
-          text
-          disabled={!may(editor, 'editObjects') || (hasNote && !hasThread)}
-          onClick={() => insertComment(editor)}
-        />
-        <Button
-          label="Show Comments"
-          icon="review:show-comments"
-          text
-          pressed={commentsOpen}
-          onClick={() => (commentsOpen ? closePane(editor) : openCommentsPane(editor))}
-        />
-        <Button
-          label="Previous Comment"
-          icon="review:previous-comment"
-          disabled={none}
-          onClick={() => stepComment(editor, -1)}
-        />
-        <Button
-          label="Next Comment"
-          icon="review:next-comment"
-          disabled={none}
-          onClick={() => stepComment(editor, 1)}
-        />
-        <Button
-          label="Delete Comment"
-          icon="review:delete-comment"
-          disabled={!may(editor, 'editObjects') || selectedThreads(editor).length === 0}
-          onClick={() => deleteComments(editor)}
-        />
-      </Group>
+      <BuiltIn name="usual-office.comments">
+        <Group name="Comments">
+          <Button
+            label="New Comment"
+            icon="review:new-comment"
+            text
+            disabled={!may(editor, 'editObjects') || (hasNote && !hasThread)}
+            onClick={() => insertComment(editor)}
+          />
+          <Button
+            label="Show Comments"
+            icon="review:show-comments"
+            text
+            pressed={commentsOpen}
+            onClick={() => (commentsOpen ? closePane(editor) : openCommentsPane(editor))}
+          />
+          <Button
+            label="Previous Comment"
+            icon="review:previous-comment"
+            disabled={none}
+            onClick={() => stepComment(editor, -1)}
+          />
+          <Button
+            label="Next Comment"
+            icon="review:next-comment"
+            disabled={none}
+            onClick={() => stepComment(editor, 1)}
+          />
+          <Button
+            label="Delete Comment"
+            icon="review:delete-comment"
+            disabled={!may(editor, 'editObjects') || selectedThreads(editor).length === 0}
+            onClick={() => deleteComments(editor)}
+          />
+        </Group>
+      </BuiltIn>
       <Group name="Changes">
         <Button
           label="Show Changes"

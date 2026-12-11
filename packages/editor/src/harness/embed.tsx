@@ -1,6 +1,7 @@
 // One workbook's editor as a host embeds it, for the browser test of its props
 // (apps/web/e2e/embed.spec.ts): `?book=<book>`, `&bare` for no chrome, `&fonts` to offer
-// Google Fonts, `&mode=<mode>`. What the editor asks of its host is written into `#calls`.
+// Google Fonts, `&mode=<mode>`, `&stub-comments` for the built-in comments replaced by a stub.
+// What the editor asks of its host is written into `#calls`.
 import { StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
@@ -9,6 +10,8 @@ import { indexedDbBackend } from '@usual-office/session/indexeddb';
 
 import {
   currentAuthor,
+  defineExtension,
+  type Extension,
   googleFonts,
   revokeImageUrls,
   WorkbookEditor,
@@ -35,6 +38,33 @@ const bare: EditorChrome = {
   statusBar: false,
 };
 
+/** The host's own comments in place of the editor's: a group on Review and a context menu item,
+ * which tell the host (`#calls`). */
+function stubComments(call: (what: string) => void): Extension {
+  return defineExtension({
+    name: 'usual-office.comments',
+    commands: {
+      'host.comment': {
+        label: 'Comment in Host',
+        run: (context) => call(`comment ${context.kind ?? ''}`),
+      },
+    },
+    ribbon: [
+      {
+        tab: 'review',
+        group: 'Host Comments',
+        items: [{ command: 'host.comment', label: 'Comment in Host' }],
+      },
+    ],
+    contextMenu: [
+      { when: 'docs.text', command: 'host.comment' },
+      { when: 'sheets.cell', command: 'host.comment' },
+      { when: 'slides.object', command: 'host.comment' },
+      { when: 'canvas.element', command: 'host.comment' },
+    ],
+  });
+}
+
 function Host() {
   const [tab, setTab] = useState<Omit<Address, 'book'>>();
   const [calls, setCalls] = useState<string[]>([]);
@@ -45,6 +75,7 @@ function Host() {
     print: () => call('print'),
     linkTo: (address) => `https://host.example/${address.book}/${address.id ?? ''}`,
   }));
+  const [extensions] = useState(() => (params.has('stub-comments') ? [stubComments(call)] : []));
   return (
     <>
       <output id="calls" aria-label="Host calls">
@@ -57,6 +88,7 @@ function Host() {
           {...(params.has('bare') && { chrome: bare })}
           mode={(params.get('mode') ?? 'edit') as EditorMode}
           services={services}
+          extensions={extensions}
           onTabChange={({ book: _book, ...address }) => setTab(address)}
           onClose={() => call('close')}
         />

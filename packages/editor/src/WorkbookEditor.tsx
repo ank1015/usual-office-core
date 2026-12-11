@@ -209,6 +209,7 @@ export function WorkbookEditor({
   // The extensions, as the host gives them, with the built-ins it does not replace.
   const extensionList = useStable(extensions);
   const shownExtensions = useMemo(() => installed(extensionList), [extensionList]);
+  extensionsOf(instance).prime(shownExtensions);
   useLayoutEffect(() => {
     extensionsOf(instance).update(shownExtensions, host, kind);
   }, [instance, shownExtensions, host, kind]);

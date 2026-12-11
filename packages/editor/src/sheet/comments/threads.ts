@@ -8,7 +8,8 @@ import type { Editor } from '../editor.tsx';
 import type { Selection } from '../gridSelection.ts';
 import type { Shortcut } from '../shortcuts.ts';
 import { MOD } from '../toolbar/tools.tsx';
-import { type InScope, perEditor, Store, useSheetScope, useStore } from '../scope.ts';
+import { type InScope, instanceIn, perEditor, Store, useSheetScope, useStore } from '../scope.ts';
+import { isBuiltIn } from '../../extensions/registry.ts';
 
 const EMPTY_THREADS: CommentThread[] = [];
 // The threads of the open sheet, read once per change for every pane that draws them. Kept by
@@ -53,6 +54,7 @@ const requestsOf = perEditor(() => ({
 
 /** Opens the comment card on the active cell: a new thread, or a reply to its open one. */
 export function insertComment(editor: Editor) {
+  if (!isBuiltIn(instanceIn(editor), 'usual-office.comments')) return;
   const { selection } = editor;
   const requests = requestsOf(editor);
   requests.store.set({ selection, ...selection.active, n: ++requests.count });

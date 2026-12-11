@@ -11,6 +11,7 @@ import { ReviewAppearance } from './appearance.ts';
 import { DraftComment, ThreadBody } from './comments.tsx';
 import { useReview } from './useReview.ts';
 import './review.css';
+import { useBuiltIn } from '../../extensions/registry.ts';
 
 export const ReviewLayer = memo(function ReviewLayer({
   content,
@@ -38,7 +39,8 @@ export const ReviewLayer = memo(function ReviewLayer({
   const rail = useRef<HTMLDivElement>(null);
   const draft = view.draft;
   const withMarkup = markup === 'All Markup' || markup === 'Simple Markup';
-  const hideComments = view.hiddenMarkup.includes('Comments');
+  const comments = useBuiltIn('usual-office.comments');
+  const hideComments = view.hiddenMarkup.includes('Comments') || !comments;
   const changes = useMemo(() => (withMarkup ? shown : []), [withMarkup, shown]);
   const threads = useMemo(
     () => (withMarkup && !hideComments ? allThreads : []),

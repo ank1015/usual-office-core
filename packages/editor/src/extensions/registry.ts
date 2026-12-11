@@ -74,6 +74,12 @@ class Extensions {
 
   readonly get = () => this.list;
 
+  /** The extensions known as the editor first draws, before its effects run `update`: its
+   * parts read them as they draw. Only while none listens, so none misses a change. */
+  prime(list: readonly Extension[]) {
+    if (this.#listeners.size === 0) this.list = list;
+  }
+
   update(list: readonly Extension[], host: EditorHost, kind: EditorKind | undefined) {
     const changed = list !== this.list || kind !== this.kind;
     this.list = list;

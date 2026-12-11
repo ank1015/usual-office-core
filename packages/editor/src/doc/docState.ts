@@ -146,6 +146,12 @@ export function modesFor(mode: EditorMode): readonly DocMode[] {
 }
 
 export class DocState {
+  /** The editor whose document it is; none in a test of the view alone. */
+  readonly editor: Pick<EditorInstance, 'instances'> | undefined;
+  constructor(editor?: Pick<EditorInstance, 'instances'>) {
+    this.editor = editor;
+  }
+
   #view = DEFAULTS;
   #allowed: readonly DocMode[] = modes;
   readonly #listeners = new Set<() => void>();
@@ -233,7 +239,7 @@ export class DocState {
 
 /** `editor`'s view of its document. */
 export function docStateOf(editor: Pick<EditorInstance, 'instances'>): DocState {
-  return instanceOf(editor, DocState, () => new DocState());
+  return instanceOf(editor, DocState, () => new DocState(editor));
 }
 
 /**

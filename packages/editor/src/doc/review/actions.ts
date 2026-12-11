@@ -1,6 +1,7 @@
 import type { DocRange } from '@usual-office/core';
 import { currentDocState, type DocState } from '../docState.ts';
 import { commentRange } from './ranges.ts';
+import { isBuiltIn } from '../../extensions/registry.ts';
 
 export const modes = ['Editing', 'Reviewing', 'Viewing'] as const;
 export const markups = ['All Markup', 'Simple Markup', 'No Markup', 'Original'] as const;
@@ -16,6 +17,7 @@ export function toggleTracking(docState: DocState = currentDocState()) {
 }
 
 export function newComment(docState: DocState = currentDocState()) {
+  if (docState.editor && !isBuiltIn(docState.editor, 'usual-office.comments')) return;
   const view = docState.view();
   const selection = view.finder?.selection();
   if (!selection || !view.index || view.mode === 'Viewing') return;

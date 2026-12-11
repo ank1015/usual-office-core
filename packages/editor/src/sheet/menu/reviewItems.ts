@@ -12,6 +12,8 @@ import {
 } from '../notes/notes.ts';
 import { rangeText } from '../ribbon/data/region.ts';
 import type { MenuEntry } from './entries.ts';
+import { isBuiltIn } from '../../extensions/registry.ts';
+import { instanceIn } from '../scope.ts';
 
 export function reviewItems(editor: Editor): MenuEntry[] {
   const disabled = !may(editor, 'editObjects');
@@ -60,13 +62,17 @@ export function reviewItems(editor: Editor): MenuEntry[] {
     ];
   }
   return [
-    {
-      label: 'New Comment',
-      disabled,
-      icon: 'review:comment',
-      shortcut: COMMENT_KEYS,
-      run: () => insertComment(editor),
-    },
+    ...(isBuiltIn(instanceIn(editor), 'usual-office.comments')
+      ? [
+          {
+            label: 'New Comment',
+            disabled,
+            icon: 'review:comment',
+            shortcut: COMMENT_KEYS,
+            run: () => insertComment(editor),
+          },
+        ]
+      : []),
     {
       label: 'New Note',
       disabled,
