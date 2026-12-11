@@ -47,13 +47,14 @@ for arg in "$@"; do
   esac
 done
 
-# The browser for the browser tests; `--no-browser` where none are run (CI's other jobs).
-# On Linux, with the system libraries it needs.
+# The browsers for the browser tests: Chromium, and Firefox and WebKit for the embed's;
+# `--no-browser` where none are run (CI's other jobs). On Linux, with the system libraries
+# they need.
 if $browser; then
   if [ "$(uname)" = Linux ]; then
-    pnpm exec playwright install --with-deps chromium
+    pnpm exec playwright install --with-deps chromium firefox webkit
   else
-    pnpm exec playwright install chromium
+    pnpm exec playwright install chromium firefox webkit
   fi
 fi
 

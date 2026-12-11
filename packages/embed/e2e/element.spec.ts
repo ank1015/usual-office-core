@@ -3,7 +3,7 @@
 // and the right-click menu open where they belong and are styled, the handle reads the
 // selection; in a document, a sheet, a presentation and a canvas. The page's rules and the
 // editor's do not meet.
-import { expect, type Locator, type Page, test } from '@playwright/test';
+import { type BrowserContext, expect, type Locator, type Page, test } from '@playwright/test';
 
 import type { EmbedEditor } from '../src/index.ts';
 
@@ -25,6 +25,21 @@ async function open(page: Page, query = '') {
   await page.goto(`/element.html${query}`);
   await expect(page.locator('#status')).toHaveText('Ready');
   return errors;
+}
+
+/** Lets the page read the clipboard where the browser lets a test grant it: Chromium by its
+ * permissions, Firefox by its preferences (playwright.config.ts). WebKit asks the person, so a
+ * test there does not read it. */
+async function clipboard({
+  context,
+  browserName,
+}: {
+  context: BrowserContext;
+  browserName: string;
+}) {
+  if (browserName === 'chromium')
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  return browserName !== 'webkit';
 }
 
 /** What the element's editor says is selected. */
@@ -239,8 +254,13 @@ test("a document's print: its pages beside the editor in the shadow root, alone 
   await preview.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(preview).toBeHidden();
   // The pages' `@page` sizes are an inline `<style>`, which this page's policy refuses, in the
-  // page as in a shadow root.
-  expect(errors.filter((error) => !error.startsWith('Applying inline style'))).toEqual([]);
+  // page as in a shadow root (each browser says so in its words).
+  expect(
+    errors.filter(
+      (error) =>
+        !/Applying inline style|blocked an inline style|Refused to apply a stylesheet/.test(error),
+    ),
+  ).toEqual([]);
 });
 
 test('a sheet: a cell clicked, typed into, Enter, arrows and a formula', async ({ page }) => {
@@ -288,8 +308,12 @@ test('a sheet: a cell clicked, typed into, Enter, arrows and a formula', async (
   expect(errors).toEqual([]);
 });
 
-test('a presentation: the title clicked and typed into, and bolded', async ({ page, context }) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+test('a presentation: the title clicked and typed into, and bolded', async ({
+  page,
+  context,
+  browserName,
+}) => {
+  const readable = await clipboard({ context, browserName });
   const errors = await open(page, '?src=&status-bar=true');
   await expect(documentText(page)).toBeVisible();
   await addTab(page, 'New Presentation');
@@ -325,7 +349,8 @@ test('a presentation: the title clicked and typed into, and bolded', async ({ pa
   // ⌘A selects the title's text and ⌘C copies it.
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.press('ControlOrMeta+c');
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('Plan for 2027');
+  if (readable)
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('Plan for 2027');
   await page.keyboard.press('ControlOrMeta+b');
   await expect(bold(page)).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.press('ControlOrMeta+z');
@@ -340,8 +365,9 @@ test('a presentation: the title clicked and typed into, and bolded', async ({ pa
 test('a canvas: a frame drawn, selected and typed into, under a strict policy', async ({
   page,
   context,
+  browserName,
 }) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const readable = await clipboard({ context, browserName });
   // The page's policy allows its own scripts and none inline. A canvas's frames take it (they
   // are `srcdoc`), so their runtime is a script of the page's origin; the policy allows inline
   // styles, which a design's are (scripts/serve-embed.ts). Any violation fails the test.
@@ -401,13 +427,14 @@ test('a canvas: a frame drawn, selected and typed into, under a strict policy', 
     });
   // A picture of the text, made from the live frame: copied as PNG.
   await page.keyboard.press('ControlOrMeta+Shift+c');
-  await expect
-    .poll(() =>
-      page.evaluate(async () =>
-        (await navigator.clipboard.read()).flatMap((item) => [...item.types]),
-      ),
-    )
-    .toContain('image/png');
+  if (readable)
+    await expect
+      .poll(() =>
+        page.evaluate(async () =>
+          (await navigator.clipboard.read()).flatMap((item) => [...item.types]),
+        ),
+      )
+      .toContain('image/png');
   expect(errors).toEqual([]);
 });
 

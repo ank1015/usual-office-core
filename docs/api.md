@@ -66,7 +66,10 @@ Extensions, chrome, modes and the CSS variables are a [contract](../contracts/ex
 `<usual-office-workbook>` element. Served as it is from `dist/`, it needs no build step. A
 bundler imports `mount`, `frame` and `defineElement` from `@usual-office/embed`, with the types
 of the options (`EmbedOptions`) and the handle (`EmbedEditor`). Its options, handle, element and
-frame messages are a [contract](../contracts/embed.md).
+frame messages are a [contract](../contracts/embed.md). `frame` takes `storage: { remote }` as
+`mount` does: the page keeps its `RemoteBackend` and the frame calls it over a `MessagePort`.
+Self-hosted with `assetsUrl`, it runs under a strict Content Security Policy; a canvas tab also
+needs `style-src 'unsafe-inline'` (the contract says why).
 
 ## Building and publishing
 

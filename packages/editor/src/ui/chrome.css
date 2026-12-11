@@ -84,6 +84,9 @@
   .x-icon {
     flex: none;
     color: var(--uo-x-icon);
+    /* A press on an icon is its control's. In a shadow root, WebKit's elementsFromPoint gives the
+       shadow host for a point on a <use>'s content, as if the editor were not there. */
+    pointer-events: none;
   }
 
   /* ─── Top bar & search ──────────────────────────────────────────────────────────────────── */

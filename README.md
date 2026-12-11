@@ -12,7 +12,7 @@ To turn off new downloads, clear **Download Google Fonts when used** under **Fil
 
 ## Run locally
 
-Use the Node version in `.nvmrc`, pnpm from `package.json`, Rust from `rust-toolchain.toml`, and the wasm-bindgen CLI version in `Cargo.lock`. On a new machine, `scripts/setup.sh` installs the tools and Chromium.
+Use the Node version in `.nvmrc`, pnpm from `package.json`, Rust from `rust-toolchain.toml`, and the wasm-bindgen CLI version in `Cargo.lock`. On a new machine, `scripts/setup.sh` installs the tools and the browsers the tests use (Chromium, Firefox and WebKit).
 
 ```sh
 pnpm install
@@ -23,7 +23,7 @@ Open http://localhost:5173. The dev command builds the engine for the browser. T
 
 ## Checks
 
-`pnpm check` runs formatting, lint, boundary checks, Rust and TypeScript tests, builds wasm, and checks types. `pnpm check:full` also builds the production app and exercises it in Chromium. Set `PREVIEW_PORT` to choose the browser test port.
+`pnpm check` runs formatting, lint, boundary checks, Rust and TypeScript tests, builds wasm, and checks types. `pnpm check:full` also builds the production app and exercises it in Chromium, and the embed in Firefox and WebKit too. Set `PREVIEW_PORT` to choose the browser test port.
 
 Read [the architecture](docs/architecture.md) for the file format and editing path, [the specifications](spec/README.md) for behavior, and [AGENTS.md](AGENTS.md) for contributor instructions.
 

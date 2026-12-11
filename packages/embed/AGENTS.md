@@ -34,4 +34,8 @@ decision 0045). Its options, handle, element and frame messages are a contract:
   in the frame). Its messages are in `contracts/embed.md`; `test/remotePort.test.ts` runs the
   backend conformance suite through the port, and `apps/web/e2e/embed-frames.spec.ts` has two
   frames edit one workbook in a page's `memoryBackend()` (`src/harness/frames.ts`).
+- The embed's browser tests run in Chromium, Firefox and WebKit (`playwright.config.ts`'s
+  `embed`, `embed-<browser>` and `app-embed-<browser>` projects: `e2e/` here and
+  `apps/web/e2e/embed*.spec.ts`). A test that reads the clipboard does so where the browser
+  lets a test (`clipboard()` in `e2e/element.spec.ts`).
 - Never touch IndexedDB directly here (boundaries.json); use `@usual-office/session`.
