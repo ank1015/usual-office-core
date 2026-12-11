@@ -1,0 +1,461 @@
+# The shape of the open core
+
+The target shape of usual-office-core: what it contains, what it exports and how other
+software builds on it. The [roadmap](#roadmap) at the end gives the six phases that take the
+core there. Decisions that move it there are recorded in `docs/decisions/` as usual.
+
+The core is a set of office engines plus the parts needed to build an office app on them. It
+ships ready-made pieces, but nothing in the core assumes a server, a user account, a router or a
+home page.
+
+## Principles
+
+1. **Every layer works without the layers above it.** An engine works without a workbook, a
+   workbook without a session, a session without a UI.
+2. **Hosts inject; the core never reaches out.** Storage, sync, identity, fonts, navigation and
+   presence come in as interfaces. The core keeps no globals, no fixed database names and no
+   `window.location`.
+3. **One change format everywhere.** The browser, a server, an agent and a test all speak the
+   same change envelope (decision 0037).
+4. **Contracts are products.** The op schemas, change envelope, file formats, `Backend`
+   protocol and extension API are versioned and published, so they can be implemented in any
+   language.
+5. **The open/closed line stays where it is** (decision 0001). Transform, rooms, accounts and
+   agents stay closed, and the core gives them hooks to plug into.
+
+## Repository
+
+```
+usual-office-core/
+├─ crates/
+│  ├─ base         Engine trait, ApplyCtx (author, time, ID & random seeding), assets, errors, binary codec
+│  ├─ ooxml        zip + XML primitives
+│  ├─ drawingml    shapes, charts, themes shared by docs/sheets/slides
+│  ├─ docs         document engine           ┐ each: model, ops, apply → reverse, views,
+│  ├─ sheets       spreadsheet engine        │ native JSON, binary checkpoints, link anchors,
+│  ├─ canvas       canvas / HTML engine      │ and a `files` feature for Office import/export
+│  ├─ slides       presentation engine       ┘
+│  ├─ book         the Workbook container: tabs, open change envelope, engine registry, link routing
+│  └─ wasm         bindings + a bundle macro to build a wasm with exactly the engines you choose
+├─ packages/
+│  ├─ core         @usual-office/core     headless SDK (browser, Node, workers)
+│  ├─ session      @usual-office/session  open workbook: log, sync, undo, presence, links
+│  ├─ editor       @usual-office/editor   React editors, viewers, extension API, theme
+│  └─ embed        @usual-office/embed    script tag, web component, iframe bridge
+├─ contracts/      JSON Schemas: ops per engine, change envelope, .uoffice, backend protocol, presence
+├─ apps/
+│  └─ web          the reference app: home list + WorkbookEditor + IndexedDB + offline support
+├─ examples/       embed-script, react-app, custom-backend, node-convert, custom-extension, custom-engine
+└─ spec/           requirements and acceptance tests
+```
+
+Naming: `crates/core` becomes `crates/docs`, and the spreadsheet handle (today's `Workbook`)
+becomes `Sheets`. `Workbook` then means only the container of tabs.
+
+## Engines and the workbook
+
+The engines do not depend on each other. Each is usable alone. The workbook is the unit of
+storage, sync and collaboration: a single file is a one-tab workbook, so the log, the backend
+protocol and the change envelope are the same for every file.
+
+Sheets is the exception that stays: all grids of a workbook are one engine, because formulas
+need one dependency graph (decision 0034). An engine may back several tabs.
+
+Data crosses engines only through links (decision 0032). Each engine gives the value at an
+anchor, and the workbook routes a link to its source. Engines never call each other.
+
+## Layer 1: Rust crates
+
+Every engine implements one trait. `usual-book` knows engines only through it:
+
+```rust
+pub trait TabEngine: Engine {
+    const KIND: &'static str;                       // "docs", "sheets", "canvas", "slides"
+    type Op: DeserializeOwned + Serialize;
+    fn create(ctx: &ApplyCtx) -> Self;
+    fn mount(snapshot: Snapshot) -> Result<Self>;
+    fn apply(&mut self, ops: &[Self::Op], ctx: &ApplyCtx) -> Result<Applied<Self::Op>>; // reverse + changed regions
+    fn checkpoint(&self) -> CheckpointDelta;
+    fn link_value(&self, anchor: &Anchor) -> Result<LinkValue>;
+    fn tabs(&self) -> TabSpan;                       // one tab, or many (sheets: all grids share one engine)
+}
+```
+
+The workbook is generic over its engines, and a change's parts are open:
+`{ kind, tab?, ops }`, dispatched by `kind`.
+
+```rust
+let mut wb = Workbook::builder()
+    .engine::<Docs>()
+    .engine::<Sheets>()
+    .engine::<MyKanban>()          // third-party engine, compiled in
+    .build();
+let reverse = wb.apply(change)?;   // { id, author, time, parts: [{ kind, tab?, ops }] }, all or nothing
+```
+
+Engines are registered in Rust at compile time. A change stays one atomic pass in Rust, so
+engines written in JavaScript are not supported.
+
+The wasm build is something you compose, so a server or an embedder ships only what it needs:
+
+```rust
+usual_wasm::bundle!(Docs, Sheets);   // a docs + sheets-only module
+```
+
+## Layer 2: `@usual-office/core`, the headless SDK
+
+```
+@usual-office/core            load(), CoreError, types shared by everything
+@usual-office/core/docs       Document
+@usual-office/core/sheets     Sheets
+@usual-office/core/canvas     Canvas
+@usual-office/core/slides     Deck
+@usual-office/core/book       Workbook, Change, ChangeBuilder
+@usual-office/core/io         docx / xlsx / pptx / .uoffice import & export
+@usual-office/core/links      anchors, LinkValue, resolve within a workbook
+@usual-office/core/server     headless runtime: apply, fold, checkpoints (no I/O, no views)
+@usual-office/core/testing    fixtures + conformance suites (backend, engine, round-trip)
+```
+
+Every engine handle has the same shape:
+
+```ts
+interface EngineHandle<Op, View> extends Disposable {
+  readonly kind: string;
+  apply(ops: Op | Op[], ctx?: ApplyContext): Applied<Op>; // { reverse, changes }
+  view(): View; // read-only, structurally shared
+  toJson(): string;
+  checkpoint(): CheckpointDelta;
+  linkValue(anchor: Anchor): LinkValue;
+}
+```
+
+Headless conversion in Node, or an agent editing a file:
+
+```ts
+import { load } from '@usual-office/core';
+import { fromXlsx, toXlsx } from '@usual-office/core/io';
+
+await load({ engines: ['sheets', 'io'] }); // browser: fetch; Node: read from disk; custom: pass bytes
+using wb = fromXlsx(bytes);
+wb.apply(
+  wb
+    .change({ author: bot, time: now() })
+    .sheets([{ type: 'setCell', sheet: 'Sheet1', row: 0, col: 0, input: '=SUM(B:B)' }]),
+);
+const out = toXlsx(wb);
+```
+
+Every handle is self-contained: assets are scoped to the instance, not to the page, and nothing
+is shared between instances.
+
+## Layer 3: `@usual-office/session`, an open workbook
+
+The runtime between the engines and any UI or sync system: today's `WorkbookCopy` together with
+the app's `store/`.
+
+```
+@usual-office/session             openWorkbook, Backend, Session types
+@usual-office/session/memory      memoryBackend()
+@usual-office/session/indexeddb   indexedDbBackend({ name })
+@usual-office/session/cache       withLocalCache(remote, local), for offline use over any remote backend
+```
+
+```ts
+const session = await openWorkbook({
+  backend: indexedDbBackend({ name: 'my-app' }),
+  id: 'wb_123',
+  author: { id: 'u1', name: 'Ada' },
+  move, // optional: moves own changes past others' (the closed transform plugs in here)
+  presence, // optional: a PresenceChannel the host transports
+  links, // optional: a resolver for links outside this workbook
+});
+
+session.workbook; // the live Workbook
+session.edit(change); // apply locally, commit in order, keep until accepted
+session.undo();
+session.redo(); // one undo history per author
+session.on('change', fn); // local and remote, in order
+session.on('status', fn); // saving | saved | offline | behind | refused
+session.presence.set({ tab, selection });
+await session.close(); // commit, fold, free
+```
+
+The interfaces a host implements:
+
+```ts
+interface Backend {
+  list(): Promise<WorkbookSummary[]>;
+  create(init): Promise<WorkbookSummary>;
+  delete(id): Promise<void>;
+  open(id): WorkbookLog; // snapshot, commit(rev, changes), changesAfter, follow, assets, fold
+}
+interface PresenceChannel {
+  publish(state: Presence): void;
+  subscribe(fn: (peers: Presence[]) => void): () => void;
+}
+interface LinkResolver {
+  get(ref);
+  watch(ref, fn);
+}
+```
+
+`@usual-office/core/testing` ships `testBackend(factory)`, so anyone who writes a backend
+(the closed repository's room included) can prove it behaves correctly.
+
+## Layer 4: `@usual-office/editor`, React
+
+```
+@usual-office/editor              WorkbookEditor, useEditor, defineExtension, types
+@usual-office/editor/docs         DocumentEditor, DocumentView
+@usual-office/editor/sheets       SheetEditor, SheetView
+@usual-office/editor/canvas       CanvasEditor, CanvasView
+@usual-office/editor/slides       SlidesEditor, SlidesView, SlideShow
+@usual-office/editor/workspace    FileList, NewFileMenu, ImportButton  (optional pieces of a home page)
+@usual-office/editor/style.css    scoped styles; everything themed through --uo-* CSS variables
+```
+
+```tsx
+<WorkbookEditor
+  session={session}
+  tab={tab}
+  onTabChange={setTab}
+  mode="edit" // edit | suggest | comment | view
+  chrome={{ ribbon: 'full', tabBar: true, fileMenu: false, statusBar: true }}
+  theme="system"
+  services={{
+    fonts, // font provider (Google Fonts is one implementation, off by default)
+    upload, // where pasted or inserted images go
+    openLink, // what clicking a link does
+    print,
+  }}
+  extensions={[crm]}
+  ref={editor}
+/>;
+
+editor.current.commands.run('format.bold');
+editor.current.selection; // typed per engine
+editor.current.on('selection', fn);
+await editor.current.export('docx');
+```
+
+- **Viewers (`*View`)** are lightweight, read-only renderers for previews, thumbnails, email
+  digests and print.
+- **The per-engine editors** let an app embed "just a spreadsheet": a one-tab workbook with no
+  tab bar.
+- **Instances are independent.** Two editors on one page share no state, keyboard shortcuts act
+  only inside their editor, and page events are listened for per instance.
+
+Extensions are the only way to add to the UI, and the built-in features use the same API:
+
+```ts
+export const crm = defineExtension({
+  name: 'acme.crm',
+  commands: {
+    'acme.insertCustomer': (ctx) =>
+      ctx.session.edit(ctx.change().docs(ctx.tab, insertCustomerOps(ctx.selection))),
+  },
+  ribbon: [
+    { tab: 'insert', group: 'Acme', items: [{ command: 'acme.insertCustomer', label: 'Customer' }] },
+  ],
+  contextMenu: [{ when: 'docs.text', command: 'acme.insertCustomer' }],
+  panels: [{ id: 'acme.crm', title: 'CRM', render: (ctx) => <CrmPanel ctx={ctx} /> }],
+});
+```
+
+The comments panel, version history, find, and the link dialogs are extensions inside the core,
+so a host can replace any of them. Presence is drawn by the core from what the host's
+`PresenceChannel` gives: other people's cursors and selections.
+
+## Layer 5: `@usual-office/embed`, no build step, any framework
+
+```html
+<script type="module" src="https://cdn.example/usual-office/embed.js"></script>
+
+<usual-office-workbook
+  src="/files/q3.xlsx"
+  storage="memory"
+  ribbon="simple"
+></usual-office-workbook>
+
+<script type="module">
+  const editor = UsualOffice.mount(document.querySelector('#app'), {
+    file: await fetch('/q3.docx').then((r) => r.arrayBuffer()),
+    backend: 'memory', // or 'indexeddb', or any Backend object
+    author: { id: 'u1', name: 'Ada' },
+    assetsUrl: '/vendor/usual-office/', // self-host wasm, workers and fonts (works under strict CSP)
+    onChange: (changes) => save(changes),
+  });
+  const bytes = await editor.export('docx');
+</script>
+```
+
+- **The web component** uses Shadow DOM, so its styles cannot leak into the host page or be
+  broken by it.
+- **`UsualOffice.frame(el, options)`** gives the same API across an iframe and `postMessage`, for
+  hosts that want full isolation.
+
+## Who builds on it, and how
+
+| Who                            | Uses                                                | Writes                                                                                     |
+| ------------------------------ | --------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| A site that wants an editor    | `embed`                                             | One script tag                                                                             |
+| A React SaaS app               | `editor` + `session`                                | Their backend (REST/S3), their extensions                                                  |
+| A collaboration system (colab) | `editor` + `session`                                | `roomBackend()`, `move`, `PresenceChannel`, and its own app shell for accounts and sharing |
+| A server, agent or converter   | `core` (+ `core/server`)                            | Nothing                                                                                    |
+| A new file kind                | A Rust crate                                        | One `TabEngine`, plus an editor component registered as an extension                       |
+| The reference app (`apps/web`) | `editor` + `editor/workspace` + `session/indexeddb` | Routing and offline support                                                                |
+
+## Public contracts
+
+Kept in `contracts/`, versioned with semver:
+
+1. **Ops** for each engine (JSON Schema).
+2. **The change envelope** `{ id, author, time, parts[{ kind, tab?, ops }] }`.
+3. **Native files:** engine snapshots and `.uoffice`.
+4. **The binary checkpoint format** (`UOCK`).
+5. **The backend protocol:** commit, behind, folded, refused, follow, and assets by SHA-256.
+6. **The presence state shape.**
+7. **The extension API and CSS variables.**
+
+All packages share one release version. Format versions move separately, with upgrades tested
+from every version shipped.
+
+## What the core does not contain
+
+Servers, accounts, sharing and the storage of permissions; transform and rebase, rooms, the
+presence transport, agents and MCP. Each has a hook in the core (`move`, `Backend`,
+`PresenceChannel`, `LinkResolver`, `mode` and access), so the closed repository plugs them in
+instead of patching the core's build.
+
+## Open question: the licence
+
+The core is AGPL-3.0-only. Embedding by any application, including closed ones, needs a decision
+on the licence of `editor` and `embed` (and of what they depend on): for example a dual licence,
+or a permissive licence for the SDK packages.
+
+## Roadmap
+
+Six phases, built from the bottom up: no layer is reshaped until the layer under it is final.
+The core has no users to keep, so no phase keeps compatibility with the one before. Each phase
+ends with the app working and `pnpm check:full` green, adds its rules to `boundaries.json` so
+the boundary checks keep it from sliding back, and records its decision in `docs/decisions/`.
+
+### Phase 1: Engines that stand alone
+
+Each engine is a complete, independent unit with one shared contract.
+
+- Rename `crates/core` to `crates/docs`, and the spreadsheet handle `Workbook` to `Sheets`,
+  everywhere.
+- Add the `TabEngine` trait in `usual-base`: create, mount, apply with reverse, checkpoint,
+  `link_value`, tab span.
+- Implement it in docs, sheets, canvas and slides. Working out a link's value from its anchor
+  moves from `apps/web/src/dataLinks` into each engine (`link_value`).
+- Give `ApplyCtx` a generic access slot, so nothing outside sheets names `usual_sheets::Access`.
+- Export each engine's op types to JSON Schema in `contracts/ops/`.
+
+**Done when** an engine conformance suite (apply and reverse round-trip, snapshot round-trip,
+deterministic IDs and time) passes for all four engines, each built alone with no other engine
+crate present.
+
+### Phase 2: The open workbook and the headless SDK
+
+`usual-book` is a generic container, and `@usual-office/core` has its final exports.
+
+- Make `usual-book` generic over engines: an engine registry, `Part = { kind, tab?, ops }`
+  dispatched by `kind`, and link routing between tabs.
+- Add `usual_wasm::bundle!(…)` and build the split wasm modules from it. `wasm-worker` becomes
+  `core/server`.
+- In TypeScript:
+  - every handle gets the same `EngineHandle` shape;
+  - `Workbook` and `ChangeBuilder` go into `core/book`;
+  - `.uoffice` reading and writing moves from `apps/web/src/file/` into `core/io`;
+  - add `load({ engines, assetsUrl })`;
+  - asset registries become per instance instead of per page.
+- Add `core/testing`: fixtures and the engine suite from phase 1.
+- Add JSON Schemas for the change envelope, native files and `UOCK` in `contracts/`.
+
+**Done when** `examples/node-convert` and `examples/custom-engine` (a toy engine registered in
+a custom bundle) both run.
+
+### Phase 3: `@usual-office/session`
+
+Opening, syncing and saving a workbook happens outside the app.
+
+- Move `WorkbookCopy`, `apps/web/src/store/*`, `storage.ts`, undo stacks, kept changes, folding
+  and the link resolver into `packages/session`.
+- Reshape `Backend`: today's `Upstream` merges into it, and `withLocalCache(remote, local)` is
+  added.
+- Add `indexedDbBackend({ name })`, with no fixed database name, and `memoryBackend()`.
+- `move`, `presence` and `links` become options of `openWorkbook`. `plugins.ts` and
+  `globalThis.usualOfficePlugins` are deleted.
+- Add `testBackend(factory)` to `core/testing`.
+- Point the app at the session API.
+
+**Done when** `apps/web/src/store/` and `plugins.ts` no longer exist, and the boundary checks
+forbid the app from touching IndexedDB directly.
+
+### Phase 4: The editor as a component
+
+The editors are a package that knows nothing about the app around it.
+
+- Move `doc/`, `sheet/`, `canvas/`, `slides/`, `editor/`, `ui/`, `fonts/` and `proofing/` into
+  `packages/editor`.
+- Scope everything to one instance: no module singletons (`focusView`, chunk caches), no
+  listeners on the whole document, keyboard shortcuts only inside the editor root.
+- Replace globals with services the host supplies: `navigate()` becomes `onTabChange` and
+  `openLink`, plus `fonts`, `upload` and `print`. Google Fonts becomes one font provider, off by
+  default.
+- Scope all classes and theme everything through `--uo-*` CSS variables.
+- Ship `WorkbookEditor`, the per-engine editors, `mode` (edit, suggest, comment, view), `chrome`
+  options, and an imperative handle (`selection`, `export`, `focus`).
+- Move the home page's pieces into `editor/workspace`. `apps/web` becomes routing, `FileList`,
+  `WorkbookEditor` and offline support.
+
+**Done when** a test mounts two editors for two workbooks on one page and they do not interfere,
+`apps/web` is a few hundred lines, and the boundary checks forbid `editor` from importing from
+`apps/`.
+
+### Phase 5: Extensions, viewers and presence
+
+A host can extend the editor, and the built-in features use the same API.
+
+- Add a commands registry: every ribbon button, shortcut and menu item is a command
+  (`commands.run('format.bold')`).
+- Add `defineExtension`: commands, ribbon items, context menus, panels, and change and selection
+  events.
+- Rebuild comments, find, version history, the link dialogs and Show Changes as built-in
+  extensions a host can replace.
+- Add the read-only `*View` renderers, shared with print and PDF.
+- Draw other people's cursors and selections from what a `PresenceChannel` gives.
+
+**Done when** `examples/custom-extension` adds a ribbon group and a side panel, and the app runs
+with comments replaced by a stub extension.
+
+### Phase 6: Embed, publish, and the closed repository on top
+
+Anyone can use the core, and the closed repository is one more consumer of it.
+
+- `packages/embed`:
+  - `UsualOffice.mount`;
+  - a `<usual-office-workbook>` web component in Shadow DOM;
+  - `UsualOffice.frame`, the same API over `postMessage`;
+  - `assetsUrl` self-hosting that works under a strict Content Security Policy.
+- Publish the four packages to npm with one shared version, and document the contracts.
+- Finish `examples/` and the API reference.
+- The closed repository moves its submodule pointer once. It passes `roomBackend()`, `move` and
+  a `PresenceChannel` to `openWorkbook`, and builds its own app shell with
+  `@usual-office/editor`. Its build's HTML patching, its inline IndexedDB prefetch and its
+  guessed engine types are deleted.
+
+**Done when** a plain HTML page with one script tag edits a `.docx`, the closed repository's
+end-to-end suite passes on the new core, and nothing there reads the core's internals.
+
+### To settle early
+
+- **The licence.** Decide it before phase 6, ideally now. It decides whether publishing makes
+  the embed path usable for closed apps, and changing it touches every package's headers and
+  metadata.
+- **The closed repository between phases.** It stays pinned to today's core until phase 6, so it
+  keeps working throughout. The risk is that it drifts in the meantime. It can move once after
+  phase 3 as well, since that is where its backend plugs in.
