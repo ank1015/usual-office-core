@@ -949,12 +949,12 @@ const BACKEND_CHECKS: [string, (check: Check) => Promise<void>][] = [
         { of: fixture.doc, checkpoint: doc.checkpointFull(), named: doc.assetIds(), history },
         { of: 'sheets', checkpoint: model.grids.checkpointFull(), named: [] },
       ]);
-      for (const of of [fixture.doc, 'sheets']) {
-        const got = await log.content(of);
-        if (!got) check.fail(`content(${of}) after foldCheckpoints(2) is undefined`);
+      for (const target of [fixture.doc, 'sheets']) {
+        const got = await log.content(target);
+        if (!got) check.fail(`content(${target}) after foldCheckpoints(2) is undefined`);
         else if (got.revision !== 2) {
           check.fail(
-            `content(${of}) after foldCheckpoints(2) is at revision ${got.revision}, not 2`,
+            `content(${target}) after foldCheckpoints(2) is at revision ${got.revision}, not 2`,
           );
         }
       }

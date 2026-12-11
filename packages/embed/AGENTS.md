@@ -20,6 +20,8 @@ decision 0045). Its options, handle, element and frame messages are a contract:
   `document.fonts`. The build copies `:root` rules to `:host`, so the `--uo-*` variables reach
   the editor inside the element. The editor's own Shadow DOM work (focus, selection, events,
   portals) is the editor's; `e2e/element.spec.ts` tests it through the element.
-- `src/storage.ts` configures the session once per page. `memory` is a database of the page's
-  own, deleted when the page goes and swept by the next page if it could not be.
+- `src/storage.ts` picks the page's backend once, with its first editor: `memory` is
+  `memoryBackend()`, held by the page alone; `indexeddb` and `{ remote }` keep a copy on the
+  device, with `pageKeep()`. `src/mount.tsx` opens a session for each editor and closes it
+  when the editor goes.
 - Never touch IndexedDB directly here (boundaries.json); use `@usual-office/session`.

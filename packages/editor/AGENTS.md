@@ -4,8 +4,13 @@
 0044). It depends on `@usual-office/core` and `@usual-office/session`, never on `apps/`
 (boundaries.json).
 
-- A host renders `<WorkbookEditor book>` (`src/WorkbookEditor.tsx`) or a per-kind editor
-  (`src/docs.tsx`, `sheets.tsx`, `canvas.tsx`, `slides.tsx`). Everything the editor needs of the
+- A host opens a `Session` (`openWorkbook` from `@usual-office/session`, `lazy: true`) and
+  renders `<WorkbookEditor session>` (`src/WorkbookEditor.tsx`) or a per-kind editor
+  (`src/docs.tsx`, `sheets.tsx`, `canvas.tsx`, `slides.tsx`). The editor edits that session
+  and never closes it (decision 0046): open a tab's engine with `session.open`, edit with
+  `session.edit` or `session.record`, read the backend only through `session.backend`, and hide
+  a feature whose optional capability the backend lacks. Never import
+  `@usual-office/session/indexeddb` outside `src/harness/` (boundaries.json). Everything the editor needs of the
   page comes through its props and reaches its parts as the host (`src/host.tsx`):
   `useEditorHost()`, `useRoute()`, `useNavigate()`; `hostOf(element)` outside React.
 - The read-only viewers (`DocumentView`, `SheetView`, `CanvasView`, `SlidesView`: `src/view/`)

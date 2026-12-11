@@ -39,5 +39,5 @@ export { hrefOf, parseRoute, type Route } from './route.ts';
 export { EditorShellSkeleton, HomeShellSkeleton } from './ui/Skeleton.tsx';
 /** The name the person gave, that their changes and comments are made under. */
 export { currentAuthor } from './editor/comments/author.ts';
-/** Frees the object URLs of pictures no open workbook shows (`configure({ assetsReleased })`). */
+/** Frees the object URLs of pictures; those of a workbook still shown are made again when drawn. */
 export { revokeImageUrls } from './image.ts';
