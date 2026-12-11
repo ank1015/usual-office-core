@@ -41,6 +41,8 @@ export type SlotProps = {
   query?: string | undefined;
 };
 
+// Shared by every editor on the page: which component fills a slot, the same in every one;
+// each draws it with its own session.
 const slots = new Map<SlotName, ComponentType<SlotProps>>();
 /** Slots several parts draw into: their components stack in the order registered. */
 const STACKED: ReadonlySet<SlotName> = new Set(['stage.overlay']);

@@ -81,6 +81,10 @@ export function changesItem(editor: Editor): MenuEntry {
     label: 'Show Changes',
     icon: 'review:show-changes',
     run: () =>
-      showChanges({ scope: 'range', sheet: editor.sheet, range: rangeText(editor.selection.last) }),
+      showChanges(editor, {
+        scope: 'range',
+        sheet: editor.sheet,
+        range: rangeText(editor.selection.last),
+      }),
   };
 }

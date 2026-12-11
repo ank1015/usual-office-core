@@ -20,6 +20,7 @@ import {
 import { Select } from '../ribbon/Select.tsx';
 import { openDialog } from '../ribbon/hosts.tsx';
 import { RibbonDialog } from '../ribbon/RibbonDialog.tsx';
+import type { InScope } from '../scope.ts';
 
 type Target = {
   applyFilter: (op: Op) => void;
@@ -48,12 +49,12 @@ function useSetCondition(target: Target, close: () => void) {
   };
 }
 
-export function openCustomFilter(target: Target, rule: CustomRule) {
-  openDialog((close) => <CustomFilterDialog target={target} start={rule} close={close} />);
+export function openCustomFilter(scope: InScope, target: Target, rule: CustomRule) {
+  openDialog(scope, (close) => <CustomFilterDialog target={target} start={rule} close={close} />);
 }
 
-export function openTopFilter(target: Target, rule: TopRule) {
-  openDialog((close) => <TopFilterDialog target={target} start={rule} close={close} />);
+export function openTopFilter(scope: InScope, target: Target, rule: TopRule) {
+  openDialog(scope, (close) => <TopFilterDialog target={target} start={rule} close={close} />);
 }
 
 function CustomFilterDialog({

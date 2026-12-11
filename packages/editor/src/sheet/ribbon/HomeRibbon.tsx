@@ -70,6 +70,7 @@ import {
   sortFilterEntries,
 } from './home/menus.tsx';
 import { openFormatCells } from './home/formatCells.ts';
+import { inEditor } from '../scope.ts';
 
 const DEFAULT_PEN: Border = { style: 'solid', color: '#000000' };
 /** What Borders' main part draws until another is chosen: Excel's Bottom Border. */
@@ -91,7 +92,9 @@ export function PaintFormat() {
   const [pressed, setPressed] = useState(false);
   useEffect(() => {
     if (!waiting) return;
-    const press = () => setPressed(true);
+    const press = (e: PointerEvent) => {
+      if (inEditor(editor, e)) setPressed(true);
+    };
     const release = () => setPressed(false);
     // Captured, so it is known before the grid's own handler changes the selection.
     window.addEventListener('pointerdown', press, true);
@@ -102,7 +105,7 @@ export function PaintFormat() {
       window.removeEventListener('pointerup', release);
       window.removeEventListener('pointercancel', release);
     };
-  }, [waiting]);
+  }, [waiting, editor]);
   useEffect(() => {
     if (waiting && !pressed) paintSelection(editor);
   }, [waiting, pressed, editor]);
@@ -254,6 +257,7 @@ export function HomeRibbon() {
           menuClassName="x-color-menu"
           menu={() =>
             colorEntries({
+              scope: editor,
               value: format.fillColor,
               none: 'No Fill',
               highlight: () => openHighlightRules(editor),
@@ -275,6 +279,7 @@ export function HomeRibbon() {
           menuClassName="x-color-menu"
           menu={() =>
             colorEntries({
+              scope: editor,
               value: format.textColor,
               none: 'Automatic',
               onPick: (color) => {
@@ -332,7 +337,7 @@ export function HomeRibbon() {
               run: () => formatSelection(editor, { numberFormat: make() }),
             })),
             { type: 'divider' as const },
-            { label: 'More Number Formats...', run: () => openFormatCells('number') },
+            { label: 'More Number Formats...', run: () => openFormatCells(editor, 'number') },
           ]}
           onCommit={(text) => {
             const found = NUMBER_FORMATS.find((f) => f.name.toLowerCase() === text.toLowerCase());

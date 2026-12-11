@@ -17,6 +17,7 @@ function texts(items: Item[], out: Text[] = []): Text[] {
   return out;
 }
 
+// Shared by every editor on the page: a canvas to measure text with.
 let measurer: CanvasRenderingContext2D | null | undefined;
 function width(text: string, font: Parameters<typeof cssFont>[0] & { spacing: number }): number {
   measurer ??= document.createElement('canvas').getContext('2d');

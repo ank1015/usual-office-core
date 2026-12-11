@@ -10,6 +10,6 @@ export const dataShortcuts: Shortcut[] = [
   {
     keys: 'alt+arrowdown',
     when: (editor) => hasDropdown(editor, editor.selection.active),
-    run: (editor) => openValidationList(editor.selection.active),
+    run: (editor) => openValidationList(editor, editor.selection.active),
   },
 ];

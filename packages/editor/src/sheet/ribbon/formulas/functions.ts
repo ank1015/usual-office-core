@@ -49,6 +49,7 @@ export const DIALOG_CATEGORIES: Category[] = [
   ].filter((c) => c.id === id),
 );
 
+// Shared by every editor on the page: the engine's functions, the same for every one.
 let catalog: FunctionInfo[] | undefined;
 
 /** Every function, A–Z. */
@@ -65,6 +66,7 @@ export function functionNamed(name: string): FunctionInfo | undefined {
   return allFunctions().find((f) => f.name === name);
 }
 
+// Shared by every editor on the page: like Excel's, the list is the person's, not a workbook's.
 /** Excel's first Recently used list, before anything is chosen. */
 let recent = ['SUM', 'AVERAGE', 'COUNT', 'MAX', 'MIN'];
 const RECENT_LENGTH = 10;

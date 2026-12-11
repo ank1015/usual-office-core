@@ -18,7 +18,13 @@ import {
   downloadGoogleFontsWhenUsed,
   setDownloadGoogleFontsWhenUsed,
 } from '../../fonts/googleFonts.ts';
-import { useEditorHost, useNavigate } from '../../host.tsx';
+import {
+  currentEditor,
+  type EditorInstance,
+  useEditorHost,
+  useEditorInstance,
+  useNavigate,
+} from '../../host.tsx';
 import type { Route } from '../../route.ts';
 import { TEMPLATES, type Template } from '../../sheet/ribbon/templates.ts';
 import { downloadWorkbook } from '../../file/workbookFile.ts';
@@ -244,6 +250,7 @@ export function fileMenu(
   navigate: Navigate,
   fontsOffered: boolean,
   docState: DocState,
+  instance: EditorInstance = currentEditor(),
 ): MenuEntry[] {
   const name = file?.name ?? 'Document';
   const others = recent.filter((entry) => entry.book !== file?.book).slice(0, RECENT);
@@ -497,7 +504,7 @@ export function fileMenu(
             if (!file) return;
             void import('../../file/ExportTabs.tsx').then(({ ExportTabsDialog }) => {
               if (file.sheetExport)
-                openSheetDialog((close) => (
+                openSheetDialog(instance, (close) => (
                   <ExportTabsDialog file={file} close={close} Dialog={SheetDialog} />
                 ));
               else openDialog((close) => <ExportTabsDialog file={file} close={close} />);
@@ -604,6 +611,7 @@ export function fileMenu(
 export function useFileMenu(): () => MenuEntry[] {
   const editor = useContext(EditorContext);
   const docState = useDocState();
+  const instance = useEditorInstance();
   const navigate = useNavigate();
   const fontsOffered = useEditorHost().services.fonts !== undefined;
   const file = useFileInfo();
@@ -623,5 +631,5 @@ export function useFileMenu(): () => MenuEntry[] {
       live = false;
     };
   }, []);
-  return () => fileMenu(editor, file, recent, navigate, fontsOffered, docState);
+  return () => fileMenu(editor, file, recent, navigate, fontsOffered, docState, instance);
 }

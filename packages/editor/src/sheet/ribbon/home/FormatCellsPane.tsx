@@ -16,6 +16,7 @@ import { NumberPage } from './NumberPage.tsx';
 import { OFFICE_FONTS } from './fonts.tsx';
 import { Select } from '../Select.tsx';
 import { openPane } from '../hosts.tsx';
+import type { InScope } from '../../scope.ts';
 
 export type FormatPage = 'number' | 'alignment' | 'font' | 'border' | 'protection';
 
@@ -27,13 +28,14 @@ const PAGES = [
   ['protection', 'Protection'],
 ] as const;
 
+// Shared by every editor on the page: it only makes each opening's key unique.
 let opened = 0;
 
 /** Opens the requested formatting tab. */
-export function openFormatCells(page: FormatPage = 'number') {
+export function openFormatCells(scope: InScope, page: FormatPage = 'number') {
   opened++;
   const key = opened;
-  openPane({
+  openPane(scope, {
     id: 'format-cells',
     title: 'All formatting options',
     back: (close) => close(),
@@ -287,6 +289,7 @@ function FontPage() {
             menuClassName="x-color-menu"
             menu={() =>
               colorEntries({
+                scope: editor,
                 value: format.textColor,
                 none: 'Automatic',
                 onPick: (color) => patch(editor, { textColor: color }),
@@ -413,6 +416,7 @@ function BorderPage() {
             menuClassName="x-color-menu"
             menu={() =>
               colorEntries({
+                scope: editor,
                 value: color,
                 none: 'Automatic',
                 onPick: (next) => setColor(next ?? '#000000'),

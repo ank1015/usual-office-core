@@ -41,7 +41,7 @@ export function openInsertLink(editor: Editor) {
   const url = linksOf(editor).get(cellKey(row, col));
   const one = isOneCell(editor.selection, editor.view.merges);
   const selection = editor.selection;
-  openDialog((close) => (
+  openDialog(editor, (close) => (
     <InsertLink
       close={close}
       at={{ sheet: editor.sheet, row, col }}

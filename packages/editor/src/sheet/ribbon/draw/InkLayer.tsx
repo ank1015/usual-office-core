@@ -5,6 +5,7 @@ import { addDrawing, drawingPlacement } from '../insert/drawingActions.ts';
 import type { Point, ToSheet } from '../insert/geometry.ts';
 import { normalizedPoints, strokeBounds } from './InkStroke.tsx';
 import { selectTool, useInkTools } from './tools.ts';
+import { inEditor, surfaceOf } from '../../scope.ts';
 
 type Gesture = {
   pointer: number;
@@ -54,14 +55,15 @@ export function InkLayer({
       if (
         e.key === 'Escape' &&
         !e.defaultPrevented &&
-        !document.querySelector(
+        inEditor(editor.scope, e) &&
+        !surfaceOf(editor.scope).querySelector(
           'dialog[open], .x-menu:popover-open, [role="dialog"]:popover-open, .sheet-key-tips:popover-open',
         )
       ) {
         e.preventDefault();
         e.stopPropagation();
         cancel();
-        selectTool('select');
+        selectTool(editor.scope, 'select');
       }
     };
     window.addEventListener('keydown', escape, true);
@@ -69,7 +71,7 @@ export function InkLayer({
       window.removeEventListener('keydown', escape, true);
       cancel();
     };
-  }, [cancel]);
+  }, [cancel, editor.scope]);
   function sample(e: ReactPointer<HTMLDivElement>) {
     const g = gesture.current;
     if (!g || g.pointer !== e.pointerId) return;

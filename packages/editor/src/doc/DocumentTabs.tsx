@@ -28,7 +28,6 @@ import { showToast } from '../editor/toast.tsx';
 import { DeleteDialog } from '../file/DeleteDialog.tsx';
 import { showChanges } from '../sheet/history/request.ts';
 import {
-  currentEditor,
   isEventFor,
   linkTo,
   useEditorHost,
@@ -186,11 +185,11 @@ export const DocumentTabs = memo(function DocumentTabs({
   }, [editing]);
   useEffect(() => {
     if (!info) return;
-    // Asked for by a sheet's menu (Rename Sheet), which is in the editor the person works in.
+    // Asked for by a sheet's menu (Rename Sheet), sent to this editor's root.
     const rename = () => {
-      if (currentEditor().instances !== editor.instances) return;
       if (showing && !structureProtected) beginRename(showing);
     };
+    const root = editor.root.current ?? window;
     // The keys pressed in this editor, not in another on the page.
     const keys = (e: KeyboardEvent) => {
       if (
@@ -218,10 +217,10 @@ export const DocumentTabs = memo(function DocumentTabs({
       if (next) navigate({ page: 'doc', book: info.book, id: next.id });
     };
     window.addEventListener('keydown', keys);
-    window.addEventListener('rename-sheet', rename);
+    root.addEventListener('rename-sheet', rename);
     return () => {
       window.removeEventListener('keydown', keys);
-      window.removeEventListener('rename-sheet', rename);
+      root.removeEventListener('rename-sheet', rename);
     };
   }, [info, showing, beginRename, structureProtected, navigate, editor, route.id]);
   if (!info) return null;
@@ -500,7 +499,7 @@ export const DocumentTabs = memo(function DocumentTabs({
         icon: 'review:show-changes',
         run: () => {
           open(d.id);
-          showChanges({ scope: 'sheet', sheet });
+          showChanges(editor, { scope: 'sheet', sheet });
         },
       },
     ];

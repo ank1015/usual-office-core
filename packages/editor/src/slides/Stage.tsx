@@ -131,7 +131,8 @@ type Gesture =
 
 /** A slide laid out for the editor: prompts drawn, the text being edited without its prompt.
  * Kept while the deck, the faces and pictures, and what is edited stay the same. */
-let laidOut: { book: SlidesBook; key: string; list: DisplayList | undefined } | undefined;
+// By book: two editors on a page each keep their own.
+const laidOut = new WeakMap<SlidesBook, { key: string; list: DisplayList | undefined }>();
 function slideList(
   book: SlidesBook,
   slide: string | undefined,
@@ -139,7 +140,8 @@ function slideList(
   revision: string,
 ): DisplayList | undefined {
   const key = `${slide}:${editing}:${revision}`;
-  if (laidOut?.book === book && laidOut.key === key) return laidOut.list;
+  const kept = laidOut.get(book);
+  if (kept?.key === key) return kept.list;
   let list: DisplayList | undefined;
   if (slide) {
     const laid = layoutStarts();
@@ -154,7 +156,7 @@ function slideList(
     }
     laid();
   }
-  laidOut = { book, key, list };
+  laidOut.set(book, { key, list });
   return list;
 }
 

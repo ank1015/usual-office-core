@@ -16,10 +16,12 @@ import {
 import { run } from '../commands.ts';
 import type { SlidesBook } from '../slidesBook.ts';
 import type { SlidesView } from '../view.ts';
+import { isEventFor } from '../../host.tsx';
 
 type Box = { x: number; y: number; width: number; height: number };
 
 const cropping = new WeakMap<SlidesView, string>();
+// Shared by every editor on the page: what is cropped is kept by view; a change is news to all.
 const listeners = new Set<() => void>();
 let revision = 0;
 /** What crop mode will apply on leaving, by view. */
@@ -162,6 +164,8 @@ export function CropOverlay({
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' && e.key !== 'Enter') return;
+      // Another editor's keys are its own.
+      if (!isEventFor(view.editor, e)) return;
       e.preventDefault();
       e.stopPropagation();
       leaveCrop(view);

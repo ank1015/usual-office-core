@@ -48,9 +48,9 @@ function MoveChart({ chart, close }: { chart: Chart; close: () => void }) {
 
   function finish() {
     close();
-    closePanel();
-    revealChart(chart.id);
-    selectChart(chart.id);
+    closePanel(editor);
+    revealChart(editor, chart.id);
+    selectChart(editor, chart.id);
   }
 
   return (
@@ -179,14 +179,14 @@ export function ChartMenu({
       { label: 'Delete', run: onDelete },
       {
         label: 'Move Chart…',
-        run: () => openDialog((close) => <MoveChart chart={chart} close={close} />),
+        run: () => openDialog(editor, (close) => <MoveChart chart={chart} close={close} />),
       },
       { type: 'divider' },
-      { label: 'Select Data', run: () => editChart(chart.id, 'setup', true) },
-      { label: 'Format', run: () => editChart(chart.id, 'customize', true) },
+      { label: 'Select Data', run: () => editChart(editor, chart.id, 'setup', true) },
+      { label: 'Format', run: () => editChart(editor, chart.id, 'customize', true) },
       {
         label: 'Alt Text…',
-        run: () => openDialog((close) => <AltText chart={chart} close={close} />),
+        run: () => openDialog(editor, (close) => <AltText chart={chart} close={close} />),
       },
       { type: 'divider' },
       {

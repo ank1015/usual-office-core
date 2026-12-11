@@ -8,6 +8,7 @@ const decoded = new WeakMap<
 >();
 const assetTypes = new WeakMap<Deck, Map<string, string>>();
 const svgUrls = new WeakMap<Deck, Set<string>>();
+// Shared by every editor on the page: pictures are kept by deck; one decoded is news to all.
 const listeners = new Set<() => void>();
 
 export function subscribeImages(listener: () => void): () => void {

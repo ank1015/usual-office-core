@@ -116,6 +116,9 @@ type State = {
   lastPaste?: LastPaste | undefined;
 };
 
+// One for the page, as the system's clipboard is: cells copied in one editor paste in another.
+// What it shows (the mark, Format Painter, the paste's options) is kept with the editor it
+// belongs to (`origin`, the editor's cell input), and each editor shows only its own.
 let state: State = {};
 const listeners = new Set<() => void>();
 
@@ -159,7 +162,7 @@ export function lastPasteOf(s: State, editor: Editor) {
 export function dismissible(editor: Editor): boolean {
   return (
     activeMark(state, editor) !== undefined ||
-    state.painter !== undefined ||
+    painting(state, editor) ||
     lastPasteOf(state, editor) !== undefined
   );
 }
@@ -167,7 +170,12 @@ export function dismissible(editor: Editor): boolean {
 /** Hides the clipboard controls and cancels Format Painter on Escape. */
 export function dismiss(editor: Editor): boolean {
   const shown = dismissible(editor);
-  if (shown) update({ mark: undefined, painter: undefined, lastPaste: undefined });
+  if (shown)
+    update({
+      ...(activeMark(state, editor) && { mark: undefined }),
+      ...(painting(state, editor) && { painter: undefined }),
+      ...(lastPasteOf(state, editor) && { lastPaste: undefined }),
+    });
   return shown;
 }
 
@@ -404,6 +412,7 @@ function moved<T extends { range: Range }>(regions: T[], runs: readonly Run[], s
   );
 }
 
+// Shared by every editor on the page: it only makes each copy's ID unique.
 let counter = 0;
 
 /**
@@ -1142,6 +1151,7 @@ export function paste(editor: Editor, content: Content, mode: PasteMode) {
 // ─── Clipboard events, menus and shortcuts ───────────────────────────────────────────────────
 
 /** The paste mode of the key press that is about to paste (Ctrl+Shift+V pastes values). */
+// Shared: set by a key press and read by the paste event it makes, in the same editor, at once.
 let pending: PasteMode = 'all';
 
 /**

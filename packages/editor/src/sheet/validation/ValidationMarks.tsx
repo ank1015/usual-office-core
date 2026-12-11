@@ -18,6 +18,7 @@ import './validation.css';
 
 const BUTTON = 16;
 
+// Shared by every editor on the page: kept by workbook and versions, read again for another.
 let validationCache:
   | {
       workbook: Sheets;
@@ -97,7 +98,9 @@ export const ValidationMarks = memo(function ValidationMarks({
             e.stopPropagation();
             e.preventDefault();
           }}
-          onClick={() => (isOpen ? closeValidationList() : openValidationList(active))}
+          onClick={() =>
+            isOpen ? closeValidationList(editor) : openValidationList(editor, active)
+          }
         >
           <Icon icon="chevron-down" size={12} />
         </button>

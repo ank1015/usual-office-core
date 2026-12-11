@@ -59,6 +59,7 @@ function bytesOf(canvas: HTMLCanvasElement): Uint8Array {
 /** Where the scratch deck puts style `i`'s picture. */
 const at = (i: number) => ({ x: (i % 8) * 200 + 25, y: Math.floor(i / 8) * 200 + 20 });
 
+// Shared by every editor on the page: the styles' pictures, the same for every one.
 let tiles: { name: string; url: string }[] | undefined;
 
 /** The 28 styles, each drawn on the sample. */

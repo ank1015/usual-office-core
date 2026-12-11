@@ -33,7 +33,7 @@ import {
 const MAX_RENDERS = 24;
 
 export function openStorybook(session: CanvasSession) {
-  openDialog((close) => <StorybookDialog session={session} close={close} />);
+  openDialog((close) => <StorybookDialog session={session} close={close} />, session.editor);
 }
 
 /** A picked folder: its name and files by path from its root. */
@@ -138,7 +138,8 @@ function StorybookDialog({ session, close }: { session: CanvasSession; close: ()
       const written = await importBatch(session.canvas, files.name, captured, previous, newId);
       session.applyOrThrow(written.ops);
       close();
-      if (written.tokensLeftOut > 0) showToast(tokensLeftOut(written.tokensLeftOut));
+      if (written.tokensLeftOut > 0)
+        showToast(tokensLeftOut(written.tokensLeftOut), session.editor);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {

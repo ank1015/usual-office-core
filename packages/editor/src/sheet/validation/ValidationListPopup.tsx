@@ -3,7 +3,7 @@
 // Escape closes it.
 
 import { type CellRef, toA1 } from '@usual-office/core/sheets';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { useEditor } from '../editor.tsx';
 import { closeValidationList, useValidationList } from './validationList.ts';
@@ -22,6 +22,7 @@ function ValidationListOpen({ at }: { at: CellRef }) {
 function ChoiceList({ at }: { at: CellRef }) {
   const editor = useEditor();
   const ref = useRef<HTMLDivElement>(null);
+  const ids = useId();
   const [choices] = useState(() => editor.workbook.validationChoices(editor.sheet, at));
   const current = (
     editor.view.data
@@ -41,7 +42,7 @@ function ChoiceList({ at }: { at: CellRef }) {
     const el = ref.current;
     if (el === null) return;
     el.showPopover();
-    const cell = document.querySelector(
+    const cell = (el.closest('.uo-editor') ?? document).querySelector(
       `.grid [role="gridcell"][aria-label="${toA1(at.row, at.col)}"]`,
     );
     const box = cell?.getBoundingClientRect();
@@ -62,7 +63,7 @@ function ChoiceList({ at }: { at: CellRef }) {
 
   function close() {
     ref.current?.hidePopover();
-    closeValidationList();
+    closeValidationList(editor);
     editor.focusGrid();
   }
 
@@ -77,14 +78,14 @@ function ChoiceList({ at }: { at: CellRef }) {
       className="validation-list"
       role="listbox"
       aria-label={`Choices for ${toA1(at.row, at.col)}`}
-      aria-activedescendant={`validation-choice-${focused}`}
+      aria-activedescendant={`${ids}-${focused}`}
       tabIndex={-1}
       popover="auto"
       onToggle={(e) => {
         // React passes a nested popover's toggle up to this one's handler.
         if (e.target !== e.currentTarget) return;
         if (e.newState === 'closed') {
-          closeValidationList();
+          closeValidationList(editor);
           if (document.activeElement === document.body) editor.focusGrid();
         }
       }}
@@ -106,7 +107,7 @@ function ChoiceList({ at }: { at: CellRef }) {
       {choices.map((choice, i) => (
         <div
           key={`${i}:${choice}`}
-          id={`validation-choice-${i}`}
+          id={`${ids}-${i}`}
           data-index={i}
           role="option"
           aria-selected={choice === current}

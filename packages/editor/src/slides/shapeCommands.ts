@@ -84,6 +84,7 @@ export function ungroup(book: SlidesBook, view: SlidesView): void {
 export type Alignment = 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom';
 
 /** Align › Align to Slide, or Align Selected Objects: chosen for more than one object. */
+// Shared by every editor on the page, as a setting of the person's is.
 let toSlide = false;
 export const alignsToSlide = (count: number) => count < 2 || toSlide;
 export function setAlignToSlide(on: boolean): void {
@@ -208,28 +209,25 @@ export function drawnLook(
 }
 
 /** The slide drawn at the deck's version, for the looks of what is on it. */
-let looked: { book: SlidesBook; version: number; slide: string; list: DisplayList } | undefined;
+// By book: two editors on a page each keep their own.
+const looked = new WeakMap<SlidesBook, { version: number; slide: string; list: DisplayList }>();
 function lookList(book: SlidesBook, slide: string): DisplayList {
-  if (looked?.book !== book || looked.version !== book.version || looked.slide !== slide)
-    looked = {
-      book,
-      version: book.version,
-      slide,
-      list: book.deck.displayList(slide, measure, {}),
-    };
-  return looked.list;
+  const kept = looked.get(book);
+  if (kept?.version === book.version && kept.slide === slide) return kept.list;
+  const list = book.deck.displayList(slide, measure, {});
+  looked.set(book, { version: book.version, slide, list });
+  return list;
 }
 
 /** The theme's colours at the deck's version. */
-let themed: { book: SlidesBook; version: number; colors: Map<string, string> } | undefined;
+// By book: two editors on a page each keep their own.
+const themed = new WeakMap<SlidesBook, { version: number; colors: Map<string, string> }>();
 function themeColors(book: SlidesBook): Map<string, string> {
-  if (themed?.book !== book || themed.version !== book.version)
-    themed = {
-      book,
-      version: book.version,
-      colors: new Map(book.deck.themes()[0]?.colors ?? []),
-    };
-  return themed.colors;
+  const kept = themed.get(book);
+  if (kept?.version === book.version) return kept.colors;
+  const colors = new Map(book.deck.themes()[0]?.colors ?? []);
+  themed.set(book, { version: book.version, colors });
+  return colors;
 }
 
 const SCHEME_NAMES: [string, string][] = [

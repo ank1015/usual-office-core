@@ -141,6 +141,9 @@ export function CanvasSearchBox({ session, focus }: { session: CanvasSession; fo
 }
 
 /** Help › Search Commands, ⌥Q and ⌘K: the keyboard into the search box. */
-export function focusCanvasSearch(): void {
-  document.querySelector<HTMLInputElement>('input[data-canvas-search]')?.focus();
+export function focusCanvasSearch(session: CanvasSession): void {
+  // This editor's box, not another's on the page.
+  (session.host?.root.current ?? document)
+    .querySelector<HTMLInputElement>('input[data-canvas-search]')
+    ?.focus();
 }

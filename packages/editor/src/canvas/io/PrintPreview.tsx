@@ -28,14 +28,17 @@ export const tooLargeForPage = (name: string) => `${name} is too large for a PDF
 
 /** Opens the print preview of these frames, in this order (at most 40 are printed). */
 export function openCanvasPrint(session: CanvasSession, frames: readonly string[], name?: string) {
-  openDialog((close) => (
-    <CanvasPrintPreview
-      session={session}
-      frames={frames.slice(0, MAX_PDF_FRAMES)}
-      name={name ?? tabName(session)}
-      close={close}
-    />
-  ));
+  openDialog(
+    (close) => (
+      <CanvasPrintPreview
+        session={session}
+        frames={frames.slice(0, MAX_PDF_FRAMES)}
+        name={name ?? tabName(session)}
+        close={close}
+      />
+    ),
+    session.editor,
+  );
 }
 
 /** File › Print: the shown page's visible frames in reading order. */
@@ -119,7 +122,7 @@ function CanvasPrintPreview({
               type="button"
               className="x-btn canvas-print-button"
               disabled={!pages?.length || !print.ready}
-              onClick={() => printDocument(name)}
+              onClick={() => printDocument(name, session.editor)}
             >
               Print
             </button>

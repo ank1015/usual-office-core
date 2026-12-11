@@ -56,7 +56,7 @@ export function openCreatePivot(editor: Editor) {
   const table = editor.workbook.tables(editor.sheet).find((item) => item.name === source);
   const from = table?.range ?? parseReference(editor, source)?.range;
   if (from) editor.setSelection({ ...editor.selection, prior: [], last: from });
-  openDialog((close) => <CreatePivot close={close} initial={source} />);
+  openDialog(editor, (close) => <CreatePivot close={close} initial={source} />);
 }
 
 function CreatePivot({ close, initial }: { close: () => void; initial: string }) {
@@ -113,8 +113,8 @@ function CreatePivot({ close, initial }: { close: () => void; initial: string })
     close();
     if (sheet !== editor.sheet) editor.openSheet(sheet, single(anchor));
     else editor.setSelection(single(anchor));
-    selectPivot(pivot.id);
-    openPivotFields(pivot.id);
+    selectPivot(editor, pivot.id);
+    openPivotFields(editor, pivot.id);
   }
 
   return (

@@ -14,11 +14,14 @@ const LazyPlayer = lazy(() => import('./Player.tsx').then((m) => ({ default: m.P
 export function present(session: CanvasSession, frame?: string): boolean {
   const start = frame ?? presentStart(session.canvas, session.view.page, session.view.selection);
   if (!start) return false;
-  openDialog((close) => (
-    <Suspense fallback={null}>
-      <LazyPlayer session={session} start={start} onClose={close} />
-    </Suspense>
-  ));
+  openDialog(
+    (close) => (
+      <Suspense fallback={null}>
+        <LazyPlayer session={session} start={start} onClose={close} />
+      </Suspense>
+    ),
+    session.editor,
+  );
   return true;
 }
 

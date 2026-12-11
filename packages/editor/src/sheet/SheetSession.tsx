@@ -23,7 +23,7 @@ import {
   setSheetAppearance,
   type FileRecord,
 } from '@usual-office/session/indexeddb';
-import { useNavigate } from '../host.tsx';
+import { useEditorInstance, useNavigate } from '../host.tsx';
 import { type FileInfo, publishFileStatus, type SaveState } from '../editor/fileInfo.ts';
 import { saveBlob, fileName } from '../editor/ribbon/download.ts';
 import { openDialog } from '../editor/ribbon/hosts.tsx';
@@ -35,9 +35,6 @@ import { sheetCsv } from './csv.ts';
 import { openPanel } from './panels.ts';
 import { useSheetDataLinks } from './links/dataLinks.ts';
 import { useLatest } from './useLatest.ts';
-
-const report = (error: unknown) =>
-  showToast(error instanceof Error ? error.message : String(error));
 
 function statusState(status: string): SaveState {
   return status === 'Saving…' ? 'saving' : status === 'Not saved' ? 'failed' : 'saved';
@@ -68,6 +65,14 @@ export const SheetSession = memo(function SheetSession({
   titleRef: RefObject<HTMLInputElement | null>;
 }) {
   const navigate = useNavigate();
+  const instance = useEditorInstance();
+  useLayoutEffect(() => {
+    session.editor = instance;
+  }, [session, instance]);
+  const report = useCallback(
+    (error: unknown) => showToast(error instanceof Error ? error.message : String(error), instance),
+    [instance],
+  );
   // Re-render only when remote/structural workbook revisions arrive, NOT on saving->saved flips.
   const getRevision = useCallback(() => session.revision, [session]);
   const revision = useSyncExternalStore(session.subscribe, getRevision);
@@ -95,13 +100,16 @@ export const SheetSession = memo(function SheetSession({
           .catch(report);
         return true;
       case 'removeSheet':
-        openDialog((close) => (
-          <DeleteDialog
-            file={file}
-            onClose={close}
-            onDelete={() => removeDocument(book, file.id)}
-          />
-        ));
+        openDialog(
+          (close) => (
+            <DeleteDialog
+              file={file}
+              onClose={close}
+              onDelete={() => removeDocument(book, file.id)}
+            />
+          ),
+          instance,
+        );
         return true;
       case 'duplicateSheet':
         void duplicateDocument(book, file.id)
@@ -252,10 +260,12 @@ export const SheetSession = memo(function SheetSession({
       saveNow: () =>
         void session
           .flush()
-          .then(() => showToast('Saved'))
+          .then(() => showToast('Saved', instance))
           .catch(report),
       versionHistory: () =>
-        void import('./versions/VersionHistory.tsx').then((m) => m.openVersionHistory(session)),
+        void import('./versions/VersionHistory.tsx').then((m) =>
+          m.openVersionHistory(latestEditor(), session),
+        ),
       sheetExport: {
         excel: () => {
           void load({ engines: ['io'] })
@@ -268,7 +278,7 @@ export const SheetSession = memo(function SheetSession({
                 fileName(name, 'xlsx'),
               );
               if (docs.some((d) => !d.sheet)) leftOut.unshift('document tabs');
-              if (leftOut.length) showToast('Left out: ' + leftOut.join(', ') + '.');
+              if (leftOut.length) showToast('Left out: ' + leftOut.join(', ') + '.', instance);
             })
             .catch(report);
         },
@@ -277,10 +287,24 @@ export const SheetSession = memo(function SheetSession({
             new Blob([sheetCsv(latestEditor())], { type: 'text/csv;charset=utf-8' }),
             fileName(file.name, 'csv'),
           ),
-        print: () => openPanel('print'),
+        print: () => openPanel(editor.scope, 'print'),
       },
     }),
-    [file, book, name, docs, session, titleRef, latestEditor, readStatus, syncStatus, navigate],
+    [
+      file,
+      book,
+      name,
+      docs,
+      session,
+      titleRef,
+      latestEditor,
+      readStatus,
+      syncStatus,
+      navigate,
+      editor.scope,
+      instance,
+      report,
+    ],
   );
 
   const sheetIds = useMemo(() => editor.sheets.map((s) => s.id), [editor.sheets]);

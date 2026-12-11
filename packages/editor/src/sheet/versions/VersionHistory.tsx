@@ -12,9 +12,10 @@ import { SheetBook } from '../SheetBook.ts';
 import './versions.css';
 import { openPane } from '../ribbon/hosts.tsx';
 import { showToast } from '../toast.tsx';
+import type { InScope } from '../scope.ts';
 
-export function openVersionHistory(book: SheetBook) {
-  openPane({
+export function openVersionHistory(scope: InScope, book: SheetBook) {
+  openPane(scope, {
     id: 'version-history',
     title: 'Version History',
     render: () => <VersionList book={book} />,
@@ -24,8 +25,9 @@ export function openVersionHistory(book: SheetBook) {
         icon: 'layout:version-history',
         run: () =>
           void book.keepVersion().then(
-            (kept) => showToast(kept ? 'Version saved' : 'No changes since the last version'),
-            (e: unknown) => showToast(String(e)),
+            (kept) =>
+              showToast(scope, kept ? 'Version saved' : 'No changes since the last version'),
+            (e: unknown) => showToast(scope, String(e)),
           ),
       },
     ],

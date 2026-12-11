@@ -17,9 +17,10 @@ import { type Editor, useEditor } from '../../editor.tsx';
 import { Select } from '../Select.tsx';
 import { openPane } from '../hosts.tsx';
 import { RibbonDialog } from '../RibbonDialog.tsx';
+import type { InScope } from '../../scope.ts';
 
-export function openTextToColumns() {
-  openPane({
+export function openTextToColumns(scope: InScope) {
+  openPane(scope, {
     id: 'split-text',
     title: 'Split Text to Columns',
     render: (close) => <SplitSelection close={close} />,

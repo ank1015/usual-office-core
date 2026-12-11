@@ -39,7 +39,10 @@ function pickedOne(session: CanvasSession) {
 
 /** Link to Data…: links the picked element; with `change`, gives those links a new source. */
 export function openLinkToData(session: CanvasSession, change?: readonly LinkView[]) {
-  openDialog((close) => <LinkToData session={session} close={close} change={change} />);
+  openDialog(
+    (close) => <LinkToData session={session} close={close} change={change} />,
+    session.editor,
+  );
 }
 
 function LinkToData({
@@ -217,7 +220,10 @@ function previewText(value: unknown): string {
 
 /** Edit Links to Files (LINK-UI-004): the tab's links that some element uses. */
 export function openEditLinks(session: CanvasSession, initial?: string) {
-  openDialog((close) => <EditLinks session={session} close={close} initial={initial} />);
+  openDialog(
+    (close) => <EditLinks session={session} close={close} initial={initial} />,
+    session.editor,
+  );
 }
 
 function EditLinks({

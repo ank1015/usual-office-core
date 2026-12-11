@@ -11,6 +11,7 @@ import { openInsertLink } from '../ribbon/insert/InsertLink.tsx';
 import { followLink, isOneCell, linksOf, useLinks } from './links.ts';
 import { useCellAnchor } from './useCellAnchor.ts';
 import './links.css';
+import { inEditor } from '../scope.ts';
 
 const keepFocus = (e: { preventDefault: () => void }) => e.preventDefault();
 
@@ -106,7 +107,8 @@ function useOpenOnModClick() {
     const onDown = (e: PointerEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.button !== 0) return;
       const now = store?.get();
-      if (!now || now.edit.get() !== undefined) return;
+      // A cell of another editor's is not this one's to follow.
+      if (!now || now.edit.get() !== undefined || !inEditor(now, e)) return;
       const cell = e.target instanceof Element ? e.target.closest('.grid [role="gridcell"]') : null;
       const name = cell?.getAttribute('aria-label');
       if (name === null || name === undefined) return;

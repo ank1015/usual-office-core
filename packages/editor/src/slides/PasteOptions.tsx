@@ -9,6 +9,7 @@ import { pastedReference } from './links/linkFields.ts';
 import { type Pasted, type PasteMode, repaste } from './paste.ts';
 import type { SlidesBook } from './slidesBook.ts';
 import { type SlidesView, useView } from './view.ts';
+import { isEventFor } from '../host.tsx';
 
 const MODES: [PasteMode, string, string][] = [
   ['keep', 'Keep Source Formatting', 'paste'],
@@ -23,6 +24,7 @@ function modes(book: SlidesBook, pasted: Pasted): [PasteMode, string, string][] 
     : MODES;
 }
 
+// Shared by every editor on the page: set and cleared around one paste, which runs at once.
 let repasting = false;
 
 export function PasteOptions({
@@ -62,7 +64,8 @@ export function PasteOptions({
     document.addEventListener(
       'keydown',
       (e) => {
-        alone = e.key === 'Control';
+        // Control alone in this editor opens the menu; in another, it is that one's.
+        alone = e.key === 'Control' && isEventFor(view.editor, e);
         if (!alone && !mine(e)) hide();
       },
       options,

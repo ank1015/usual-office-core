@@ -14,6 +14,7 @@ import { single } from '../gridSelection.ts';
 import { openPanel, rememberQuery } from '../panels.ts';
 import { type CellMatch, EXCEL, findCells } from './commandSearch.ts';
 import { useOffRibbonCommands } from './offRibbonCommands.tsx';
+import { useEditorInstance } from '../../host.tsx';
 
 const MOST_CELLS = 5;
 
@@ -36,7 +37,8 @@ export const SearchBox = memo(function SearchBox() {
   useOffRibbonCommands();
   const pending = useRef<CellRef & { sheet: string }>(undefined);
 
-  useEffect(() => () => setSearching(false), []);
+  const instance = useEditorInstance();
+  useEffect(() => () => setSearching(false, instance), [instance]);
 
   useEffect(() => {
     const cell = pending.current;
@@ -114,9 +116,9 @@ export const SearchBox = memo(function SearchBox() {
             ),
             run: () => {
               rememberSearch(query);
-              rememberQuery(query.trim());
+              rememberQuery(editor, query.trim());
               leave();
-              openPanel('find-all');
+              openPanel(editor, 'find-all');
             },
           });
         }

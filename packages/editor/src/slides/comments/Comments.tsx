@@ -22,6 +22,7 @@ type PaneState = {
   draft?: { slide: string; shape?: string } | undefined;
 };
 const states = new WeakMap<SlidesView, PaneState>();
+// Shared by every editor on the page: the panes' state is kept by view; a change is news to all.
 const listeners = new Set<() => void>();
 let revision = 0;
 
@@ -89,11 +90,14 @@ function showThread(view: SlidesView, thread: CommentThread): void {
 }
 
 export function openComments(book: SlidesBook, view: SlidesView): void {
-  openPane({
-    id: 'slides-comments',
-    title: 'Comments',
-    render: () => <CommentsPane book={book} view={view} />,
-  });
+  openPane(
+    {
+      id: 'slides-comments',
+      title: 'Comments',
+      render: () => <CommentsPane book={book} view={view} />,
+    },
+    view.editor,
+  );
 }
 
 /** New Comment: a new card in the pane, on the selected object or the slide. */

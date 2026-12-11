@@ -17,6 +17,7 @@ import { Select } from '../../Select.tsx';
 import { measureName } from './model.ts';
 import { openDialog } from '../../hosts.tsx';
 import { RibbonDialog } from '../../RibbonDialog.tsx';
+import type { InScope } from '../../../scope.ts';
 
 type Comparing = Exclude<PivotValueCondition['type'], 'top'>;
 
@@ -61,6 +62,7 @@ export function withValueFilter(
  * filter by: its items are disabled.
  */
 export function valueFilterEntries(
+  scope: InScope,
   pivot: PivotTable,
   field: number,
   fields: string[],
@@ -69,7 +71,7 @@ export function valueFilterEntries(
   const own = pivot.valueFilters?.find((f) => f.field === field);
   const none = pivot.measures.length === 0;
   const open = (type: PivotValueCondition['type']) =>
-    openDialog((close) => (
+    openDialog(scope, (close) => (
       <ValueFilterDialog
         close={close}
         pivot={pivot}

@@ -104,6 +104,7 @@ type Level = {
   top: boolean;
 };
 
+// Shared by every editor on the page: it only makes each level's key unique.
 let levelKeys = 0;
 function newLevel(index?: number): Level {
   levelKeys += 1;
@@ -164,7 +165,7 @@ export function openCustomSort(editor: Editor, range = currentRegion(editor)) {
   // A filter's range may be whole columns: the dialog lists the lines of their used part.
   const used = usedPart(editor, range);
   editor.setSelection({ active: editor.selection.active, prior: [], last: used });
-  openDialog((close) => <CustomSortDialog range={used} close={close} />);
+  openDialog(editor, (close) => <CustomSortDialog range={used} close={close} />);
 }
 
 export function CustomSortDialog({ range, close }: { range: Range; close: () => void }) {

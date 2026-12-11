@@ -13,6 +13,7 @@ import {
 } from '../runtime/cropMath.ts';
 import type { CropStart, Rect } from '../runtime/protocol.ts';
 import type { EditController, EditState } from './controller.ts';
+import { inEditorOf } from '../inEditor.ts';
 
 type Tool = NonNullable<EditState['tool']>;
 
@@ -64,6 +65,7 @@ export function CropEditor({
     };
     const key = (e: KeyboardEvent) => {
       if (e.key !== 'Enter' && e.key !== 'Escape') return;
+      if (!inEditorOf(edit.stage.element, e)) return;
       e.preventDefault();
       e.stopPropagation();
       void finish(e.key === 'Enter');

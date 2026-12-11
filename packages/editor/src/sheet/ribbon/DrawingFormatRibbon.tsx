@@ -43,8 +43,8 @@ function DrawingPane({ picture }: { picture: boolean }) {
   const matches =
     drawing && drawing.content.type !== 'ink' && (drawing.content.type === 'picture') === picture;
   useEffect(() => {
-    if (!matches) closePane();
-  }, [matches]);
+    if (!matches) closePane(editor.scope);
+  }, [matches, editor.scope]);
   if (
     !drawing ||
     drawing.content.type === 'ink' ||
@@ -186,7 +186,7 @@ export function DrawingFormatRibbon() {
   const details = (patch: Partial<Drawing['details']>) =>
     update(editor, drawing, { details: { ...drawing.details, ...patch } });
   const open = () =>
-    openPane({
+    openPane(editor, {
       id: 'drawing-format',
       title: 'Format ' + kind,
       render: () => <DrawingPane picture={picture} />,

@@ -12,6 +12,7 @@ import { designAt } from '../stage/gestures.ts';
 import { frameAt } from '../stage/frames.ts';
 import { dropMedia, isVideoFile, pasteVideos } from './clipboard.ts';
 import { editOf, toLocal } from './controller.ts';
+import { inEditorOf } from '../inEditor.ts';
 
 const hasFiles = (e: DragEvent) => e.dataTransfer?.types.includes('Files') === true;
 
@@ -40,7 +41,7 @@ export function useFileDrop(session: CanvasSession): void {
         // Fonts alone (CANVAS-IO-013) insert nothing on the page and keep the selection.
         if (plan.ops.length > 0)
           session.apply(plan.ops, plan.frames.length ? { select: plan.frames } : {});
-        if (plan.message) showToast(plan.message);
+        if (plan.message) showToast(plan.message, session.editor);
       };
       const picked = session.view.picked;
       const frame = frameAt(session, at);
@@ -89,7 +90,7 @@ export function useFileDrop(session: CanvasSession): void {
               try {
                 await replaceVideo(edit, frame.id, shown.id, file);
               } catch (error) {
-                showToast(error instanceof Error ? error.message : String(error));
+                showToast(error instanceof Error ? error.message : String(error), session.editor);
               }
               return;
             }
@@ -117,6 +118,8 @@ export function useFileDrop(session: CanvasSession): void {
       const files = Array.from(e.clipboardData?.files ?? []);
       const target = e.target instanceof Element ? e.target : null;
       if (session.viewing || files.length === 0 || !files.every(isVideoFile)) return;
+      // A paste in another editor is that editor's.
+      if (!inEditorOf(stage, e)) return;
       if (target?.closest('input, textarea, [contenteditable]')) return;
       const view = session.view;
       const at =

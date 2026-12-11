@@ -26,29 +26,34 @@ import { Dropdown, MenuEntries, useDropdown } from '../../../editor/ribbon/menu.
 import { openDialog, openPane } from '../hosts.tsx';
 import { RibbonDialog } from '../RibbonDialog.tsx';
 import { spriteHref } from '../../../ui/assets.ts';
+import type { InScope } from '../../scope.ts';
 
 /** Opens Name Manager: its list, or with `define`, the form for a new name. */
-export function openNameManager(define = false) {
-  if (define) openNameForm(undefined, '');
-  else openNameList('');
+export function openNameManager(scope: InScope, define = false) {
+  if (define) openNameForm(scope, undefined, '');
+  else openNameList(scope, '');
 }
 
-function openNameList(query: string) {
-  openPane({
+function openNameList(scope: InScope, query: string) {
+  openPane(scope, {
     id: 'name-manager',
     title: 'Name Manager',
     // A non-modal dialog, as the spec's acceptance test (SHEETS-RIBBON-005) finds it.
     role: 'dialog',
     menu: () => [
-      { label: 'Define Name...', icon: 'formulas:define-name', run: () => openNameManager(true) },
+      {
+        label: 'Define Name...',
+        icon: 'formulas:define-name',
+        run: () => openNameManager(scope, true),
+      },
     ],
     render: () => <NameManager initialQuery={query} />,
   });
 }
 
-function openNameForm(definition: DefinedName | undefined, query: string) {
-  const done = () => openNameList(query);
-  openPane({
+function openNameForm(scope: InScope, definition: DefinedName | undefined, query: string) {
+  const done = () => openNameList(scope, query);
+  openPane(scope, {
     id: 'name-manager',
     title: definition === undefined ? 'New Name' : 'Edit Name',
     role: 'dialog',
@@ -199,7 +204,7 @@ function NameManager({ initialQuery }: { initialQuery: string }) {
         <button
           type="button"
           className="x-pane-primary"
-          onClick={() => openNameForm(undefined, query)}
+          onClick={() => openNameForm(editor, undefined, query)}
         >
           Define Name...
         </button>
@@ -218,7 +223,11 @@ function NameManager({ initialQuery }: { initialQuery: string }) {
   );
   return (
     <div className="x-names">
-      <button type="button" className="x-names-new" onClick={() => openNameForm(undefined, query)}>
+      <button
+        type="button"
+        className="x-names-new"
+        onClick={() => openNameForm(editor, undefined, query)}
+      >
         <Icon icon="add" size={16} />
         New
       </button>
@@ -242,8 +251,8 @@ function NameManager({ initialQuery }: { initialQuery: string }) {
               name={definition.name}
               label={target?.label ?? refersTo}
               select={target === undefined ? undefined : () => select(target.sheet, target.range)}
-              edit={() => openNameForm(definition, query)}
-              remove={() => confirmDelete(definition)}
+              edit={() => openNameForm(editor, definition, query)}
+              remove={() => confirmDelete(editor, definition)}
             />
           );
         })}
@@ -270,8 +279,8 @@ function NameManager({ initialQuery }: { initialQuery: string }) {
   );
 }
 
-function confirmDelete(definition: DefinedName) {
-  openDialog((close) => <DeleteName definition={definition} close={close} />);
+function confirmDelete(scope: InScope, definition: DefinedName) {
+  openDialog(scope, (close) => <DeleteName definition={definition} close={close} />);
 }
 
 function DeleteName({ definition, close }: { definition: DefinedName; close: () => void }) {

@@ -27,6 +27,8 @@ type State = {
   version: number;
 };
 
+// Shared by every editor on the page, as the stored settings are: they are the person's. The
+// words ignored once are kept by text box, which is one deck's.
 const KEY = 'usual-office-slides-proofing';
 let state: State = { hidden: false, settings: DEFAULTS, version: 0 };
 try {

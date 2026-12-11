@@ -1,9 +1,9 @@
 // The request to show a file's changes (Review → Show Changes, a cell's menu → Show Changes):
 // for the whole workbook, one sheet, or a range of one. Kept outside React, as the comment
 // request is (`../comments/threads.ts`), so that the ribbon, the grid's menu and shortcuts can
-// ask; the Show Changes pane answers it.
+// ask; the Show Changes pane answers it. Each editor has its own (`scope.ts`).
 
-import { useSyncExternalStore } from 'react';
+import { type InScope, perEditor, Store, useSheetScope, useStore } from '../scope.ts';
 
 export type ChangesFilter =
   | { scope: 'workbook' }
@@ -14,26 +14,21 @@ export type ChangesFilter =
 /** `n` counts requests: asking again brings the pane forward again. */
 export type ChangesRequest = { filter: ChangesFilter; n: number };
 
-let request: ChangesRequest | undefined;
-let count = 0;
-const listeners = new Set<() => void>();
+const requestsOf = perEditor(() => ({
+  store: new Store<ChangesRequest | undefined>(undefined),
+  count: 0,
+}));
 
-export function showChanges(filter: ChangesFilter = { scope: 'workbook' }) {
-  count += 1;
-  request = { filter, n: count };
-  for (const listener of listeners) listener();
+export function showChanges(at: InScope, filter: ChangesFilter = { scope: 'workbook' }) {
+  const requests = requestsOf(at);
+  requests.count += 1;
+  requests.store.set({ filter, n: requests.count });
 }
 
-export function closeChanges() {
-  request = undefined;
-  for (const listener of listeners) listener();
-}
-
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
+export function closeChanges(at: InScope) {
+  requestsOf(at).store.set(undefined);
 }
 
 export function useChangesRequest(): ChangesRequest | undefined {
-  return useSyncExternalStore(subscribe, () => request);
+  return useStore(requestsOf(useSheetScope()).store);
 }

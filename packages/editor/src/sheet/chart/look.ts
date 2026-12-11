@@ -88,6 +88,7 @@ export function isNumber(v: number | null | undefined): v is number {
   return typeof v === 'number';
 }
 
+// Shared by every editor on the page: a canvas to measure text with.
 let context: CanvasRenderingContext2D | null | undefined;
 
 /** How wide a text is drawn, in pixels (in the app's font: near enough for other fonts). */

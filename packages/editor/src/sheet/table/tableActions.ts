@@ -30,8 +30,10 @@ import {
   withGrowth,
 } from './tableModel.ts';
 import { anchorOf, openTablePopup } from './tableStore.ts';
+import { surfaceOf } from '../scope.ts';
 
 const EMPTY_TABLES: TableView[] = [];
+// Shared by every editor on the page: kept by workbook and versions, read again for another.
 let tablesCache:
   | {
       workbook: Sheets;
@@ -291,11 +293,11 @@ function dropdownTable(editor: Editor, at: CellRef) {
 export function openPickerAt(editor: Editor, at: CellRef): boolean {
   const table = dropdownTable(editor, at);
   if (table === undefined) return false;
-  const shown = document.querySelector(
+  const shown = surfaceOf(editor).querySelector(
     `.grid [role="gridcell"][aria-label="${toA1(at.row, at.col)}"]`,
   );
   if (shown === null) return false;
-  openTablePopup({
+  openTablePopup(editor, {
     kind: 'picker',
     table: table.id,
     row: at.row,

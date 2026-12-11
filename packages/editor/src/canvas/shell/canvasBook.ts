@@ -77,7 +77,8 @@ export class CanvasBook {
         this.#reverses.delete(change.id);
         if (!touches(change, tab)) return;
         this.#session?.forgetHistory();
-        if (error !== GONE) showToast('A workbook change conflicted with this edit.');
+        if (error !== GONE)
+          showToast('A workbook change conflicted with this edit.', this.#session?.editor);
         this.#notify();
       },
       reversed: (change, reverse) => {

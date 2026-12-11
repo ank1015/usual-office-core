@@ -14,6 +14,7 @@ import {
   tablePopup,
   useTableStore,
 } from './tableStore.ts';
+import { useSheetScope } from '../scope.ts';
 
 export function TablePopups() {
   const { popup } = useTableStore();
@@ -47,6 +48,7 @@ function Popup({
   className?: string;
   children: ReactNode;
 }) {
+  const scope = useSheetScope();
   const ref = useRef<HTMLDivElement>(null);
   const { focusGrid } = useEditor();
 
@@ -76,7 +78,7 @@ function Popup({
         if (e.target !== e.currentTarget) return;
         if (e.newState !== 'closed') return;
         // Another of the tables' popups may have replaced this one.
-        if (tablePopup() === popup) closeTablePopup();
+        if (tablePopup(scope) === popup) closeTablePopup(scope);
         if (!document.activeElement || document.activeElement === document.body) focusGrid();
       }}
       onKeyDown={(e) => {
@@ -88,7 +90,7 @@ function Popup({
         const i = items.findIndex((item) => item === document.activeElement);
         if (e.key === 'Escape') {
           e.preventDefault();
-          closeTablePopup();
+          closeTablePopup(scope);
           focusGrid();
         } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
           e.preventDefault();
@@ -104,14 +106,17 @@ function Popup({
 
 /** Runs a menu's choice: the menu closes first, and the keyboard goes back to the cells. */
 function choose(editor: Editor, run: () => void) {
-  closeTablePopup();
+  closeTablePopup(editor);
   run();
   editor.focusGrid();
 }
 
 function EditDropdownItem({ table, column }: { table: TableView; column: number }) {
+  const scope = useSheetScope();
   return (
-    <MenuItem onSelect={() => openTablePopup({ kind: 'editDropdown', table: table.id, column })}>
+    <MenuItem
+      onSelect={() => openTablePopup(scope, { kind: 'editDropdown', table: table.id, column })}
+    >
       Edit dropdown
     </MenuItem>
   );

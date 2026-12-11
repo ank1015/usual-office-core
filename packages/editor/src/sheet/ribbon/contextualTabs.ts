@@ -13,6 +13,7 @@ import { DrawingFormatRibbon } from './DrawingFormatRibbon.tsx';
 import { PivotAnalyzeRibbon, PivotDesignRibbon } from './PivotRibbon.tsx';
 import { ChartDesignRibbon, ChartFormatRibbon } from './ChartRibbon.tsx';
 import type { RibbonTabSpec } from './WorkbookRibbon.tsx';
+import { useEditorInstance } from '../../host.tsx';
 
 function selectedDrawing(
   workbook: Sheets,
@@ -81,8 +82,9 @@ export function useContextualTabs() {
   const tabs = contextual.filter((tab) => tab.when(selected));
   const object = selected.chart ?? selected.drawing?.id ?? selected.pivot;
   const first = object ? tabs[0]?.name : undefined;
+  const editor = useEditorInstance();
   useLayoutEffect(() => {
-    if (object && first) setRibbonTab({ tab: first });
-  }, [object, first]);
+    if (object && first) setRibbonTab({ tab: first }, editor);
+  }, [object, first, editor]);
   return tabs;
 }

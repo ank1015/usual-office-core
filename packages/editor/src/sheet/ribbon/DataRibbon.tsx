@@ -46,7 +46,11 @@ export function DataRibbon() {
       <Group
         name="Data"
         more={
-          <Button label="Edit Links" icon="data:workbook-links" onClick={() => openEditLinks()} />
+          <Button
+            label="Edit Links"
+            icon="data:workbook-links"
+            onClick={() => openEditLinks(editor)}
+          />
         }
       >
         <Button label="Refresh All" icon="data:refresh-all" text={wide} disabled />
@@ -55,7 +59,7 @@ export function DataRibbon() {
           icon="data:queries-connections"
           text={wide}
           onClick={() =>
-            openPane({
+            openPane(editor, {
               id: 'queries-and-connections',
               title: 'Queries & Connections',
               render: () => (
@@ -145,7 +149,7 @@ export function DataRibbon() {
           }
           icon="data:text-to-columns"
           text
-          onClick={() => openTextToColumns()}
+          onClick={() => openTextToColumns(editor)}
         />
         <Button
           label="Flash Fill"

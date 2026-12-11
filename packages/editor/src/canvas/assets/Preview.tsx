@@ -16,6 +16,7 @@ type PreviewMessage = {
   height?: unknown;
 };
 
+// Shared by every editor on the page: each listener takes only its own iframe's messages.
 /** Single shared `message` listener multiplexed across all mounted ComponentPreview iframes. */
 const previewListeners = new Set<
   (source: MessageEventSource | null, data: PreviewMessage) => void

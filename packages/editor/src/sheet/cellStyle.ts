@@ -57,6 +57,7 @@ export function fontPixels(format: CellFormat) {
   return ((format.fontSize ?? DEFAULT_FONT_SIZE) * 4) / 3;
 }
 
+// Shared by every editor on the page: measurements of fonts, which are the same in every one.
 let measure: CanvasRenderingContext2D | null | undefined;
 /** The font `measure` was last given: setting one is slow, and the grid measures in one font. */
 let measuring = '';

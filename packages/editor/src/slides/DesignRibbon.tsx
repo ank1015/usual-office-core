@@ -166,7 +166,8 @@ function SlideSizeButton({ book }: Env) {
         { type: 'divider' },
         {
           label: 'Custom Slide Size...',
-          run: () => openDialog((close) => <SlideSizeDialog book={book} close={close} />),
+          run: () =>
+            openDialog((close) => <SlideSizeDialog book={book} close={close} />, book.editor),
         },
       ]}
     />

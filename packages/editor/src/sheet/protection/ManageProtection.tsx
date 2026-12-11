@@ -15,18 +15,24 @@ import './protection.css';
 import { closePane, openDialog, openPane } from '../ribbon/hosts.tsx';
 import { showProtectionToast } from '../toast.tsx';
 import { RibbonDialog } from '../ribbon/RibbonDialog.tsx';
+import type { InScope } from '../scope.ts';
 
-export function openProtection(ranges = false) {
-  openPane({
+export function openProtection(scope: InScope, ranges = false) {
+  openPane(scope, {
     id: 'manage-protection',
     title: 'Manage Protection',
-    menu: () => [{ label: 'Close', run: closePane }],
+    menu: () => [{ label: 'Close', run: () => closePane(scope) }],
     render: () => <ManageProtection ranges={ranges} />,
   });
 }
 
-function passwordPrompt(title: string, verify: (password: string) => void, after: () => void) {
-  openDialog((close) => (
+function passwordPrompt(
+  scope: InScope,
+  title: string,
+  verify: (password: string) => void,
+  after: () => void,
+) {
+  openDialog(scope, (close) => (
     <PasswordPrompt title={title} verify={verify} after={after} close={close} />
   ));
 }
@@ -74,7 +80,7 @@ function PasswordPrompt({
 
 function pause(editor: Editor, after = () => {}, title = 'Pause Protection') {
   const verify = (p: string) => editor.accessProtection(undefined, p);
-  if (sheetPolicy(editor).password) passwordPrompt(title, verify, after);
+  if (sheetPolicy(editor).password) passwordPrompt(editor, title, verify, after);
   else {
     verify('');
     after();
@@ -89,7 +95,7 @@ export function requestCellEdit(editor: Editor, range: Range, unlocked: () => vo
       sheetPolicy(editor).allowed.includes('selectUnlockedCells')
     )
       return true;
-    showProtectionToast();
+    showProtectionToast(editor);
     return false;
   }
   const entry = sheetPolicy(editor).ranges?.find(
@@ -102,6 +108,7 @@ export function requestCellEdit(editor: Editor, range: Range, unlocked: () => vo
   );
   if (entry)
     passwordPrompt(
+      editor,
       'Unlock Range',
       (p) => editor.accessProtection(entry.name, p),
       () => {
@@ -109,7 +116,7 @@ export function requestCellEdit(editor: Editor, range: Range, unlocked: () => vo
         unlocked();
       },
     );
-  else showProtectionToast();
+  else showProtectionToast(editor);
   return false;
 }
 
@@ -140,12 +147,12 @@ export function ProtectGroup() {
         text
         icon="protection:lock"
         arrowLabel="Protect options"
-        onClick={() => openProtection()}
+        onClick={() => openProtection(e)}
         menu={() => [
           {
             label: policy.enabled ? 'Unprotect Sheet' : 'Protect Sheet',
             run: () => {
-              openProtection();
+              openProtection(e);
               updatePolicy(e, { ...policy, enabled: !policy.enabled });
             },
           },
@@ -156,6 +163,7 @@ export function ProtectGroup() {
               const toggle = () => e.apply({ type: 'protectWorkbook', enabled: !structure });
               if (e.workbook.structurePasswordRequired())
                 passwordPrompt(
+                  e,
                   'Unprotect Workbook',
                   (p) => e.workbook.authorizeStructure(p),
                   toggle,
@@ -163,7 +171,7 @@ export function ProtectGroup() {
               else toggle();
             },
           },
-          { label: 'Allow Edit Ranges', run: () => openProtection(true) },
+          { label: 'Allow Edit Ranges', run: () => openProtection(e, true) },
         ]}
       />
       <Button
@@ -219,7 +227,7 @@ function PolicyForm({ editor: e, showRanges }: { editor: Editor; showRanges: boo
               <button
                 aria-label={'Edit ' + entry.name}
                 onClick={() =>
-                  openDialog((close) => (
+                  openDialog(e, (close) => (
                     <RangeDialog
                       editor={e}
                       entry={entry}
@@ -244,7 +252,7 @@ function PolicyForm({ editor: e, showRanges }: { editor: Editor; showRanges: boo
         </ul>
         <button
           onClick={() =>
-            openDialog((close) => (
+            openDialog(e, (close) => (
               <RangeDialog
                 editor={e}
                 close={close}

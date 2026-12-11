@@ -1,4 +1,5 @@
 import { sheetMode } from './sheetMode.ts';
+import { type SheetScope, useSheetScope } from './scope.ts';
 import { intersects, firstSelectable, resolvedPolicy } from './protection/policy.ts';
 import { clampZoom, readSheetZoom, saveSheetZoom } from './bottom/zoom.ts';
 import type { BookOp } from '@usual-office/core/book';
@@ -472,6 +473,8 @@ export type Editor = {
   /** Whether cells with formulas show their formulas instead of their values. */
   showFormulas: boolean;
   setShowFormulas: (shown: boolean) => void;
+  /** This editor's own stores (`scope.ts`): its panels, dialogs, selected objects. */
+  scope: SheetScope;
 };
 
 export {
@@ -647,6 +650,7 @@ export function useEditorState(
   const [contextMenu, setContextMenu] = useState<Editor['contextMenu']>();
   const [edit] = useState(() => new EditStore());
   const [showFormulas, setShowFormulas] = useState(false);
+  const scope = useSheetScope();
 
   // The engine has no clock: it is moved on each minute, so that `TODAY()` and the filters by
   // date follow the date while the sheet is open. It works nothing out unless the date changed.
@@ -798,7 +802,7 @@ export function useEditorState(
   }
 
   function apply(input: Op | Op[], options?: ApplyOptions): boolean {
-    if (sheetMode() === 'Viewing') return false;
+    if (sheetMode(scope) === 'Viewing') return false;
     if (!Array.isArray(input) && latest().tabCommand(input)) return true;
     if (Array.isArray(input) && input.length === 0) return true;
     const entered = Array.isArray(input) ? input : [input];
@@ -845,7 +849,7 @@ export function useEditorState(
       const e = result.refused;
       if (e instanceof CoreError && e.code === 'sheet_protected') {
         setError(undefined);
-        showProtectionToast();
+        showProtectionToast(scope);
         return false;
       }
       // The engine says which operation it refused only by its message: the first is named.
@@ -911,7 +915,7 @@ export function useEditorState(
     if (!links.length) return false;
     const ops: Op[] = links.map((link) => ({ type: 'setDataLink', link }));
     try {
-      const saved = sheetMode() !== 'Viewing';
+      const saved = sheetMode(scope) !== 'Viewing';
       const change = saved ? latest().begin?.() : undefined;
       const {
         applied,
@@ -948,7 +952,7 @@ export function useEditorState(
   }
 
   function travel(direction: 'undo' | 'redo') {
-    if (sheetMode() === 'Viewing') return;
+    if (sheetMode(scope) === 'Viewing') return;
     const { undos, redos } = steps.current;
     const from = direction === 'undo' ? undos : redos;
     const entry = from.at(-1);
@@ -1040,6 +1044,7 @@ export function useEditorState(
       edit,
       showFormulas,
       setShowFormulas,
+      scope,
     }),
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- the functions are this render's
     [
@@ -1063,6 +1068,7 @@ export function useEditorState(
       zooms,
       showFormulas,
       edit,
+      scope,
     ],
   );
 }

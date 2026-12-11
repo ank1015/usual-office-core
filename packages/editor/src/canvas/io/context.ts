@@ -70,7 +70,7 @@ export function stageCenter(session: CanvasSession): { x: number; y: number } {
 }
 
 /** The present window's address on a frame (CANVAS-PROTO-019): the tab's with `present`. */
-export function presentAddress(frame: string) {
-  const href = canvasAddress({ frame });
+export function presentAddress(session: CanvasSession, frame: string) {
+  const href = canvasAddress(session, { frame });
   return `${href}${href.includes('?') ? '&' : '?'}present`;
 }

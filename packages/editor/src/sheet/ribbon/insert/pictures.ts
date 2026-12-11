@@ -90,7 +90,7 @@ export async function insertPicture(editor: Editor, file: File, inCell: boolean)
       ...(inCell ? {} : { lockAspect: true }),
     },
   });
-  if (applied && !inCell) selectDrawing(id);
+  if (applied && !inCell) selectDrawing(editor, id);
 }
 
 /** Opens the browser's file picker for a picture; it is inserted once chosen. */

@@ -26,6 +26,7 @@ import {
 } from './functions.ts';
 import { openDialog } from '../hosts.tsx';
 import { RibbonDialog } from '../RibbonDialog.tsx';
+import { inEditor, type InScope } from '../../scope.ts';
 
 type Choice = 'recent' | 'all' | (typeof DIALOG_CATEGORIES)[number]['id'];
 
@@ -40,8 +41,8 @@ const choiceName = (choice: Choice) =>
  * Opens Insert Function: as the formula bar's fx and Home's More Functions do, through the
  * editor's panels (`panels.ts`), so that one is open at a time.
  */
-export function openInsertFunction() {
-  openPanel('function');
+export function openInsertFunction(scope: InScope) {
+  openPanel(scope, 'function');
 }
 
 type PickerState = { query: string; choice: Choice; selected: string };
@@ -86,12 +87,14 @@ export function InsertFunctionDialog({
     used(chosen.name);
     close();
     const state = { query, choice, selected: chosen.name };
-    openDialog((closeArguments) => (
+    openDialog(editor, (closeArguments) => (
       <FunctionArguments
         name={state.selected}
         close={closeArguments}
         back={() => {
-          openDialog((closePicker) => <InsertFunctionDialog close={closePicker} initial={state} />);
+          openDialog(editor, (closePicker) => (
+            <InsertFunctionDialog close={closePicker} initial={state} />
+          ));
         }}
       />
     ));
@@ -339,6 +342,7 @@ function usePicking(
       const now = latest.current;
       if (now.armed === undefined || e.button !== 0) return;
       if (!(e.target instanceof Element) || e.target.closest('.grid') === null) return;
+      if (!inEditor(now.editor, e)) return;
       // Before the grid's own handler: an edit under way would take the reference instead.
       if (now.editor.edit.get() !== undefined) now.editor.edit.set(undefined);
       picking.current = true;

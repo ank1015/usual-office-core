@@ -41,10 +41,14 @@ import { openFormatCells } from './formatCells.ts';
 import { activeFormat, formatSelection, setFormat, stepFont, toggle } from './format.ts';
 import { mergeEntries, mergeOrUnmerge } from './merge.tsx';
 import { cellStylesEntries, formatTableEntries } from './galleries.tsx';
-const renameActiveSheet = () => window.dispatchEvent(new Event('rename-sheet'));
+// Asks the editor's sheet tabs (doc/DocumentTabs.tsx) to rename the active sheet: sent to the
+// editor's root, so that only its own tabs hear it.
+const renameActiveSheet = (at: InScope) =>
+  (instanceIn(at).root.current ?? window).dispatchEvent(new Event('rename-sheet'));
 import { Select } from '../Select.tsx';
 import { openDialog } from '../hosts.tsx';
 import { RibbonDialog } from '../RibbonDialog.tsx';
+import { type InScope, instanceIn } from '../../scope.ts';
 
 export { conditionalEntries, openHighlightRules, mergeEntries, mergeOrUnmerge };
 export { cellStylesEntries, formatTableEntries };
@@ -114,7 +118,7 @@ export function moreFontEntries(editor: Editor): MenuEntry[] {
           baseline: activeFormat(editor).baseline === 'subscript' ? null : 'subscript',
         }),
     },
-    { label: 'More Font Styles', icon: 'font-styles', run: () => openFormatCells('font') },
+    { label: 'More Font Styles', icon: 'font-styles', run: () => openFormatCells(editor, 'font') },
   ];
 }
 
@@ -250,6 +254,7 @@ export function bordersEntries(
       icon: 'border-color',
       submenu: () =>
         colorEntries({
+          scope: editor,
           value: pen.color,
           none: 'Automatic',
           onPick: (color) => {
@@ -274,7 +279,11 @@ export function bordersEntries(
         })),
     },
     { type: 'divider' },
-    { label: 'More Border Styles', icon: 'more-borders', run: () => openFormatCells('border') },
+    {
+      label: 'More Border Styles',
+      icon: 'more-borders',
+      run: () => openFormatCells(editor, 'border'),
+    },
   ];
 }
 
@@ -369,7 +378,7 @@ export function alignmentEntries(editor: Editor): MenuEntry[] {
     {
       label: 'More Alignment Styles',
       icon: 'more-alignment',
-      run: () => openFormatCells('alignment'),
+      run: () => openFormatCells(editor, 'alignment'),
     },
   ];
 }
@@ -390,7 +399,7 @@ export function accountingEntries(editor: Editor): MenuEntry[] {
     { label: '¥ Chinese (Simplified, Mainland China)', run: choose('accountingYuan') },
     { label: 'CHF French (Switzerland)', run: choose('accountingFranc') },
     { type: 'divider' },
-    { label: 'More Accounting Formats...', run: () => openFormatCells('number') },
+    { label: 'More Accounting Formats...', run: () => openFormatCells(editor, 'number') },
   ];
 }
 
@@ -748,7 +757,7 @@ export function formatEntries(editor: Editor): MenuEntry[] {
       label: 'Row Height...',
       disabled: !may(editor, 'formatRows'),
       icon: 'row-height',
-      run: () => openDialog((close) => <SizeDialog axis="row" close={close} />),
+      run: () => openDialog(editor, (close) => <SizeDialog axis="row" close={close} />),
     },
     {
       label: 'Auto Fit Row Height',
@@ -760,7 +769,7 @@ export function formatEntries(editor: Editor): MenuEntry[] {
       label: 'Column Width...',
       disabled: !may(editor, 'formatColumns'),
       icon: 'column-width',
-      run: () => openDialog((close) => <SizeDialog axis="col" close={close} />),
+      run: () => openDialog(editor, (close) => <SizeDialog axis="col" close={close} />),
     },
     {
       label: 'Auto Fit Column Width',
@@ -819,12 +828,12 @@ export function formatEntries(editor: Editor): MenuEntry[] {
     {
       label: 'Rename Sheet...',
       disabled: editor.workbook.structureProtected(),
-      run: () => renameActiveSheet(),
+      run: () => renameActiveSheet(editor),
     },
     {
       label: 'Reorder Sheet...',
       disabled: editor.workbook.structureProtected() || editor.sheets.length <= 1,
-      run: () => openDialog((close) => <ReorderDialog close={close} />),
+      run: () => openDialog(editor, (close) => <ReorderDialog close={close} />),
     },
     {
       label: 'Copy Sheet',
@@ -850,6 +859,7 @@ export function formatEntries(editor: Editor): MenuEntry[] {
       icon: 'tab-color',
       submenu: () =>
         colorEntries({
+          scope: editor,
           value: editor.sheets.find((s) => s.id === sheet)?.color ?? undefined,
           none: 'No Fill',
           onPick: (color) => {
@@ -859,7 +869,7 @@ export function formatEntries(editor: Editor): MenuEntry[] {
         }),
     },
     { type: 'divider' },
-    { label: 'Format Cells', icon: 'format-cells-pane', run: () => openFormatCells() },
+    { label: 'Format Cells', icon: 'format-cells-pane', run: () => openFormatCells(editor) },
   ];
 }
 
@@ -962,7 +972,11 @@ export function autoSumEntries(editor: Editor): MenuEntry[] {
     item('Multiply', 'MULTIPLY'),
     item('Divide', 'DIVIDE'),
     { type: 'divider' },
-    { label: 'More Functions...', icon: 'more-functions', run: () => openPanel('function') },
+    {
+      label: 'More Functions...',
+      icon: 'more-functions',
+      run: () => openPanel(editor, 'function'),
+    },
   ];
 }
 
@@ -1049,12 +1063,12 @@ export function goToRange(editor: Editor, range: Range) {
 
 export { openGoTo };
 
-export function findEntries(_editor: Editor): MenuEntry[] {
+export function findEntries(editor: Editor): MenuEntry[] {
   return [
     { type: 'heading', label: 'Find & Select' },
-    { label: 'Find', icon: 'find', shortcut: 'mod+f', run: () => openPanel('find') },
-    { label: 'Replace', icon: 'replace', run: () => openPanel('replace') },
-    { label: 'Go to', icon: 'go-to', shortcut: 'mod+g', run: openGoTo },
+    { label: 'Find', icon: 'find', shortcut: 'mod+f', run: () => openPanel(editor, 'find') },
+    { label: 'Replace', icon: 'replace', run: () => openPanel(editor, 'replace') },
+    { label: 'Go to', icon: 'go-to', shortcut: 'mod+g', run: () => openGoTo(editor) },
   ];
 }
 

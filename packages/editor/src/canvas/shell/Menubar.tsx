@@ -30,6 +30,7 @@ import {
 import type { CanvasSession } from '../session.ts';
 import { useCanvasPrefs } from './prefs.ts';
 import { IconButton } from '../ui/index.ts';
+import { isEventFor, useEditorInstance } from '../../host.tsx';
 
 /** The registry's entries as the app's menus draw them. */
 export function appEntries(list: readonly MenuEntry[], cx: ActionContext): AppEntry[] {
@@ -173,11 +174,16 @@ export const Menubar = memo(function Menubar({
   const [open, setOpen] = useState<MenuKey>();
   const [keyboard, setKeyboard] = useState(false);
   const bar = useRef<HTMLDivElement>(null);
+  const instance = useEditorInstance();
 
-  // Alt (alone) or F10 puts the keyboard on the menubar.
+  // Alt (alone) or F10 puts the keyboard on the menubar, of the editor it is pressed in.
   useEffect(() => {
     let alone = false;
     const down = (e: globalThis.KeyboardEvent) => {
+      if (!isEventFor(instance, e)) {
+        alone = false;
+        return;
+      }
       alone = e.key === 'Alt' && !e.repeat;
       if (e.key === 'F10' && !e.shiftKey) {
         e.preventDefault();
@@ -185,7 +191,7 @@ export const Menubar = memo(function Menubar({
       }
     };
     const up = (e: globalThis.KeyboardEvent) => {
-      if (e.key === 'Alt' && alone) {
+      if (e.key === 'Alt' && alone && isEventFor(instance, e)) {
         alone = false;
         const target = e.target;
         if (target instanceof HTMLElement && target.closest('input, textarea, [contenteditable]'))
@@ -209,7 +215,7 @@ export const Menubar = memo(function Menubar({
       window.removeEventListener('keyup', up, true);
       window.removeEventListener('pointerdown', other, true);
     };
-  }, []);
+  }, [instance]);
 
   function names(): HTMLButtonElement[] {
     return [...(bar.current?.querySelectorAll<HTMLButtonElement>('.cv-menu-name') ?? [])];
@@ -241,7 +247,7 @@ export const Menubar = memo(function Menubar({
     }
     if (e.key === 'Escape' && !open) {
       setKeyboard(false);
-      (document.querySelector('.cv-stage') as HTMLElement | null)?.focus();
+      (instance.root.current ?? document).querySelector<HTMLElement>('.cv-stage')?.focus();
     }
   }
 

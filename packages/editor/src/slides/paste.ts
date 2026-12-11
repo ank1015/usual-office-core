@@ -49,6 +49,7 @@ const BLOCKS = new Set([
 ]);
 const GENERIC = new Set(['serif', 'sans-serif', 'monospace', 'cursive', 'fantasy', 'system-ui']);
 
+// Shared by every editor on the page: a canvas to measure fonts with.
 let probe: CanvasRenderingContext2D | null | undefined;
 
 /** A CSS colour as #rrggbb, or `undefined`. */
@@ -160,6 +161,7 @@ function runsFor(mode: PasteMode, html: string, text: string): Run[] {
   });
 }
 
+// Shared by every editor on the page: it only makes each batch's key unique.
 let batches = 0;
 
 /** Inserts runs at `at` in an object's text, fitting it, as the one batch `key`. */

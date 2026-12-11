@@ -4,6 +4,7 @@ import { useSyncExternalStore } from 'react';
 
 export type Held = { space: boolean; z: boolean; alt: boolean };
 
+// Per page by nature: the keys held down are the keyboard's, whichever editor has it.
 export const held: Held = { space: false, z: false, alt: false };
 let snapshot: Held = { ...held };
 const listeners = new Set<() => void>();

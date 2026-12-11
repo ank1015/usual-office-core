@@ -97,7 +97,7 @@ function FindDialog({
   const findNext = () => {
     const matches = findAll(book, query, matchCase);
     if (!matches.length) {
-      showToast('No matches');
+      showToast('No matches', view.editor);
       return;
     }
     const next = (index + 1) % matches.length;
@@ -120,7 +120,7 @@ function FindDialog({
   const replaceAll = () => {
     const matches = findAll(book, query, matchCase);
     if (!matches.length) {
-      showToast('No matches');
+      showToast('No matches', view.editor);
       return;
     }
     // From the end of each body, so earlier offsets stay right.
@@ -133,7 +133,10 @@ function FindDialog({
     }));
     view.set({ editing: undefined });
     if (run(book, ops))
-      showToast(`Replaced ${matches.length} ${matches.length === 1 ? 'match' : 'matches'}`);
+      showToast(
+        `Replaced ${matches.length} ${matches.length === 1 ? 'match' : 'matches'}`,
+        view.editor,
+      );
     setIndex(-1);
   };
 

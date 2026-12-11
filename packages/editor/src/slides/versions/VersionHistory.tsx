@@ -8,7 +8,7 @@ import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState }
 import { Icon } from '../../editor/ribbon/Icon.tsx';
 import { Dropdown, MenuEntries, useDropdown } from '../../editor/ribbon/menu.tsx';
 import { showToast } from '../../editor/toast.tsx';
-import { useNavigate } from '../../host.tsx';
+import { useEditorInstance, useNavigate } from '../../host.tsx';
 import { addSlides, readCanvasAssets, type SheetVersion } from '@usual-office/session/indexeddb';
 import { useRepaint } from '../hooks.ts';
 import { downloadPowerPoint } from '../newSlides.ts';
@@ -55,6 +55,7 @@ function useVersionDeck(
   version: SheetVersion | undefined,
 ): Deck | undefined {
   const [deck, setDeck] = useState<Deck>();
+  const editor = useEditorInstance();
   useEffect(() => {
     if (!version) return undefined;
     let live = true;
@@ -65,13 +66,13 @@ function useVersionDeck(
         opened = Deck.fromJson(version.content, assets);
         setDeck(opened);
       })
-      .catch(() => showToast('This version could not be opened.'));
+      .catch(() => showToast('This version could not be opened.', editor));
     return () => {
       live = false;
       setDeck(undefined);
       opened?.free();
     };
-  }, [file.id, file.book, version]);
+  }, [file.id, file.book, version, editor]);
   return deck;
 }
 
@@ -128,7 +129,7 @@ export function VersionHistory({
       );
       navigate({ page: 'doc', book: tab.book, id: tab.id });
     } catch {
-      showToast('The copy could not be saved.');
+      showToast('The copy could not be saved.', book.editor);
     }
   }
 
@@ -148,7 +149,7 @@ export function VersionHistory({
       using copy = Deck.fromJson(v.content, assets);
       await downloadPowerPoint(copy, file.name);
     } catch {
-      showToast('This version could not be downloaded.');
+      showToast('This version could not be downloaded.', book.editor);
     }
   }
 

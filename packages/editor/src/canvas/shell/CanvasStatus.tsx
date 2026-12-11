@@ -130,7 +130,7 @@ export const CanvasStatus = memo(function CanvasStatus({
         aria-label="Full Screen"
         data-tip="Full Screen"
         onPointerDown={(e) => e.preventDefault()}
-        onClick={() => setFocusView(true)}
+        onClick={() => setFocusView(true, session.editor)}
       >
         <Icon icon="full-screen" size={16} />
       </button>

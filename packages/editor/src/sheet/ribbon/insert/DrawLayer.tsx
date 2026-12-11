@@ -12,6 +12,7 @@ import { addDrawing, drawingPlacement } from './drawingActions.ts';
 import { type DrawRequest, editDrawingText, stopDrawing } from './objectStore.ts';
 import { isLine } from './shapes.ts';
 import { ShapeSvg } from './ShapeSvg.tsx';
+import { inEditor } from '../../scope.ts';
 
 /** What a click draws: Excel's 1 in square shape, its text box a line of text tall. */
 const CLICK_SIZE = { width: 96, height: 96 };
@@ -68,29 +69,29 @@ export function DrawLayer({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && inEditor(editor.scope, e)) {
         e.preventDefault();
-        stopDrawing();
+        stopDrawing(editor.scope);
       }
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, []);
+  }, [editor.scope]);
 
   function finish(result: Drawn) {
     const content: DrawingContent =
       shape === undefined ? { type: 'textBox', text: '' } : { type: 'shape', shape };
-    stopDrawing();
+    stopDrawing(editor);
     const id = addDrawing(editor, content, drawingPlacement(rows, cols, result.box), {
       ...(result.flipH ? { flipHorizontal: true } : {}),
       ...(result.flipV ? { flipVertical: true } : {}),
     });
-    if (id !== undefined && shape === undefined) editDrawingText(id);
+    if (id !== undefined && shape === undefined) editDrawingText(editor, id);
   }
 
   function onDown(e: PointerEvent<HTMLDivElement>) {
     if (e.button !== 0) {
-      stopDrawing();
+      stopDrawing(editor);
       return;
     }
     e.stopPropagation();

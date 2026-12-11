@@ -12,15 +12,16 @@ import {
   videoAttributes,
 } from './video.ts';
 import { shared, type Writer } from './writer.ts';
+import type { EditController } from '../edit/controller.ts';
 
 const PICTURES = 'image/png,image/jpeg,image/gif,image/webp,image/avif';
 
 /** Runs a file change, saying why when the file is refused. */
-async function guarded(run: () => Promise<unknown>): Promise<void> {
+async function guarded(edit: EditController, run: () => Promise<unknown>): Promise<void> {
   try {
     await run();
   } catch (error) {
-    showToast(error instanceof Error ? error.message : String(error));
+    showToast(error instanceof Error ? error.message : String(error), edit.session.editor);
   }
 }
 
@@ -41,7 +42,7 @@ export function VideoSection({ writer }: { writer: Writer }) {
           label="Replace video"
           disabled={disabled || !one}
           onClick={() =>
-            void guarded(async () => {
+            void guarded(edit, async () => {
               const file = await pickFile(VIDEOS, 'Video');
               if (file && one) await replaceVideo(edit, frame, one, file);
             })
@@ -63,7 +64,7 @@ export function VideoSection({ writer }: { writer: Writer }) {
             label="Choose poster"
             disabled={disabled}
             onClick={() =>
-              void guarded(async () => {
+              void guarded(edit, async () => {
                 const file = await pickFile(PICTURES, 'Poster');
                 if (file) await setPoster(edit, frame, targets, file);
               })
@@ -73,7 +74,7 @@ export function VideoSection({ writer }: { writer: Writer }) {
             icon="design:minus"
             label="Remove poster"
             disabled={disabled || !poster}
-            onClick={() => void guarded(() => setPoster(edit, frame, targets, null))}
+            onClick={() => void guarded(edit, () => setPoster(edit, frame, targets, null))}
           />
         </div>
       </div>

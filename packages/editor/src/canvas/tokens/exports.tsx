@@ -23,10 +23,10 @@ export function tokensText(session: CanvasSession, as: 'css' | 'tailwind' | 'md'
   return canvas.tokensMarkdown();
 }
 
-function copy(text: string) {
+function copy(session: CanvasSession, text: string) {
   void navigator.clipboard.writeText(text).then(
     () => undefined,
-    () => showToast("Couldn't copy to the clipboard."),
+    () => showToast("Couldn't copy to the clipboard.", session.editor),
   );
 }
 
@@ -34,14 +34,23 @@ function copy(text: string) {
 export function exportMenu(session: CanvasSession): MenuEntry[] {
   const none = session.canvas.tokens().length === 0;
   return [
-    { label: 'Copy as CSS', disabled: none, run: () => copy(tokensText(session, 'css')) },
-    { label: 'Copy as Tailwind', disabled: none, run: () => copy(tokensText(session, 'tailwind')) },
-    { label: 'Copy as Markdown', disabled: none, run: () => copy(tokensText(session, 'md')) },
+    { label: 'Copy as CSS', disabled: none, run: () => copy(session, tokensText(session, 'css')) },
+    {
+      label: 'Copy as Tailwind',
+      disabled: none,
+      run: () => copy(session, tokensText(session, 'tailwind')),
+    },
+    {
+      label: 'Copy as Markdown',
+      disabled: none,
+      run: () => copy(session, tokensText(session, 'md')),
+    },
     { type: 'divider' },
     {
       label: 'Export…',
       disabled: none,
-      run: () => openDialog((close) => <ExportTokens session={session} close={close} />),
+      run: () =>
+        openDialog((close) => <ExportTokens session={session} close={close} />, session.editor),
     },
   ];
 }

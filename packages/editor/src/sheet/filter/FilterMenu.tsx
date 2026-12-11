@@ -125,7 +125,7 @@ export function FilterMenu({
   const filter: Filter | null = needsRange ? { range: tableRange, criteria: [] } : active;
   function applyFilter(op: Op) {
     if (needsRange && active?.criteria.length) {
-      showToast('Clear the sheet’s current filter before filtering another range.');
+      showToast(editor, 'Clear the sheet’s current filter before filtering another range.');
       return;
     }
     editor.apply(needsRange ? [{ type: 'setFilter', sheet, range: tableRange }, op] : op);
@@ -170,7 +170,7 @@ export function FilterMenu({
 
   function close() {
     if (menu.current?.matches(':popover-open')) menu.current.hidePopover();
-    closeFilterPopup();
+    closeFilterPopup(editor);
     editor.focusGrid();
   }
 
@@ -249,7 +249,7 @@ export function FilterMenu({
     return {
       label,
       ...(isThis ? { checked: true } : {}),
-      run: () => openCustomFilter(target, start),
+      run: () => openCustomFilter(editor, target, start),
     };
   }
 
@@ -264,7 +264,8 @@ export function FilterMenu({
     return {
       label: 'Custom Filter...',
       ...(other ? { checked: true } : {}),
-      run: () => openCustomFilter(target, rule ?? { first: { op: 'eq', value: '' }, and: true }),
+      run: () =>
+        openCustomFilter(editor, target, rule ?? { first: { op: 'eq', value: '' }, and: true }),
     };
   }
 
@@ -293,6 +294,7 @@ export function FilterMenu({
         ...(chosen?.kind === 'top' ? { checked: true } : {}),
         run: () =>
           openTopFilter(
+            editor,
             target,
             chosen?.kind === 'top' ? chosen.rule : { top: true, count: 10, percent: false },
           ),
@@ -472,7 +474,7 @@ export function FilterMenu({
         // React passes a nested popover's toggle up to this one's handler.
         if (e.target !== e.currentTarget) return;
         if (e.newState === 'closed') {
-          closeFilterPopup();
+          closeFilterPopup(editor);
           if (!document.activeElement || document.activeElement === document.body) {
             editor.focusGrid();
           }

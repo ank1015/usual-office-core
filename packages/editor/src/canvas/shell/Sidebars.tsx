@@ -135,7 +135,7 @@ export const LeftSidebar = memo(function LeftSidebar({
               { id: 'tokens', label: 'Tokens' },
             ]}
             chosen={leftTab}
-            choose={(id) => setSessionView({ leftTab: id })}
+            choose={(id) => setSessionView(session, { leftTab: id })}
           />
           <div
             className="cv-pane"
@@ -295,7 +295,7 @@ export const RightSidebar = memo(function RightSidebar({
           }
           chosen={tab as 'design' | 'prototype' | 'html'}
           choose={(id) => {
-            setSessionView({ rightTab: id });
+            setSessionView(session, { rightTab: id });
             // Prototype is a mode (CANVAS-PROTO-020); Design and HTML return to Editing.
             if (mode !== 'viewing') session.setMode(id === 'prototype' ? 'prototype' : 'editing');
           }}

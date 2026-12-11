@@ -15,6 +15,7 @@ import {
   chartGalleryEntries,
   chartSectionEntries,
   shapesEntries,
+  drawShape,
 } from './insert/galleries.tsx';
 import { openInsertLink } from './insert/InsertLink.tsx';
 import { openInsertSlicers, slicerSource } from './insert/InsertSlicers.tsx';
@@ -96,7 +97,7 @@ export function InsertRibbon() {
           icon="insert:shapes"
           text
           menuClassName="insert-shapes-gallery"
-          menu={shapesEntries}
+          menu={() => shapesEntries((shape, draw) => drawShape(editor, shape, draw))}
         />
         <Button
           label="Checkbox"
@@ -174,7 +175,7 @@ export function InsertRibbon() {
           disabled={!may(editor, 'editObjects')}
           icon="insert:text-box"
           text
-          onClick={() => insertDrawing({ kind: 'textBox' })}
+          onClick={() => insertDrawing(editor, { kind: 'textBox' })}
         />
       </Group>
     </RibbonTab>

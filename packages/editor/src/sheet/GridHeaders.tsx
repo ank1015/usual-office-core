@@ -12,6 +12,7 @@ import type { GridAxis, HiddenRun } from './gridGeometry.ts';
 import type { Dimension } from './gridSelection.ts';
 import type { PaneColumn, PaneRow } from './GridWindow.tsx';
 import type { GridResize } from './useGridResize.ts';
+import { useSheetScope } from './scope.ts';
 
 type Shared = {
   axis: GridAxis;
@@ -71,6 +72,7 @@ export const ColumnHeaders = memo(function ColumnHeaders({
   end = Infinity,
   headerTable,
 }: Shared & { items: PaneColumn[]; headerTable?: TableView | undefined }) {
+  const scope = useSheetScope();
   const dragging = resize.resizing?.axis === 'col' ? resize.resizing.index : undefined;
   const { filter } = useSheetFilter();
   const range = filter?.range;
@@ -110,7 +112,7 @@ export const ColumnHeaders = memo(function ColumnHeaders({
                 onPointerDown={own}
                 onClick={(event) => {
                   const at = event.currentTarget.getBoundingClientRect();
-                  openFilterMenu(index, { x: at.left, y: at.bottom }, tableRange);
+                  openFilterMenu(scope, index, { x: at.left, y: at.bottom }, tableRange);
                 }}
               >
                 <FilterIcon state={state} />

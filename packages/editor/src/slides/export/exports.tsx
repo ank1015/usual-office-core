@@ -15,8 +15,8 @@ export type SlidesExport = {
   print: (layout?: Layout) => void;
 };
 
-const report = (cause: unknown) =>
-  showToast(cause instanceof Error ? cause.message : 'The export failed.');
+const reportIn = (book: SlidesBook) => (cause: unknown) =>
+  showToast(cause instanceof Error ? cause.message : 'The export failed.', book.editor);
 
 export function download(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob);
@@ -37,12 +37,15 @@ export function slidesExports(
 ): SlidesExport {
   const tab = () => name() || 'Presentation';
   const print = (layout: Layout = 'slides') =>
-    openDialog((close) => <SlidesPrint book={book} name={tab()} layout={layout} close={close} />);
+    openDialog(
+      (close) => <SlidesPrint book={book} name={tab()} layout={layout} close={close} />,
+      book.editor,
+    );
   return {
     pptx,
     pdf: () => print('slides'),
     print,
-    images: () => void saveImages(book, tab()).catch(report),
+    images: () => void saveImages(book, tab()).catch(reportIn(book)),
   };
 }
 

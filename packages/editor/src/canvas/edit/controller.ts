@@ -173,6 +173,7 @@ export function outermostIds(
 
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 
+// Shared by every editor on the page: it only makes each gesture's ID unique.
 let gestures = 1;
 /** A fresh style gesture id. */
 export function nextGesture(): number {

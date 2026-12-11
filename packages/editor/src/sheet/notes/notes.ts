@@ -5,16 +5,17 @@
 // ribbon, the grid's menu and the search can ask, and `NoteBoxes` shows them.
 
 import type { CellNote, CellRef, Op, Sheets } from '@usual-office/core/sheets';
-import { useSyncExternalStore } from 'react';
 
 import { currentAuthor } from '../../editor/comments/author.ts';
 import { openThreadAt } from '../comments/threads.ts';
 import type { Editor } from '../editor.tsx';
 import { contains, type Selection } from '../gridSelection.ts';
+import { type InScope, perEditor, Store, useSheetScope, useStore } from '../scope.ts';
 
 const EMPTY_NOTES: CellNote[] = [];
-// The notes of the open sheet, read once per change.
-let cached: { workbook: Sheets; sheet: string; version: number; notes: CellNote[] } | undefined;
+// The notes of the open sheet, read once per change. Kept by workbook: what it holds, whichever
+// editor shows it.
+const cache = new WeakMap<Sheets, { sheet: string; version: number; notes: CellNote[] }>();
 
 /** The open sheet's notes, in reading order (row by row). */
 export function notesOf(
@@ -22,14 +23,11 @@ export function notesOf(
 ): CellNote[] {
   const { workbook, sheet, version, parts } = editor;
   const v = parts?.notes ?? version;
-  if (
-    cached === undefined ||
-    cached.workbook !== workbook ||
-    cached.sheet !== sheet ||
-    cached.version !== v
-  ) {
+  let cached = cache.get(workbook);
+  if (cached === undefined || cached.sheet !== sheet || cached.version !== v) {
     const read = workbook.notes(sheet);
-    cached = { workbook, sheet, version: v, notes: read.length === 0 ? EMPTY_NOTES : read };
+    cached = { sheet, version: v, notes: read.length === 0 ? EMPTY_NOTES : read };
+    cache.set(workbook, cached);
   }
   return cached.notes;
 }
@@ -62,36 +60,38 @@ type State = {
   peek: (NotePlace & { from: Selection }) | undefined;
 };
 
-let state: State = { toggled: new Set(), all: false, editing: undefined, peek: undefined };
-let requests = 0;
-const listeners = new Set<() => void>();
+// Each editor's own (`scope.ts`).
+const notesOfEditor = perEditor(() => ({
+  store: new Store<State>({ toggled: new Set(), all: false, editing: undefined, peek: undefined }),
+  requests: 0,
+}));
 
-function set(next: Partial<State>) {
-  state = { ...state, ...next };
-  for (const listener of listeners) listener();
+function stateOf(at: InScope): State {
+  return notesOfEditor(at).store.get();
 }
 
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
+function set(at: InScope, next: Partial<State>) {
+  const { store } = notesOfEditor(at);
+  store.set({ ...store.get(), ...next });
 }
 
 export function useNotes(): State {
-  return useSyncExternalStore(subscribe, () => state);
+  return useStore(notesOfEditor(useSheetScope()).store);
 }
 
 /** Opens the active cell's note to write in: a new one, or the one it has (New/Edit Note). */
 export function editNote(editor: Editor) {
   const { row, col } = editor.selection.active;
-  set({ editing: { sheet: editor.sheet, row, col, n: ++requests } });
+  const notes = notesOfEditor(editor);
+  set(editor, { editing: { sheet: editor.sheet, row, col, n: ++notes.requests } });
 }
 
-export function closeNoteEdit() {
-  if (state.editing !== undefined) set({ editing: undefined });
+export function closeNoteEdit(at: InScope) {
+  if (stateOf(at).editing !== undefined) set(at, { editing: undefined });
 }
 
-export function clearPeek() {
-  if (state.peek !== undefined) set({ peek: undefined });
+export function clearPeek(at: InScope) {
+  if (stateOf(at).peek !== undefined) set(at, { peek: undefined });
 }
 
 /** Saves what was written in a note: an empty note is no note. Gives whether it was applied. */
@@ -126,7 +126,9 @@ export function stepNote(editor: Editor, delta: 1 | -1) {
     delta > 0 ? (notes.find(after) ?? notes[0]) : (notes.findLast(before) ?? notes.at(-1));
   editor.focusGrid();
   if (next === undefined) return;
-  set({ peek: { sheet: editor.sheet, row: next.row, col: next.col, from: editor.selection } });
+  set(editor, {
+    peek: { sheet: editor.sheet, row: next.row, col: next.col, from: editor.selection },
+  });
   editor.goToCell.current?.({ row: next.row, col: next.col });
 }
 
@@ -134,16 +136,16 @@ export function stepNote(editor: Editor, delta: 1 | -1) {
 export function toggleNote(editor: Editor) {
   const { row, col } = editor.selection.active;
   const key = noteKey(editor.sheet, row, col);
-  const toggled = new Set(state.toggled);
+  const toggled = new Set(stateOf(editor).toggled);
   if (toggled.has(key)) toggled.delete(key);
   else toggled.add(key);
-  set({ toggled, peek: undefined });
+  set(editor, { toggled, peek: undefined });
   editor.focusGrid();
 }
 
 /** Show All Notes: shows every note; again, hides every one, those kept shown too (as Excel). */
 export function toggleAllNotes(editor: Editor) {
-  set({ all: !state.all, toggled: new Set(), peek: undefined });
+  set(editor, { all: !stateOf(editor).all, toggled: new Set(), peek: undefined });
   editor.focusGrid();
 }
 

@@ -73,7 +73,7 @@ export function SlidesPrint({
       return;
     }
     window.addEventListener('afterprint', end, { once: true });
-    printDocument(name);
+    printDocument(name, book.editor);
     return () => window.removeEventListener('afterprint', end);
     // Once per set of pages: the name is the tab's when they were made.
     // oxlint-disable-next-line react/exhaustive-effect-dependencies, react-hooks/exhaustive-deps

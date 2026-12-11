@@ -270,7 +270,7 @@ function GridMenuOpen({ at }: { at: NonNullable<Editor['contextMenu']> }) {
     clipboardItems(editor),
     [...rowColumnItems(editor), clearContents(editor)],
     ...(multi ? [] : [[filterItem(editor), ...sortItems(editor)]]),
-    multi ? [formatItem()] : [formatItem(), linkItem(editor), ...dataLinkItems(editor)],
+    multi ? [formatItem(editor)] : [formatItem(editor), linkItem(editor), ...dataLinkItems(editor)],
     reviewItems(editor),
     ...(multi ? [] : [[copyLinkItem(editor, info), changesItem(editor)]]),
   ];

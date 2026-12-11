@@ -25,6 +25,7 @@ import { PivotReport } from './insert/PivotReport.tsx';
 import { SlicerPanel } from './insert/SlicerPanel.tsx';
 import './insert/insert.css';
 import { closePane, usePaneId } from './hosts.tsx';
+import { inEditor } from '../scope.ts';
 
 export { Picture } from './insert/Picture.tsx';
 
@@ -120,7 +121,7 @@ export function GridObjects({
       },
       existing,
     );
-    clearInsert();
+    clearInsert(editor);
     addDrawing(
       editor,
       insert.kind === 'shape'
@@ -135,17 +136,18 @@ export function GridObjects({
   useEffect(() => {
     if (selected === undefined && pivot === undefined) return;
     const onPress = (e: PointerEvent) => {
-      if (!(e.target instanceof Element)) return;
+      // A press in another editor leaves this one's objects selected.
+      if (!(e.target instanceof Element) || !inEditor(editor.scope, e)) return;
       if (
         e.target.closest(`[${OBJECT_UI}], [popover], .x-pane, dialog, .x-ribbon-area, .x-name-box`)
       )
         return;
-      if (pivot !== undefined && paneId === PIVOT_PANE) closePane();
-      leaveObjects();
+      if (pivot !== undefined && paneId === PIVOT_PANE) closePane(editor.scope);
+      leaveObjects(editor.scope);
     };
     window.addEventListener('pointerdown', onPress, true);
     return () => window.removeEventListener('pointerdown', onPress, true);
-  }, [selected, pivot, paneId]);
+  }, [selected, pivot, paneId, editor.scope]);
 
   /** Where the sheet's top-left is, for an object anchored at this cell. */
   function origin(at: { row: number; col: number }): Point {

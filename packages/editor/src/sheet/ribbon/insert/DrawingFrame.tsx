@@ -144,7 +144,7 @@ export function DrawingFrame({
   }
 
   const chosen = () => {
-    const ids = objects().drawings;
+    const ids = objects(editor).drawings;
     return drawings.filter(
       (item): item is Floating => item.placement.type === 'overCells' && ids.includes(item.id),
     );
@@ -206,7 +206,10 @@ export function DrawingFrame({
       added.length &&
       apply(added.map((item) => ({ type: 'setDrawing', sheet, drawing: item })))
     ) {
-      selectDrawings(added.map((item) => item.id));
+      selectDrawings(
+        editor,
+        added.map((item) => item.id),
+      );
     }
   }
 
@@ -217,7 +220,7 @@ export function DrawingFrame({
   function remove() {
     const removed = chosen();
     if (apply(removed.map((item) => ({ type: 'removeDrawing', sheet, id: item.id }))))
-      selectDrawing(undefined);
+      selectDrawing(editor, undefined);
     editor.focusGrid();
   }
 
@@ -236,11 +239,12 @@ export function DrawingFrame({
     if (typing !== undefined && kind === 'move') return;
     e.preventDefault();
     if (kind === 'move' && (e.shiftKey || e.ctrlKey || e.metaKey)) {
-      chooseDrawing(drawings, drawing, true);
+      chooseDrawing(editor, drawings, drawing, true);
       return;
     }
-    if (!objects().drawings.includes(drawing.id)) chooseDrawing(drawings, drawing, false);
-    else selectDrawings(objects().drawings, drawing.id);
+    if (!objects(editor).drawings.includes(drawing.id))
+      chooseDrawing(editor, drawings, drawing, false);
+    else selectDrawings(editor, objects(editor).drawings, drawing.id);
     frame.current?.focus({ preventScroll: true });
     frame.current?.setPointerCapture(e.pointerId);
     gesture.current = {
@@ -358,7 +362,7 @@ export function DrawingFrame({
 
   function commitText() {
     saveText();
-    stopEditingText();
+    stopEditingText(editor);
   }
 
   function onKey(e: KeyboardEvent<HTMLDivElement>) {
@@ -387,7 +391,7 @@ export function DrawingFrame({
       remove();
     } else if (e.key === 'Escape') {
       e.preventDefault();
-      selectDrawing(undefined);
+      selectDrawing(editor, undefined);
       editor.focusGrid();
     } else if (mod && (key === 'x' || key === 'c' || key === 'v')) {
       e.preventDefault();
@@ -399,16 +403,16 @@ export function DrawingFrame({
       moveSelection(dx, dy);
     } else if (mod && (key === 'z' || key === 'y')) {
       e.preventDefault();
-      selectDrawing(undefined);
+      selectDrawing(editor, undefined);
       if (key === 'y' || e.shiftKey) editor.redo();
       else editor.undo();
     } else if (hasText && !line) {
       if (e.key === 'Enter' || e.key === 'F2') {
         e.preventDefault();
-        editDrawingText(drawing.id);
+        editDrawingText(editor, drawing.id);
       } else if (e.key.length === 1 && !mod && !e.altKey) {
         e.preventDefault();
-        editDrawingText(drawing.id, e.key);
+        editDrawingText(editor, drawing.id, e.key);
       }
     }
   }
@@ -427,7 +431,11 @@ export function DrawingFrame({
     { type: 'divider' },
     ...(canType
       ? ([
-          { label: 'Edit Text', icon: 'insert:edit-text', run: () => editDrawingText(drawing.id) },
+          {
+            label: 'Edit Text',
+            icon: 'insert:edit-text',
+            run: () => editDrawingText(editor, drawing.id),
+          },
         ] satisfies MenuEntry[])
       : []),
     ...drawingCommands(editor, drawing, drawings),
@@ -484,12 +492,12 @@ export function DrawingFrame({
       }}
       onDoubleClick={(e) => {
         e.stopPropagation();
-        if (canType) editDrawingText(drawing.id);
+        if (canType) editDrawingText(editor, drawing.id);
       }}
       onContextMenu={(e) => {
         e.preventDefault();
         e.stopPropagation();
-        if (!selected) chooseDrawing(drawings, drawing, false);
+        if (!selected) chooseDrawing(editor, drawings, drawing, false);
         menu.open(e.clientX, e.clientY);
       }}
       onKeyDown={onKey}

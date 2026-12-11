@@ -33,6 +33,7 @@ import {
 } from './player.ts';
 import { PlayerComments, type ShownScreen } from '../comments/PlayerComments.tsx';
 import './player.css';
+import { openLink } from '../../host.tsx';
 
 type ScreenProps = {
   controller: PlayerController;
@@ -198,7 +199,7 @@ function Toolbar({ controller }: { controller: PlayerController }) {
             className="proto-button"
             aria-label="Open in New Window"
             title="Open in New Window"
-            onClick={() => window.open(presentAddress(current), '_blank', 'noopener')}
+            onClick={() => openLink(session.host, presentAddress(session, current))}
           >
             <Glyph name="window" />
           </button>

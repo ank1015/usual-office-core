@@ -8,6 +8,7 @@ import { openInsertFunction } from './formulas/InsertFunction.tsx';
 import { Select } from './Select.tsx';
 import { openDialog, openPane } from './hosts.tsx';
 import { RibbonDialog } from './RibbonDialog.tsx';
+import { type InScope, useSheetScope } from '../scope.ts';
 
 const categories = ['General', 'Navigation', 'Editing', 'Formatting', 'Data and review'] as const;
 type Category = (typeof categories)[number];
@@ -45,8 +46,8 @@ const keys: KeyEntry[] = [
   { name: 'New Comment', keys: 'mod+alt+m', category: 'Data and review' },
 ];
 
-export function openKeyboardShortcuts() {
-  openDialog((close) => <KeyboardShortcuts close={close} />);
+export function openKeyboardShortcuts(scope: InScope) {
+  openDialog(scope, (close) => <KeyboardShortcuts close={close} />);
 }
 
 export const helpShortcuts: Shortcut[] = [
@@ -131,8 +132,8 @@ function KeyboardShortcuts({ close }: { close: () => void }) {
   );
 }
 
-function openHelp() {
-  openPane({
+function openHelp(scope: InScope) {
+  openPane(scope, {
     id: 'sheet-help',
     title: 'Help',
     render: () => (
@@ -141,21 +142,21 @@ function openHelp() {
           label="Keyboard Shortcuts"
           icon={<WorkbookIcon icon="doc:keyboard" />}
           text
-          onClick={openKeyboardShortcuts}
+          onClick={() => openKeyboardShortcuts(scope)}
         />
         <Button
           label="Function List"
           icon="formulas:insert-function"
           text
-          onClick={openInsertFunction}
+          onClick={() => openInsertFunction(scope)}
         />
       </div>
     ),
   });
 }
 
-function openWhatsNew() {
-  openPane({
+function openWhatsNew(scope: InScope) {
+  openPane(scope, {
     id: 'sheet-whats-new',
     title: "What's New",
     render: () => (
@@ -173,8 +174,8 @@ function openWhatsNew() {
   });
 }
 
-function openAbout() {
-  openDialog((close) => (
+function openAbout(scope: InScope) {
+  openDialog(scope, (close) => (
     <RibbonDialog title="About Usual Office" close={close}>
       <p>Edit workbooks on this device with Usual Office.</p>
     </RibbonDialog>
@@ -182,22 +183,23 @@ function openAbout() {
 }
 
 export function HelpRibbon() {
+  const scope = useSheetScope();
   return (
     <RibbonTab label="Help tools">
       <Group name="Help">
-        <Button label="Help" icon="layout:info" text onClick={openHelp} />
+        <Button label="Help" icon="layout:info" text onClick={() => openHelp(scope)} />
         <Button
           label="Keyboard Shortcuts"
           icon={<WorkbookIcon icon="doc:keyboard" />}
           text
           shortcut="mod+/"
-          onClick={openKeyboardShortcuts}
+          onClick={() => openKeyboardShortcuts(scope)}
         />
         <Button
           label="Function List"
           icon="formulas:insert-function"
           text
-          onClick={openInsertFunction}
+          onClick={() => openInsertFunction(scope)}
         />
       </Group>
       <Group name="What's New">
@@ -205,9 +207,9 @@ export function HelpRibbon() {
           label="What's New"
           icon={<WorkbookIcon icon="doc:whats-new" />}
           text
-          onClick={openWhatsNew}
+          onClick={() => openWhatsNew(scope)}
         />
-        <Button label="About" icon="layout:info" text onClick={openAbout} />
+        <Button label="About" icon="layout:info" text onClick={() => openAbout(scope)} />
       </Group>
     </RibbonTab>
   );

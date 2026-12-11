@@ -1,10 +1,10 @@
 // A validation list's in-cell dropdown, as Excel's: which cells have one, and whether its list
-// is open (kept outside React, so that a key can open it as well as its button).
+// is open (kept outside React, so that a key can open it as well as its button; each editor's
+// own, `scope.ts`).
 
 import type { CellRef, DataValidation, SheetInfo } from '@usual-office/core/sheets';
-import { useSyncExternalStore } from 'react';
-
 import type { Editor } from '../editor.tsx';
+import { type InScope, perEditorStore, useSheetScope, useStore } from '../scope.ts';
 
 /** Whether a validation rule is a list with Excel's In-cell dropdown on. */
 export function isDropdownRule(rule: DataValidation | null | undefined): boolean {
@@ -22,28 +22,16 @@ export function hasDropdown(
   return isDropdownRule(rule);
 }
 
-let open: CellRef | undefined;
-const listeners = new Set<() => void>();
+const openOf = perEditorStore<CellRef | undefined>(() => undefined);
 
-function set(next: CellRef | undefined) {
-  open = next;
-  for (const listener of listeners) listener();
+export function openValidationList(scope: InScope, at: CellRef) {
+  openOf(scope).set(at);
 }
 
-export function openValidationList(at: CellRef) {
-  set(at);
-}
-
-export function closeValidationList() {
-  if (open !== undefined) set(undefined);
+export function closeValidationList(scope: InScope) {
+  openOf(scope).set(undefined);
 }
 
 export function useValidationList(): CellRef | undefined {
-  return useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    () => open,
-  );
+  return useStore(openOf(useSheetScope()));
 }

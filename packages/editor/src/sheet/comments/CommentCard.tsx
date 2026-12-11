@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { useFileInfo } from '../../editor/fileInfo.ts';
 import { useRoute } from '../../host.tsx';
-import { hrefOf } from '../../route.ts';
+import { linkTo } from '../../host.tsx';
 import { type Editor, useEditor, useEditorSelector } from '../editor.tsx';
 import type { Selection } from '../gridSelection.ts';
 import { Icon } from '../../editor/ribbon/Icon.tsx';
@@ -29,6 +29,7 @@ import '../../ui/comments.css';
 import './comments.css';
 import { usePaneId } from '../ribbon/hosts.tsx';
 import { showToast } from '../toast.tsx';
+import { hostIn, surfaceOf } from '../scope.ts';
 
 /** How long a hovered cell's card stays once the pointer leaves it, to reach the card. */
 const HOVER_GRACE = 300;
@@ -41,8 +42,9 @@ const sameCell = (a: CellRef | undefined, b: CellRef | undefined) =>
   a !== undefined && b !== undefined && a.row === b.row && a.col === b.col;
 
 /** A cell of the grid under the pointer, read from the cell drawn there. */
-function cellUnder(target: EventTarget | null): CellRef | undefined {
-  if (!(target instanceof Element)) return;
+/** The cell under the pointer, if it is one of this editor's (in `surface`). */
+function cellUnder(target: EventTarget | null, surface: Node): CellRef | undefined {
+  if (!(target instanceof Element) || !surface.contains(target)) return;
   const label = target.closest('.grid [role="gridcell"]')?.getAttribute('aria-label');
   return label ? fromA1(label) : undefined;
 }
@@ -50,7 +52,8 @@ function cellUnder(target: EventTarget | null): CellRef | undefined {
 /** Puts the card beside its cell: on the right if it fits, else on the left; hidden when the
  * cell is out of the grid's view. */
 function place(card: HTMLElement, at: CellRef) {
-  const grid = document.querySelector<HTMLElement>('[role="grid"]');
+  // This editor's grid, not another's on the page.
+  const grid = (card.closest('.uo-editor') ?? document).querySelector<HTMLElement>('[role="grid"]');
   const label = toA1(at.row, at.col);
   const cell = grid?.querySelector<HTMLElement>(`[role="gridcell"][aria-label="${label}"]`);
   const view = grid?.getBoundingClientRect();
@@ -104,11 +107,11 @@ function CommentCardActive({ pending }: { pending: boolean }) {
     if (routeAnchor === undefined) visited.current = undefined;
     if (pending || !linked || visited.current === routeAnchor || !goToCell.current) return;
     visited.current = routeAnchor;
-    closeCommentRequest();
-    openCommentsPane(linked.id);
+    closeCommentRequest(editor.scope);
+    openCommentsPane(editor.scope, linked.id);
     goToCell.current({ row: linked.row, col: linked.col });
     focusGrid();
-  }, [routeAnchor, linked, pending, goToCell, focusGrid, visited]);
+  }, [routeAnchor, linked, pending, goToCell, focusGrid, visited, editor.scope]);
   const card = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState<CellRef>();
   // The cell whose card has the keyboard: it stays while the keyboard is in it.
@@ -125,6 +128,7 @@ function CommentCardActive({ pending }: { pending: boolean }) {
     setHover(undefined);
     setPinned(undefined);
   }
+  const { scope } = editor;
   // For the handlers below, which are set up once.
   const threadsNow = useRef(threads);
   const targetNow = useRef<CellRef>(undefined);
@@ -134,7 +138,7 @@ function CommentCardActive({ pending }: { pending: boolean }) {
     const onMove = (e: PointerEvent) => {
       clearTimeout(timer);
       if (e.target instanceof Element && card.current?.contains(e.target)) return;
-      const at = cellUnder(e.target);
+      const at = cellUnder(e.target, surfaceOf(scope));
       if (at !== undefined && threadAt(threadsNow.current, at.row, at.col)) {
         setHover((was) => (sameCell(was, at) ? was : at));
         return;
@@ -156,7 +160,7 @@ function CommentCardActive({ pending }: { pending: boolean }) {
       document.removeEventListener('scroll', replace, true);
       window.removeEventListener('resize', replace);
     };
-  }, [card, threadsNow, targetNow]);
+  }, [card, threadsNow, targetNow, scope]);
 
   // A request holds while the selection it was made on does.
   const requested = request?.selection === editor.selection ? request : undefined;
@@ -182,7 +186,7 @@ function CommentCardActive({ pending }: { pending: boolean }) {
   if (target === undefined) return null;
 
   function close() {
-    closeCommentRequest();
+    closeCommentRequest(editor);
     setPinned(undefined);
     setHover(undefined);
     setDismissed(editor.selection);
@@ -191,7 +195,7 @@ function CommentCardActive({ pending }: { pending: boolean }) {
 
   /** After posting: the card shows the cell's thread, and the cells have the keyboard. */
   function done() {
-    closeCommentRequest();
+    closeCommentRequest(editor);
     setPinned(undefined);
     editor.focusGrid();
   }
@@ -303,17 +307,16 @@ export function Thread({
 
   async function copyLink() {
     if (!file) return;
-    const link = hrefOf({
-      page: 'doc',
+    const link = linkTo(hostIn(editor), {
       book: file.book,
       id: file.id,
       at: `comment:${thread.id}`,
     });
     try {
-      await navigator.clipboard.writeText(new URL(link, location.href).href);
-      showToast('Comment link copied');
+      await navigator.clipboard.writeText(link);
+      showToast(editor, 'Comment link copied');
     } catch {
-      showToast('Could not copy the comment link');
+      showToast(editor, 'Could not copy the comment link');
     }
   }
 

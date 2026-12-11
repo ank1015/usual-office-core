@@ -21,7 +21,7 @@ const WELL = { width: 88, height: 56 };
 export const NOT_A_WORKBOOK = "This file isn't a workbook.";
 
 export function openImport(session: CanvasSession) {
-  openDialog((close) => <ImportDialog session={session} close={close} />);
+  openDialog((close) => <ImportDialog session={session} close={close} />, session.editor);
 }
 
 /** The other local workbooks' canvas tabs. */

@@ -40,6 +40,8 @@ import {
 import './conditional.css';
 import { openPane } from '../hosts.tsx';
 
+// Shared by every editor on the page, as a preference is: the rule tab last chosen, and a
+// counter that only makes each pane's key unique.
 let lastTab: RuleTab = 'highlight';
 let nextPane = 0;
 
@@ -50,7 +52,7 @@ function openConditionalPane(editor: Editor, effect?: ConditionalEffect) {
   };
   const initial = effect ? { effect, ranges: editor.ranges } : undefined;
   const key = ++nextPane;
-  openPane({
+  openPane(editor, {
     id: 'conditional-formatting',
     title: 'Conditional Formatting',
     onClose: (close) => (beforeClose ? beforeClose(close) : close()),

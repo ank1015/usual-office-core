@@ -54,7 +54,7 @@ export function TotalCellMenu({
                     },
                   };
                 }),
-                { label: 'More Functions...', run: openInsertFunction },
+                { label: 'More Functions...', run: () => openInsertFunction(editor) },
               ]}
             />
           </div>

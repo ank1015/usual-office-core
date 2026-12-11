@@ -44,7 +44,9 @@ const some = ({ session }: ActionContext) => session.view.selection.length > 0;
 const movableCount = ({ session }: ActionContext) => movable(session).length;
 const frameOnly = (cx: ActionContext) => cx.session.view.picked === null;
 // Full Screen's state is the workbook's (doc/focusView.ts); outside React it is read here.
-const fullScreen = () => document.querySelector('.editor[data-focus]') !== null;
+// The editor's own Full Screen: its root holds the screen that is in it.
+const fullScreen = ({ session }: ActionContext) =>
+  (session.host?.root.current ?? document).querySelector('.editor[data-focus]') !== null;
 const inContext = (cx: ActionContext) => cx.source !== 'context';
 
 /**
@@ -245,8 +247,8 @@ function toggle(
   label: string,
   keys: string[],
   order: number,
-  get: () => boolean,
-  set: (on: boolean) => void,
+  get: (cx: ActionContext) => boolean,
+  set: (on: boolean, cx: ActionContext) => void,
 ): CanvasAction {
   return {
     id,
@@ -257,7 +259,7 @@ function toggle(
     group: 'View',
     keys,
     checked: get,
-    run: () => set(!get()),
+    run: (cx) => set(!get(cx), cx),
   };
 }
 
@@ -304,7 +306,7 @@ export function register(): void {
         const frame =
           target?.frame ??
           (session.view.selection.length === 1 ? session.view.selection[0] : undefined);
-        void copyCanvasLink({ page: session.view.page, ...(frame && { frame }) });
+        void copyCanvasLink(session, { page: session.view.page, ...(frame && { frame }) });
       },
     },
     {
@@ -476,8 +478,8 @@ export function register(): void {
       'Outlines',
       ['mac:Mod+y'],
       220,
-      () => getSessionView().outlines,
-      (outlines) => setSessionView({ outlines }),
+      (cx) => getSessionView(cx.session).outlines,
+      (outlines, cx) => setSessionView(cx.session, { outlines }),
     ),
     toggle(
       'view.left',
@@ -605,8 +607,8 @@ export function register(): void {
       group: 'View',
       keys: ['Mod+Period', 'Mod+Backslash'],
       anywhere: true,
-      checked: () => fullScreen(),
-      run: () => setFocusView(!fullScreen()),
+      checked: fullScreen,
+      run: (cx) => setFocusView(!fullScreen(cx), cx.session.editor),
     },
 
     // Insert.
@@ -936,7 +938,7 @@ export function register(): void {
       group: 'Help',
       keys: ['Alt+KeyQ', 'Mod+k'],
       anywhere: true,
-      run: () => focusCanvasSearch(),
+      run: (cx) => focusCanvasSearch(cx.session),
     },
   );
 }

@@ -85,7 +85,9 @@ function preferred(area: HTMLElement, level: Level, element: HTMLElement) {
 
 function controls(area: HTMLElement, level: Level) {
   if (level.kind === 'root') {
-    return [...document.querySelectorAll<HTMLElement>('[data-sheet-key-tip]')].filter(visible);
+    // This editor's controls, not another's on the page.
+    const root = area.closest('.uo-editor') ?? document;
+    return [...root.querySelectorAll<HTMLElement>('[data-sheet-key-tip]')].filter(visible);
   }
   const scope = level.kind === 'tab' ? activePanel(area) : level.menu;
   if (!scope || !visible(scope)) return [];
@@ -150,6 +152,10 @@ function useKeyTips(area: RefObject<HTMLDivElement | null>) {
     if (!area.current) return;
     const ribbon: HTMLElement = area.current;
     const sheet = ribbon.closest('.sheet-surface');
+    // Keys pressed in another editor on the page are that editor's.
+    const root = ribbon.closest('.uo-editor');
+    const elsewhere = (event: Event) =>
+      root !== null && !(event.target instanceof Node && root.contains(event.target));
     let levels: Level[] = [];
     let prefix = '';
     let pending: 'alt' | 'chord' | undefined;
@@ -226,7 +232,7 @@ function useKeyTips(area: RefObject<HTMLDivElement | null>) {
     }
 
     function down(event: KeyboardEvent) {
-      if (!ready() || event.isComposing) {
+      if (!ready() || event.isComposing || elsewhere(event)) {
         dismiss();
         return;
       }
@@ -294,7 +300,7 @@ function useKeyTips(area: RefObject<HTMLDivElement | null>) {
     }
 
     function up(event: KeyboardEvent) {
-      if (!pending || !isModifier(event.key)) return;
+      if (!pending || !isModifier(event.key) || elsewhere(event)) return;
       if (pending === 'chord' && (event.altKey || event.ctrlKey || event.metaKey)) return;
       if (pending === 'alt' && event.key !== 'Alt') return;
       pending = undefined;

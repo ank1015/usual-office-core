@@ -77,7 +77,7 @@ export function insertChart(editor: Editor, preset?: ChartPreset, { excel = fals
     ...size,
   });
   if (!applied) return;
-  revealChart(id);
-  if (excel) selectChart(id);
-  else editChart(id);
+  revealChart(editor, id);
+  if (excel) selectChart(editor, id);
+  else editChart(editor, id);
 }

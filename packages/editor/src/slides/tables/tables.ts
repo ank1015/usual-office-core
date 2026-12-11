@@ -20,6 +20,7 @@ import type { SlidesView } from '../view.ts';
 export type CellRange = { table: string; from: [number, number]; to: [number, number] };
 
 const ranges = new WeakMap<SlidesView, CellRange>();
+// Shared by every editor on the page: the ranges are kept by view; a change is news to all.
 const listeners = new Set<() => void>();
 let revision = 0;
 

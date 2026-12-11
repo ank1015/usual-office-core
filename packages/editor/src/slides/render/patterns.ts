@@ -59,6 +59,7 @@ const TILES: Record<string, number[]> = {
   zigZag: [0x81, 0x42, 0x24, 0x18, 0x81, 0x42, 0x24, 0x18],
 };
 
+// Shared by every editor on the page: kept by what the pattern is.
 const cache = new Map<string, OffscreenCanvas | HTMLCanvasElement>();
 
 function tile(

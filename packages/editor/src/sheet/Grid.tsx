@@ -91,10 +91,12 @@ import { FilterPopups } from './filter/FilterPopups.tsx';
 import { useSheetFilter } from './filter/sheetFilter.ts';
 import { visibleBands } from './filter/visibleRows.ts';
 import { TaskPaneHost } from './ribbon/hosts.tsx';
+import { inEditor, surfaceOf } from './scope.ts';
 
 const ORIGIN = { row: 0, col: 0 };
 const EMPTY_CELLS: CellView[] = [];
 
+// Shared by every editor on the page: kept by what it is made of (the row count and runs).
 let cachedRowAxis: { rowCount: number; runs: AxisRun[]; axis: GridAxis } | undefined;
 
 function buildRowAxis(rowCount: number, runs: AxisRun[]): GridAxis {
@@ -392,7 +394,7 @@ export function Grid({ readOnly: history = false }: { readOnly?: boolean }) {
   useEffect(() => {
     if (refusal?.code !== 'cells_off_sheet') return;
     editor.setError(undefined);
-    openMessage(OFF_SHEET_TITLE, refusal.message);
+    openMessage(editor, OFF_SHEET_TITLE, refusal.message);
   }, [refusal, editor]);
   useImperativeHandle(editor.goToCell, () => go);
   useImperativeHandle(editor.chartPlacement, () => (range, size, centered) => {
@@ -860,7 +862,7 @@ export function Grid({ readOnly: history = false }: { readOnly?: boolean }) {
     if (chartName !== undefined || pivotLabel !== undefined || groupName !== undefined) {
       setNameDraft(undefined);
       e.currentTarget.blur();
-      const object = document.querySelector<HTMLElement>(
+      const object = surfaceOf(editor).querySelector<HTMLElement>(
         chartName !== undefined ? '.chart-frame.selected' : '.insert-drawing[data-selected]',
       );
       if (object) object.focus();
@@ -910,15 +912,15 @@ export function Grid({ readOnly: history = false }: { readOnly?: boolean }) {
   useEffect(() => {
     if (!borderDrawing) return;
     function escape(e: globalThis.KeyboardEvent) {
-      if (e.key !== 'Escape') return;
+      if (e.key !== 'Escape' || !inEditor(editor.scope, e)) return;
       e.preventDefault();
       e.stopPropagation();
       borderDrag.current = undefined;
-      stopBorderDrawing();
+      stopBorderDrawing(editor.scope);
     }
     window.addEventListener('keydown', escape, true);
     return () => window.removeEventListener('keydown', escape, true);
-  }, [borderDrawing]);
+  }, [borderDrawing, editor.scope]);
 
   function hit(clientX: number, clientY: number) {
     const grid = viewport.ref.current;
@@ -1372,7 +1374,7 @@ export function Grid({ readOnly: history = false }: { readOnly?: boolean }) {
             aria-label="Insert function"
             data-tip="Insert Function"
             onPointerDown={(event) => event.preventDefault()}
-            onClick={() => openPanel('function')}
+            onClick={() => openPanel(editor, 'function')}
           >
             <Icon icon="fx" size={16} />
             <Icon icon="chevron-down" size={8} />

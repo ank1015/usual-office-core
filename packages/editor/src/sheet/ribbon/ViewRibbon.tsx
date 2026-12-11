@@ -11,6 +11,7 @@ import {
   RibbonTab,
   type MenuEntry,
 } from '../../editor/ribbon/controls.tsx';
+import { instanceIn } from '../scope.ts';
 
 function freeze(editor: Editor, rows: number, columns: number) {
   editor.apply({
@@ -127,7 +128,7 @@ export function ViewRibbon() {
           icon="full-screen"
           text
           onClick={() => {
-            setFocusView(true);
+            setFocusView(true, instanceIn(editor));
             editor.focusGrid();
           }}
         />

@@ -79,14 +79,14 @@ export class PageView {
     this.#before = this.session.view.tool;
     this.session.setTool('interact');
     this.#set({ presenting: true });
-    setFocusView(true);
+    setFocusView(true, this.session.editor);
   }
 
   /** Leaves Present: Full Screen off, and the tool from before. */
   endPresent(): void {
     if (!this.#state.presenting) return;
     this.#set({ presenting: false });
-    setFocusView(false);
+    setFocusView(false, this.session.editor);
     this.session.setTool(this.#before === 'interact' ? 'select' : this.#before);
   }
 

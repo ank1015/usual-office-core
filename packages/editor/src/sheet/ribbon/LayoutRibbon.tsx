@@ -75,7 +75,7 @@ export function LayoutRibbon() {
           icon="layout:page-setup"
           text
           keywords={['print', 'preview', 'paper', 'margins', 'orientation', 'scaling']}
-          onClick={() => openPanel('print')}
+          onClick={() => openPanel(editor, 'print')}
         />
         <MenuButton label="Print Area" icon="layout:print-area" text menu={printArea} />
         <MenuButton label="Breaks" icon="layout:breaks" text menu={breaks} />

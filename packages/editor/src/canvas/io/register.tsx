@@ -25,11 +25,14 @@ const LazyExportDialog = lazy(() =>
 
 /** Opens the Export dialog lazily, with a format chosen or the last one. */
 export function openExport(session: CanvasSession, format?: ExportFormat) {
-  openDialog((close) => (
-    <Suspense fallback={null}>
-      <LazyExportDialog session={session} format={format} close={close} />
-    </Suspense>
-  ));
+  openDialog(
+    (close) => (
+      <Suspense fallback={null}>
+        <LazyExportDialog session={session} format={format} close={close} />
+      </Suspense>
+    ),
+    session.editor,
+  );
 }
 
 /** Opens the Print preview lazily without pulling PrintPreview into CanvasChunk. */
@@ -85,7 +88,7 @@ export function copyAsPng(session: CanvasSession): Promise<void> {
       ),
     )
     .catch((failure: unknown) => {
-      showToast(failure instanceof Error ? failure.message : String(failure));
+      showToast(failure instanceof Error ? failure.message : String(failure), session.editor);
     });
 }
 

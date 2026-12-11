@@ -31,6 +31,7 @@ const STUB = `<script data-uo-runtime>(() => {
   parent.postMessage({ type: 'uo:ready' }, '*', [channel.port2]);
 })();</script>`;
 
+// Shared by every editor on the page: the script every frame runs, the same for each.
 let runtime = STUB;
 const listeners = new Set<() => void>();
 

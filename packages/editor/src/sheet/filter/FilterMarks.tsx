@@ -114,7 +114,7 @@ export const FilterMarks = memo(function FilterMarks(placement: GridPlacement) {
             onDoubleClick={(e) => e.stopPropagation()}
             onClick={(e) => {
               const at = e.currentTarget.getBoundingClientRect();
-              openFilterMenu(col, { x: at.left, y: at.bottom });
+              openFilterMenu(editor, col, { x: at.left, y: at.bottom });
             }}
           >
             <FilterIcon state={state} />

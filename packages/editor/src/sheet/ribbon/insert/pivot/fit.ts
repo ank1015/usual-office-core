@@ -27,6 +27,7 @@ const GROUP_BUTTON_WIDTH = 20;
 /** Excel's widest column. */
 const MOST_WIDTH = 1789;
 
+// Shared by every editor on the page: a canvas to measure text with.
 let measurer: CanvasRenderingContext2D | null | undefined;
 function textWidth(text: string, bold: boolean) {
   measurer ??= document.createElement('canvas').getContext('2d');

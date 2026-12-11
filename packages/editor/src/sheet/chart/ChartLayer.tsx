@@ -30,6 +30,7 @@ import { ChartSvg, type Hover } from './ChartSvg.tsx';
 import { InsertChartSvg } from './InsertChartSvg.tsx';
 import { type ChartView, useCharts } from './useCharts.ts';
 import './chart.css';
+import { inEditor } from '../scope.ts';
 
 /** The smallest a chart is made by resizing, in pixels. */
 const MIN_SIZE = 40;
@@ -195,17 +196,19 @@ function ChartFrame({
   useEffect(() => {
     if (!selected) return;
     const onPress = (e: globalThis.PointerEvent) => {
+      // A press in another editor leaves this one's chart selected.
+      if (!inEditor(editor.scope, e)) return;
       if (
         e.target instanceof Element &&
         (e.target.closest(`[${CHART_UI}], .x-ribbon-area, [popover], dialog`) ||
-          (chartRangePicking() && e.target.closest('.grid')))
+          (chartRangePicking(editor.scope) && e.target.closest('.grid')))
       )
         return;
-      leaveChart(panel);
+      leaveChart(editor.scope, panel);
     };
     window.addEventListener('pointerdown', onPress, true);
     return () => window.removeEventListener('pointerdown', onPress, true);
-  }, [selected, panel]);
+  }, [selected, panel, editor.scope]);
 
   // A chart just inserted is scrolled into view, only as far as it is out of the cells' view:
   // the browser's scrollIntoView also nudges the grid under its sticky headers and frozen panes
@@ -213,7 +216,7 @@ function ChartFrame({
   useEffect(() => {
     const el = frame.current;
     const sheetView = el?.closest<HTMLElement>('[role="grid"]');
-    if (!revealed(chart.id) || !el || !sheetView) return;
+    if (!revealed(editor.scope, chart.id) || !el || !sheetView) return;
     const seen = sheetView.getBoundingClientRect();
     const at = el.getBoundingClientRect();
     const band = sheetView.querySelector('.grid-band')?.getBoundingClientRect().height ?? 0;
@@ -237,7 +240,7 @@ function ChartFrame({
           ? Math.min(at.bottom - bottom, at.top - top)
           : 0;
     if (dx !== 0 || dy !== 0) sheetView.scrollBy({ left: dx, top: dy });
-  }, [chart.id]);
+  }, [chart.id, editor.scope]);
 
   // A chart selected (by a click, or by Insert chart) takes the keyboard, for Delete.
   useEffect(() => {
@@ -245,7 +248,7 @@ function ChartFrame({
   }, [selected, panel]);
 
   function select() {
-    selectChart(chart.id);
+    selectChart(editor, chart.id);
     frame.current?.focus({ preventScroll: true });
   }
 
@@ -307,7 +310,7 @@ function ChartFrame({
   }
 
   function remove() {
-    leaveChart(panel);
+    leaveChart(editor, panel);
     editor.apply({ type: 'removeChart', chart: chart.id });
     editor.focusGrid();
   }
@@ -337,16 +340,16 @@ function ChartFrame({
       remove();
     } else if (e.key === 'Escape') {
       e.preventDefault();
-      leaveChart(panel);
+      leaveChart(editor, panel);
       editor.focusGrid();
     } else if (mod && (key === 'z' || key === 'y')) {
       e.preventDefault();
-      leaveChart(panel);
+      leaveChart(editor, panel);
       if (key === 'y' || e.shiftKey) editor.redo();
       else editor.undo();
     } else if (e.key === 'Enter') {
       e.preventDefault();
-      editChart(chart.id);
+      editChart(editor, chart.id);
     }
   }
 
@@ -380,7 +383,7 @@ function ChartFrame({
       }}
       onDoubleClick={(e) => {
         e.stopPropagation();
-        editChart(chart.id);
+        editChart(editor, chart.id);
       }}
       onContextMenu={(e) => {
         e.preventDefault();

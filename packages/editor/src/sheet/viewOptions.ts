@@ -18,6 +18,7 @@ const DEFAULTS: ViewOptions = {
 
 const HIDDEN_GRIDLINES = { ...DEFAULTS, gridlines: false };
 
+// Shared by every editor on the page: kept by workbook and sheet, as they are saved.
 const views = new Map<string, ViewOptions>();
 const listeners = new Set<() => void>();
 

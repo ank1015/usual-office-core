@@ -43,7 +43,7 @@ export const LinkWatcher = memo(function LinkWatcher({ session }: SlotProps) {
 
   // The resolver makes this tab's element anchors through it while it shows (CANVAS-LINK-008).
   useEffect(() => {
-    const tab = shownTab();
+    const tab = shownTab(session);
     if (!tab) return;
     setCanvasAnchors(tab, (place) => elementAnchor(session, place));
     return () => setCanvasAnchors(tab, undefined);

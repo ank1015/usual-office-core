@@ -92,6 +92,7 @@ export function MiniToolbar() {
         menuClassName="x-color-menu"
         menu={() =>
           colorEntries({
+            scope: editor,
             value: format.fillColor,
             none: 'No Fill',
             onPick: (fillColor) => formatSelection(editor, { fillColor }),
@@ -105,6 +106,7 @@ export function MiniToolbar() {
         menuClassName="x-color-menu"
         menu={() =>
           colorEntries({
+            scope: editor,
             value: format.textColor,
             none: 'Automatic',
             onPick: (textColor) => formatSelection(editor, { textColor }),

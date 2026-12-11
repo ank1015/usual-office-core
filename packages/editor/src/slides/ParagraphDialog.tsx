@@ -158,5 +158,5 @@ function ParagraphDialog({
 }
 
 export function openParagraph(book: SlidesBook, view: SlidesView): void {
-  openDialog((close) => <ParagraphDialog book={book} view={view} close={close} />);
+  openDialog((close) => <ParagraphDialog book={book} view={view} close={close} />, view.editor);
 }

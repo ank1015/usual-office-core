@@ -3,6 +3,8 @@
 // engine owns the deck.
 import type { RunSet } from '@usual-office/core/slides';
 
+import { currentEditor, type EditorHost, type EditorInstance } from '../host.tsx';
+
 import type { Pasted } from './paste.ts';
 import { useContext, useState, useSyncExternalStore } from 'react';
 import { TabActiveContext } from '../editor/ribbon/tabActive.ts';
@@ -55,6 +57,21 @@ export const MIN_ZOOM = 10;
 export const MAX_ZOOM = 400;
 
 export class SlidesView {
+  #host: EditorHost | undefined;
+  /** The host of the editor the view is shown in: its route and how it makes links (host.tsx).
+   * None until it is shown. */
+  get host(): EditorHost | undefined {
+    return this.#host;
+  }
+  /** The editor the view is shown in: where its dialogs, panes and toasts show. Until it is
+   * shown, the one the person works in. */
+  get editor(): EditorInstance {
+    return this.#host ?? currentEditor();
+  }
+  /** The editor showing the view gives its host. */
+  setHost(host: EditorHost | undefined): void {
+    this.#host = host;
+  }
   #state: ViewState = {
     slide: undefined,
     slides: [],

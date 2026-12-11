@@ -9,7 +9,7 @@ import { layoutGallery } from '../menus.tsx';
 
 import type { MenuEntry } from '../../editor/ribbon/menu.tsx';
 import { showToast } from '../../editor/toast.tsx';
-import { hrefOf, parseRoute } from '../../route.ts';
+import { linkTo } from '../../host.tsx';
 import {
   copySelection,
   clipKind,
@@ -30,13 +30,14 @@ import type { SlidesView } from '../view.ts';
 
 /** The address of the shown slide, put on the clipboard (SLIDES-TAB-004). */
 function copySlideLink(view: SlidesView): void {
-  const route = parseRoute(window.location.hash);
+  const route = view.host?.route;
   const slide = view.state.slide;
-  if (route.page !== 'doc' || !slide) return;
-  const url = new URL(hrefOf({ ...route, slide }), window.location.href).href;
+  if (!route || !slide) return;
+  const { page: _page, ...address } = route;
+  const url = linkTo(view.host, { ...address, slide });
   void navigator.clipboard.writeText(url).then(
-    () => showToast('Link copied.'),
-    () => showToast('The link could not be copied.'),
+    () => showToast('Link copied.', view.editor),
+    () => showToast('The link could not be copied.', view.editor),
   );
 }
 

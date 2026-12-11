@@ -13,6 +13,7 @@ import {
 
 import { setFocusView, useFocusView } from '../../doc/focusView.ts';
 import { FocusExit } from '../../editor/FocusExit.tsx';
+import { isEventFor, useEditorInstance } from '../../host.tsx';
 import type { MenuEntry as AppEntry } from '../../editor/ribbon/menu.tsx';
 import type { FileRecord } from '@usual-office/session/indexeddb';
 import { actions, offInPage, type ActionContext, type ContextItem } from '../actions.ts';
@@ -178,6 +179,7 @@ function NarrowInspectActive({
   );
   const [dismissed, setDismissed] = useState<string | null>(null);
   const inspect = chosen !== '' && dismissed !== chosen;
+  const instance = useEditorInstance();
 
   useLayoutEffect(() => {
     const el = rootRef.current;
@@ -192,16 +194,17 @@ function NarrowInspectActive({
   useEffect(() => {
     if (!inspect) return;
     const escape = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.isComposing || typing(e.target)) return;
-      if (!matchMedia(NARROW).matches || document.querySelector('dialog[open], :popover-open'))
+      if (e.key !== 'Escape' || e.isComposing || typing(e.target) || !isEventFor(instance, e))
         return;
+      const page = rootRef.current ?? document;
+      if (!matchMedia(NARROW).matches || page.querySelector('dialog[open], :popover-open')) return;
       e.preventDefault();
       e.stopPropagation();
       setDismissed(chosen);
     };
     window.addEventListener('keydown', escape, true);
     return () => window.removeEventListener('keydown', escape, true);
-  }, [inspect, chosen]);
+  }, [inspect, chosen, instance, rootRef]);
 
   return null;
 }
@@ -225,6 +228,7 @@ export const CanvasEditor = memo(function CanvasEditor({
   const stage = stageOf(session);
   const menu = useContextMenu();
   const root = useRef<HTMLDivElement>(null);
+  const instance = useEditorInstance();
   const focusStage = useCallback(() => stage.element?.focus({ preventScroll: true }), [stage]);
   useLayoutEffect(() => {
     focusRef.current = focusStage;
@@ -253,7 +257,9 @@ export const CanvasEditor = memo(function CanvasEditor({
           target === document.body ||
           !!target.closest('.cv-stage') ||
           target === root.current);
+      // The keyboard's held keys are the page's; its commands are the editor's it is pressed in.
       setHeld(e.key, e.code, true, target);
+      if (!isEventFor(instance, e)) return;
       if (inStage && e.code === 'KeyZ' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
         e.preventDefault();
         setZoomHeld(true);
@@ -280,7 +286,7 @@ export const CanvasEditor = memo(function CanvasEditor({
       window.removeEventListener('keyup', up);
       window.removeEventListener('blur', blur);
     };
-  }, [session]);
+  }, [session, instance]);
 
   // An HTML tab's Present (HTML-VIEW-004) ends with Full Screen, and Escape ends it first.
   useEffect(() => {
@@ -289,7 +295,7 @@ export const CanvasEditor = memo(function CanvasEditor({
   useEffect(() => {
     if (!presenting) return;
     const escape = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.isComposing) return;
+      if (e.key !== 'Escape' || e.isComposing || !isEventFor(instance, e)) return;
       e.preventDefault();
       e.stopPropagation();
       pageViewOf(session).endPresent();
@@ -297,22 +303,23 @@ export const CanvasEditor = memo(function CanvasEditor({
     };
     window.addEventListener('keydown', escape, true);
     return () => window.removeEventListener('keydown', escape, true);
-  }, [presenting, session, focusStage]);
+  }, [presenting, session, focusStage, instance]);
 
   // Escape with nothing else to cancel leaves Full Screen (CANVAS-STAGE-029).
   useEffect(() => {
     if (!focus) return;
     const escape = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || typing(e.target)) return;
-      if (document.querySelector('dialog[open], :popover-open')) return;
+      if (!isEventFor(instance, e)) return;
+      if ((root.current ?? document).querySelector('dialog[open], :popover-open')) return;
       const v = session.view;
       if (v.selection.length > 0 || v.picked || v.tool !== 'select' || stage.overlay.pen) return;
-      setFocusView(false);
+      setFocusView(false, session.editor);
       focusStage();
     };
     window.addEventListener('keydown', escape);
     return () => window.removeEventListener('keydown', escape);
-  }, [focus, session, stage, focusStage]);
+  }, [focus, session, stage, focusStage, instance]);
 
   const openMenu = menu.open;
   const frameMenu = useCallback(

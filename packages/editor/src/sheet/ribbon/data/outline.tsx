@@ -30,7 +30,7 @@ export function autoOutline(editor: Editor) {
   else {
     // Excel says so in a message box, not as a refused change.
     editor.setError(undefined);
-    openMessage('Auto Outline', 'Cannot create an outline.');
+    openMessage(editor, 'Auto Outline', 'Cannot create an outline.');
   }
 }
 

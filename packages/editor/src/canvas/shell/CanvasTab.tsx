@@ -17,7 +17,7 @@ import {
 import { closeDialog } from '../../editor/ribbon/hosts.tsx';
 import { type FileInfo, publishFileStatus, type SaveState } from '../../editor/fileInfo.ts';
 import { showToast } from '../../editor/toast.tsx';
-import { useNavigate } from '../../host.tsx';
+import { useNavigate, useOptionalEditorHost } from '../../host.tsx';
 import { deleteWorkbook, renameWorkbook, type FileRecord } from '@usual-office/session/indexeddb';
 import { acquire, release } from '@usual-office/session';
 import { useCanvasWorkbook } from '../assets/workbook.ts';
@@ -77,9 +77,12 @@ export const CanvasTab = memo(function CanvasTab({
   const [book, setBook] = useState<CanvasBook>();
   const session: CanvasSession | undefined = book?.session;
   const navigate = useNavigate();
-  useEffect(() => {
-    if (session) session.navigate = navigate;
-  }, [session, navigate]);
+  const host = useOptionalEditorHost();
+  useLayoutEffect(() => {
+    if (!session) return;
+    session.navigate = navigate;
+    session.host = host;
+  }, [session, navigate, host]);
   const [error, setError] = useState<string>();
   const nameStatusRef = useRef<SaveStatus>('saved');
   const updatedAtRef = useRef(file.updatedAt);
@@ -206,7 +209,7 @@ export const CanvasTab = memo(function CanvasTab({
         .then(() => book.flush())
         .catch(() => undefined);
       // A dialog opened on this canvas reads its session: it goes with it.
-      closeDialog();
+      closeDialog(session.editor);
     };
   }, [book, session, active]);
 
@@ -322,7 +325,7 @@ export const CanvasTab = memo(function CanvasTab({
             saveNow: () => {
               titleRef.current?.blur();
               void book.flush().then(
-                () => showToast('Saved'),
+                () => showToast('Saved', session.editor),
                 () => undefined,
               );
             },

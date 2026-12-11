@@ -809,11 +809,11 @@ function fixedSize(
 }
 
 /** Runs a grouping command, saying why when it cannot. */
-async function grouping(run: () => Promise<void>): Promise<void> {
+async function grouping(cx: ActionContext, run: () => Promise<void>): Promise<void> {
   try {
     await run();
   } catch (error) {
-    showToast(error instanceof Error ? error.message : String(error));
+    showToast(error instanceof Error ? error.message : String(error), cx.session.editor);
   }
 }
 
@@ -822,7 +822,7 @@ async function wrapPicked(cx: ActionContext, name: 'Group' | 'Frame', auto: bool
   if (!p) return;
   const session = cx.session;
   const batch = await groupBatch(session, p, name, auto);
-  if (typeof batch === 'string') showToast(batch);
+  if (typeof batch === 'string') showToast(batch, session.editor);
   if (!Array.isArray(batch)) return;
   const applied = session.apply(batch);
   const added = applied?.changes.find((c) => c.frame === p.frame)?.elements?.added[0];
@@ -830,11 +830,11 @@ async function wrapPicked(cx: ActionContext, name: 'Group' | 'Frame', auto: bool
 }
 
 function group(cx: ActionContext, name: 'Group' | 'Frame'): Promise<void> {
-  return grouping(() => wrapPicked(cx, name, false));
+  return grouping(cx, () => wrapPicked(cx, name, false));
 }
 
 function ungroup(cx: ActionContext): Promise<void> {
-  return grouping(() => ungroupPicked(cx));
+  return grouping(cx, () => ungroupPicked(cx));
 }
 
 async function ungroupPicked(cx: ActionContext): Promise<void> {
@@ -1347,7 +1347,7 @@ export function elementActions(): CanvasAction[] {
         const p = pickedOf(cx);
         return p !== null && cx.session.canvas.frame(p.frame).standalone;
       },
-      run: (cx) => grouping(() => addAutoLayout(cx)),
+      run: (cx) => grouping(cx, () => addAutoLayout(cx)),
     }),
     edits('element.removeAutoLayout', {
       label: 'Remove Auto Layout',

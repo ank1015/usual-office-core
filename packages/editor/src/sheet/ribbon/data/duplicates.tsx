@@ -13,13 +13,14 @@ import { openMessage } from './message.tsx';
 import { currentRegion, guessHeaders, lineName } from './region.ts';
 import { openDialog } from '../hosts.tsx';
 import { RibbonDialog } from '../RibbonDialog.tsx';
+import type { InScope } from '../../scope.ts';
 
 export function openRemoveDuplicates(
   editor: Editor,
   range = currentRegion(editor),
   tableHeaders?: boolean,
 ) {
-  openDialog((close) => (
+  openDialog(editor, (close) => (
     <RemoveDuplicatesDialog range={range} tableHeaders={tableHeaders} close={close} />
   ));
 }
@@ -70,6 +71,7 @@ function RemoveDuplicatesDialog({
     }
     close();
     openMessage(
+      editor,
       'Remove Duplicates',
       found === 0
         ? 'No duplicate values found.'
@@ -133,8 +135,9 @@ function RemoveDuplicatesDialog({
   );
 }
 
-const fail = () =>
+const fail = (scope: InScope) =>
   openMessage(
+    scope,
     'Flash Fill',
     "We looked at all the data next to your selection and didn't see a pattern for filling in values for you. To use Flash Fill, enter a couple of examples of the output you'd like to see, keep the active cell in the column you want filled in, and click the Flash Fill button again.",
   );
@@ -145,14 +148,14 @@ export function flashFill(editor: Editor) {
   const output = editor.selection.active.col;
   const from = Math.max(region.startCol, output - 6);
   const source = { ...region, startCol: from, endCol: output - 1 };
-  if (output <= region.startCol || source.endCol < source.startCol) return fail();
+  if (output <= region.startCol || source.endCol < source.startCol) return fail(editor);
   let writes;
   try {
     writes = editor.workbook.flashFillPreview(editor.sheet, source, output);
   } catch {
-    return fail();
+    return fail(editor);
   }
-  if (writes.length === 0) return fail();
+  if (writes.length === 0) return fail(editor);
   editor.apply({ type: 'flashFill', sheet: editor.sheet, source, outputColumn: output });
   editor.focusGrid();
 }

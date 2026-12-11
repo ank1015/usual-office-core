@@ -7,7 +7,7 @@ import type { LinkState, LinkValue } from '@usual-office/core';
 import { linkMime } from '../../dataLinks/clipboard.ts';
 import { type CanvasPlace, resolver } from '../../dataLinks/resolver.ts';
 import { showToast } from '../../editor/toast.tsx';
-import { hrefOf, parseRoute } from '../../route.ts';
+import { linkTo } from '../../host.tsx';
 import type { CanvasSession } from '../session.ts';
 import { newId } from '../stage/frames.ts';
 
@@ -33,15 +33,14 @@ export function elementAnchor(session: CanvasSession, place: CanvasPlace) {
   return made;
 }
 
-/** The canvas tab shown in this page, from its address. */
-export function shownTab(): string | undefined {
-  const route = parseRoute(window.location.hash);
-  return route.page === 'doc' ? route.id : undefined;
+/** The canvas tab `session` is shown as, from its editor's route. */
+export function shownTab(session: CanvasSession): string | undefined {
+  return session.host?.route.id;
 }
 
 /** Copy Link on the picked element. */
 export async function copyElementLink(session: CanvasSession, place: CanvasPlace): Promise<void> {
-  const tab = shownTab();
+  const tab = shownTab(session);
   if (!tab) return;
   const made = resolver.anchor(tab, place).then((link) => {
     const anchor = 'anchor' in link.at ? link.at.anchor : '';
@@ -58,12 +57,11 @@ export async function copyElementLink(session: CanvasSession, place: CanvasPlace
     // attributes, which would run here.
     const source = session.canvas.elementHtml(place.frame, place.element, { form: 'source' });
     const wrapped = `<div data-usual-office-link="${escapeAttribute(JSON.stringify(state))}">${source}</div>`;
-    const url = new URL(window.location.href);
-    url.hash = hrefOf({ page: 'doc', book: link.file, id: tab, at: anchor });
+    const url = linkTo(session.host, { book: link.file, id: tab, at: anchor });
     return {
       link,
       html: `<meta name="uo-clipboard" content="elements">${wrapped}`,
-      url: url.href,
+      url,
     };
   });
   const item: Record<string, Promise<Blob>> = {
@@ -80,9 +78,9 @@ export async function copyElementLink(session: CanvasSession, place: CanvasPlace
     try {
       await made;
     } catch (e) {
-      showToast(e instanceof Error ? e.message : "The link couldn't be copied.");
+      showToast(e instanceof Error ? e.message : "The link couldn't be copied.", session.editor);
       return;
     }
-    showToast("The link couldn't be copied.");
+    showToast("The link couldn't be copied.", session.editor);
   }
 }

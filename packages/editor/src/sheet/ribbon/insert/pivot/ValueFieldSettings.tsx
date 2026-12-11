@@ -36,7 +36,7 @@ export function openValueFieldSettings(editor: Editor, sheet: string, id: string
   const measure = pivot?.measures[index];
   if (pivot === undefined || measure === undefined) return;
   const fields = editor.workbook.pivotData(sheet, id).fields;
-  openDialog((close) => (
+  openDialog(editor, (close) => (
     <ValueFieldSettings
       close={close}
       sheet={sheet}
