@@ -386,6 +386,16 @@ export function fillCopy(editor: Editor, direction: Direction, fromNeighbor = fa
 }
 
 export const fillShortcuts: Shortcut[] = [
-  { keys: 'mod+d', run: (editor) => fillCopy(editor, 'down', true) },
-  { keys: 'mod+r', run: (editor) => fillCopy(editor, 'right', true) },
+  {
+    command: 'home.fill-down',
+    label: 'Fill Down',
+    keys: 'mod+d',
+    run: (editor) => fillCopy(editor, 'down', true),
+  },
+  {
+    command: 'home.fill-right',
+    label: 'Fill Right',
+    keys: 'mod+r',
+    run: (editor) => fillCopy(editor, 'right', true),
+  },
 ];

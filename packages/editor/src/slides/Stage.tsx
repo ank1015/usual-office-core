@@ -78,6 +78,7 @@ import type { SlidesBook } from './slidesBook.ts';
 import { type SlidesView, useView } from './view.ts';
 import { extensionEntries } from '../extensions/registry.ts';
 import type { EditorInstance } from '../host.tsx';
+import { slideKeyBlocked } from './shortcuts.ts';
 
 /** Room around the fitted slide, in CSS px. */
 const PAD = 32;
@@ -90,6 +91,14 @@ function arrangeKey(e: KeyboardEvent): 'front' | 'forward' | 'backward' | 'back'
   if (e.code === 'BracketLeft') return 'back';
   return undefined;
 }
+
+/** Arrange's commands, by the key's order. */
+const ARRANGE_IDS = {
+  front: 'home.bring-to-front',
+  forward: 'home.bring-forward',
+  backward: 'home.send-backward',
+  back: 'home.send-to-back',
+} as const;
 
 const glueOf = (s: Site | undefined) => s && { shape: s.shape, site: s.site };
 
@@ -1143,28 +1152,45 @@ export const Stage = memo(function Stage({ book, view }: { book: SlidesBook; vie
         : visible[(at + 1) % visible.length];
       if (next) view.set({ objects: [next.id] });
       done();
-    } else if (mod && e.shiftKey && selected.length && arrangeKey(e)) {
+    } else if (
+      mod &&
+      e.shiftKey &&
+      selected.length &&
+      arrangeKey(e) &&
+      !slideKeyBlocked(e, ARRANGE_IDS[arrangeKey(e) ?? 'front'])
+    ) {
       restack(book, view, arrangeKey(e) ?? 'front');
       done();
-    } else if (mod && e.shiftKey && e.code === 'KeyM') {
+    } else if (
+      mod &&
+      e.shiftKey &&
+      e.code === 'KeyM' &&
+      !slideKeyBlocked(e, 'insert.new-comment')
+    ) {
       newComment(book, view);
       done();
-    } else if (mod && !e.shiftKey && k.toLowerCase() === 'k' && linksAreBuiltIn(book)) {
+    } else if (
+      mod &&
+      !e.shiftKey &&
+      k.toLowerCase() === 'k' &&
+      linksAreBuiltIn(book) &&
+      !slideKeyBlocked(e, 'insert.link')
+    ) {
       openLink(book, view);
       done();
-    } else if (mod && k === 'F10') {
+    } else if (mod && k === 'F10' && !slideKeyBlocked(e, 'home.selection-pane')) {
       openSelectionPane(book, view);
       done();
-    } else if (mod && k.toLowerCase() === 'a') {
+    } else if (mod && k.toLowerCase() === 'a' && !slideKeyBlocked(e, 'home.select-all')) {
       view.set({ objects: objects.filter((o) => !o.hidden).map((o) => o.id) });
       done();
-    } else if (mod && k.toLowerCase() === 'd') {
+    } else if (mod && k.toLowerCase() === 'd' && !slideKeyBlocked(e, 'home.duplicate')) {
       duplicateObjects(book, view);
       done();
-    } else if (mod && k.toLowerCase() === 'c') {
+    } else if (mod && k.toLowerCase() === 'c' && !slideKeyBlocked(e, 'home.copy')) {
       copySelection(book, view);
       done();
-    } else if (mod && k.toLowerCase() === 'x') {
+    } else if (mod && k.toLowerCase() === 'x' && !slideKeyBlocked(e, 'home.cut')) {
       cutSelection(book, view);
       done();
     }

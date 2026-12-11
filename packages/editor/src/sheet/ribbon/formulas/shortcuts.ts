@@ -6,12 +6,34 @@ import { openInsertFunction } from './InsertFunction.tsx';
 import { openNameManager } from './definedNames.ts';
 
 export const formulasShortcuts: Shortcut[] = [
-  { keys: 'mod+`', run: (editor) => editor.setShowFormulas(!editor.showFormulas) },
-  { keys: 'f9', run: (editor) => editor.apply({ type: 'calculateWorkbook' }) },
   {
+    command: 'formulas.show-formulas',
+    label: 'Show Formulas',
+    keys: 'mod+`',
+    run: (editor) => editor.setShowFormulas(!editor.showFormulas),
+  },
+  {
+    command: 'formulas.calculate-workbook',
+    label: 'Calculate Workbook',
+    keys: 'f9',
+    run: (editor) => editor.apply({ type: 'calculateWorkbook' }),
+  },
+  {
+    command: 'formulas.calculate-sheet',
+    label: 'Calculate Sheet',
     keys: 'shift+f9',
     run: (editor) => editor.apply({ type: 'calculateSheet', sheet: editor.sheet }),
   },
-  { keys: 'shift+f3', run: (editor) => openInsertFunction(editor) },
-  { keys: 'mod+f3', run: (editor) => openNameManager(editor) },
+  {
+    command: 'formulas.insert-function',
+    label: 'Insert Function',
+    keys: 'shift+f3',
+    run: (editor) => openInsertFunction(editor),
+  },
+  {
+    command: 'formulas.name-manager',
+    label: 'Name Manager',
+    keys: 'mod+f3',
+    run: (editor) => openNameManager(editor),
+  },
 ];

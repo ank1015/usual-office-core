@@ -26,6 +26,8 @@ export function linksAreBuiltIn(at: InScope): boolean {
 
 export const linkShortcuts: Shortcut[] = [
   {
+    command: 'insert.link',
+    label: 'Link',
     keys: 'mod+k',
     run: (editor) => openInsertLink(editor),
     whileEditing: true,

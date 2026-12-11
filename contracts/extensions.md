@@ -14,6 +14,7 @@ export const crm = defineExtension({
   commands: { 'acme.crm.insertContact': (context) => void context.insertText('Ada Lovelace') },
   ribbon: [{ tab: 'insert', group: 'CRM', items: [{ label: 'Contact', command: 'acme.crm.insertContact' }] }],
   contextMenu: [{ when: 'docs.text', command: 'acme.crm.insertContact' }],
+  keys: [{ keys: 'Mod+Alt+J', command: 'acme.crm.insertContact' }],
   panels: [{ id: 'acme.crm.contacts', title: 'Contacts', render: (context) => <Contacts /> }],
   on: { selection: (selected, context) => {}, change: (change, context) => {} },
 });
@@ -21,15 +22,16 @@ export const crm = defineExtension({
 
 It is given to the editor as `<WorkbookEditor extensions={[crm]} />`, or as the embed's
 `extensions` option. `defineExtension` checks that every ribbon item, menu item and panel names
-a command or panel the extension has.
+a command or panel the extension has, and that its keys name its own commands and real keys.
 
-| Member        | What it adds                                                                                                                                                                                                         |
-| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `commands`    | Commands by ID: a function of the context, or `{ label?, run, enabled? }`. They appear in `commands.list()` with their extension's name.                                                                             |
+| Member        | What it adds                                                                                                                                                                                                                                                                                                                                                                                              |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `commands`    | Commands by ID: a function of the context, or `{ label?, run, enabled? }`. They appear in `commands.list()` with their extension's name.                                                                                                                                                                                                                                                                  |
 | `ribbon`      | Groups on a ribbon tab: an existing one (`insert`, any case) or a new tab of that name. Items run a command or open a panel; `icon` is an image or inline SVG, 20 px. `kinds` limits the group to some kinds of tab. |
-| `contextMenu` | Items in the context menus: `docs.text`, `sheets.cell`, `canvas.element`, `slides.object`; everywhere when `when` is absent.                                                                                         |
-| `panels`      | Panels opened beside the tab shown, by a ribbon item or `context.openPanel(id)`.                                                                                                                                     |
-| `on`          | Told when the selection changes (a `Selected`, as in `presence.schema.json`) or the workbook changes (`{ own, parts }`), while the editor is shown.                                                                  |
+| `keys`        | Keys for its commands (`{ keys, command, kinds? }`, below): its commands' own, unless the host's keymap says otherwise.                                                                                                                                                                                                                                                                                   |
+| `contextMenu` | Items in the context menus: `docs.text`, `sheets.cell`, `canvas.element`, `slides.object`; everywhere when `when` is absent.                                                                                                                                                                                                                                                                              |
+| `panels`      | Panels opened beside the tab shown, by a ribbon item or `context.openPanel(id)`.                                                                                                                                                                                                                                                                                                                          |
+| `on`          | Told when the selection changes (a `Selected`, as in `presence.schema.json`) or the workbook changes (`{ own, parts }`), while the editor is shown.                                                                                                                                                                                                                                                       |
 
 The context a command, panel or handler gets:
 
@@ -37,15 +39,59 @@ The context a command, panel or handler gets:
 | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `book`, `tab`, `kind`, `mode`         | The workbook's ID, the tab shown and its kind (`doc`, `sheet`, `canvas`, `slides`, `html`), and the editor's mode.                                                   |
 | `selection()`                         | What is selected now.                                                                                                                                                |
-| `commands`                            | `run(id)`, `list()`, `has(id)`: the ribbon's commands of the tab shown (`home.bold`) and every extension's.                                                          |
+| `commands`                            | `run(id)`, `list()`, `has(id)`: the ribbon's commands of the tab shown (`home.bold`), its keyboard shortcuts and every extension's, each listed with its keys now.   |
 | `openPanel(id)`, `closePanel()`       | One of the extensions' panels.                                                                                                                                       |
 | `toast(message)`                      | A short message at the editor's foot.                                                                                                                                |
 | `openLink(href)`, `navigate(address)` | Follows a web link as the host says; goes to another tab or place in the workbook.                                                                                   |
 | `insertText(text)`                    | Types at the selection as the person would: one undo step, tracked when suggesting. Answers whether the tab took it.                                                 |
 | `session`, `change()`                 | The open workbook, to read and to edit: `context.session.edit(context.change().document(tab, ops))`. The editors show the change; it is not one of their undo steps. |
 
-A ribbon command's ID is its tab and label in lower camel case: `home.bold`, `insert.table`.
-`commands.list()` gives the ones there are.
+A ribbon command's ID is its tab and label, in lower case with words joined by hyphens:
+`home.bold`, `insert.new-comment`. `commands.list()` gives the ones there are.
+
+## Keyboard shortcuts
+
+Every keyboard shortcut runs a command, and `commands.list()` gives each command's keys now
+(`keys: ['Mod+B']`). A shortcut that does what a ribbon control does is that control's command
+(`home.bold`, `insert.link`, `review.track-changes`); one no control has is named the same way,
+after the ribbon tab Office has it on or its group in Keyboard Shortcuts (`home.align-left`,
+`paragraphs.move-paragraph-up`, `navigation.cancel`, `formulas.calculate-sheet`). A canvas's
+commands are its own (`edit.undo`, `arrange.alignLeft`). Each kind of tab has its own keys, as
+Word, Excel and PowerPoint do, so `home.bold` is ⌘B in each but `home.center` is ⌘E in a
+document and ⌘⇧E in a sheet. Running a shortcut's command (`commands.run`) does what its keys
+do where the keyboard is; a ribbon control's runs the control.
+
+A host gives keys with `<WorkbookEditor keymap={[…]} />` (or the embed's `keymap` option); an
+extension with its `keys`. Each entry is `{ keys, command, kinds? }`:
+
+```ts
+<WorkbookEditor
+  keymap={[
+    { keys: 'Mod+Shift+B', command: 'home.bold' }, // Bold on ⌘⇧B / Ctrl+Shift+B, not ⌘B
+    { keys: [], command: 'home.italic' }, // Italic has no keys
+    { keys: 'Mod+K', command: null }, // ⌘K / Ctrl+K does nothing in the editor
+    { keys: 'F8', command: 'acme.crm.insertContact', kinds: ['doc'] },
+  ]}
+/>
+```
+
+- `keys` is a chord or several. A chord names physical keys, so it means the same on any
+  layout: modifiers `Mod` (⌘ on a Mac, Ctrl elsewhere), `Ctrl`, `Meta`, `Alt`, `Shift`, then a
+  letter, digit, key name (`Enter`, `F9`, `ArrowUp`, `Space`, `Equal`, `Slash`) or the character
+  a US keyboard types (`=`, `/`, `.`; `>` is `Shift+Period`).
+- A command the host gives keys to loses its own (in the kinds the entry is for); several entries
+  for one command add up. Keys given to a command are taken from whatever had them.
+- `command: null` frees keys: the editor does nothing with them, and the browser does what it
+  would (the page's own listeners still hear them).
+- Keys given to a command run it wherever in the editor they are pressed, except keys without
+  ⌘, Ctrl or Alt (other than function keys) while typing in a field.
+- An extension's keys are its commands' own; a host's keymap replaces them as any other's. They
+  take the place of a built-in shortcut's same keys.
+- `kinds` limits an entry to some kinds of tab (`doc`, `sheet`, `slides`, `canvas`; an HTML tab
+  is a `canvas`).
+
+The Keyboard Shortcuts dialog, the ribbon's tooltips, the menus and the search box's hint show
+the keys in effect.
 
 ## Built-ins a host may replace
 

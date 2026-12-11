@@ -281,7 +281,9 @@ export const Menubar = memo(function Menubar({
         className="cv-present"
         icon="canvas:present"
         label="Present"
-        shortcut={presentAction && shortcutOf(presentAction)}
+        shortcut={
+          presentAction && shortcutOf(presentAction, undefined, { session, source: 'menu' })
+        }
         size={28}
         onPointerDown={(e) => e.preventDefault()}
         onClick={present}
@@ -298,7 +300,7 @@ function RightToggle({ session }: { session: CanvasSession }) {
     <IconButton
       icon="canvas:panel-right"
       label="Right Sidebar"
-      shortcut={action && shortcutOf(action)}
+      shortcut={action && shortcutOf(action, undefined, { session, source: 'menu' })}
       size={28}
       pressed={pageRight}
       onPointerDown={(e) => e.preventDefault()}

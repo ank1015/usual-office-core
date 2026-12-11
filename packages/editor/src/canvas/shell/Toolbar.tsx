@@ -166,7 +166,9 @@ export const Toolbar = memo(function Toolbar({
         <IconButton
           icon="canvas:present"
           label="Present"
-          shortcut={presentAction && shortcutOf(presentAction)}
+          shortcut={
+            presentAction && shortcutOf(presentAction, undefined, { session, source: 'menu' })
+          }
           size={36}
           onPointerDown={(e) => e.preventDefault()}
           onClick={() => present(session)}

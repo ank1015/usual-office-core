@@ -212,6 +212,8 @@ function openActiveMenu(editor: Editor) {
 export const filterShortcuts: Shortcut[] = [
   // Excel's Ctrl+Shift+L puts a filter on, or takes it off.
   {
+    command: 'data.create-filter',
+    label: 'Create Filter',
     keys: 'mod+shift+l',
     run: (editor) => {
       toggleFilter(editor);
@@ -219,5 +221,10 @@ export const filterShortcuts: Shortcut[] = [
     },
   },
   // Ctrl+Alt+R opens the active column's filter menu.
-  { keys: ['mod+alt+r', 'mod+alt+®'], run: openActiveMenu },
+  {
+    command: 'data.open-column-filter',
+    label: 'Open the column filter',
+    keys: ['mod+alt+r', 'mod+alt+®'],
+    run: openActiveMenu,
+  },
 ];

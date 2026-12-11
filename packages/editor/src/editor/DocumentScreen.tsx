@@ -41,6 +41,7 @@ import { DialogHost } from './ribbon/hosts.tsx';
 import { Icon } from './ribbon/Icon.tsx';
 import { Tooltips } from './ribbon/Tooltips.tsx';
 import { displayChord, shortcutForLabel } from './shortcuts.ts';
+import { useKeymap } from '../keymap/keymap.ts';
 import { Toasts } from './toast.tsx';
 import '../ui/chrome.css';
 import '../ui/ribbon-shared.css';
@@ -199,15 +200,24 @@ export function DocumentScreen(props: {
     return () => shownTab.set(undefined);
   }, [shownTab, props.file.id]);
 
+  // The controls' shortcuts as the host's keymap has them: drawn again when it changes.
+  const keymap = useKeymap();
+  const keys = keymap.version();
   const ribbonEnv = useMemo<RibbonEnv>(
     () =>
       sheet
         ? {
             undo: () => sheetStore.current?.get().undo(),
             redo: () => sheetStore.current?.get().redo(),
+            keys,
           }
-        : { shortcutForLabel, displayChord, wordMenus: true },
-    [sheet],
+        : {
+            shortcutForLabel: (label: string) => shortcutForLabel(label, keymap),
+            displayChord,
+            wordMenus: true,
+            keys,
+          },
+    [sheet, keymap, keys],
   );
   const sheetSearch = useMemo(
     () => (sheet && sheetFrame && sheetChunk ? <sheetChunk.SheetSearch /> : undefined),

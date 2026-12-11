@@ -8,22 +8,47 @@ import { RibbonDialog } from '../../editor/ribbon/controls.tsx';
 import { openDialog } from '../../editor/ribbon/hosts.tsx';
 import type { EditorInstance } from '../../host.tsx';
 import { Icon } from '../../editor/ribbon/Icon.tsx';
-import { chordKeys, chordOf, shortcuts } from '../../editor/shortcuts.ts';
+import { chordKeys, documentKeyCommands } from '../../editor/shortcuts.ts';
+import { extensionsOf } from '../../extensions/registry.ts';
+import { physicalChord } from '../../keymap/chords.ts';
+import { keymapOf } from '../../keymap/keymap.ts';
 import { byId } from '../../shadow.ts';
 
 export type Row = { id: string; label: string; group: string; chords: string[][] };
 
-/** Every shortcut that has keys on this platform, by its group. */
-function rows(): Row[] {
-  return shortcuts.flatMap((entry) => {
-    const chords = chordOf(entry)
-      .split(' ')
-      .filter(Boolean)
-      .map((chord) => chordKeys(chord));
+/** Chords as key caps. */
+const caps = (keys: readonly string[]) => keys.map((chord) => chordKeys(physicalChord(chord)));
+
+/**
+ * Every shortcut that has keys now in the editor, by its group: the kind's own (a document's
+ * when it lists none), with the keys the host's keymap gives, then the commands the host and the
+ * extensions gave keys to.
+ */
+export function keymapRows(editor: EditorInstance): Row[] {
+  const keymap = keymapOf(editor);
+  const own = keymap.builtIns();
+  const listed = own.length > 0 ? own : documentKeyCommands();
+  const rows = listed.flatMap((command) => {
+    const chords = caps(keymap.rules().keysOf(command.id, command.keys));
     return chords.length === 0
       ? []
-      : [{ id: entry.id, label: entry.label, group: entry.group, chords }];
+      : [{ id: command.id, label: command.label, group: command.group, chords }];
   });
+  const known = new Set(listed.map((command) => command.id));
+  const commands = extensionsOf(editor).commands.list();
+  for (const id of keymap.rules().commands()) {
+    if (known.has(id)) continue;
+    const info = commands.find((command) => command.id === id);
+    const chords = caps(keymap.rules().keysOf(id));
+    if (chords.length === 0) continue;
+    rows.push({
+      id,
+      label: info?.label ?? id,
+      group: info?.extension !== undefined ? 'Extensions' : (info?.tab ?? 'Other'),
+      chords,
+    });
+  }
+  return rows;
 }
 
 function Keys({ chords }: { chords: string[][] }) {
@@ -59,11 +84,11 @@ function List({ shown }: { shown: Row[] }) {
 
 export function KeyboardShortcuts({
   close,
-  source = rows,
+  source,
 }: {
   close: () => void;
-  /** The shortcuts listed: the app's, or a canvas's commands (CANVAS-STAGE-033). */
-  source?: () => Row[];
+  /** The shortcuts listed: the editor's keymap's, or a canvas's commands (CANVAS-STAGE-033). */
+  source: () => Row[];
 }) {
   const all = source();
   const groups = [...new Set(all.map((r) => r.group))].toSorted((a, b) => a.localeCompare(b));
@@ -147,6 +172,9 @@ export function KeyboardShortcuts({
   );
 }
 
-export function openKeyboardShortcuts(editor: EditorInstance, source?: () => Row[]) {
-  openDialog((close) => <KeyboardShortcuts close={close} {...(source && { source })} />, editor);
+export function openKeyboardShortcuts(
+  editor: EditorInstance,
+  source: () => Row[] = () => keymapRows(editor),
+) {
+  openDialog((close) => <KeyboardShortcuts close={close} source={source} />, editor);
 }

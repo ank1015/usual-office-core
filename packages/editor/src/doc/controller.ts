@@ -32,6 +32,7 @@ import type { Editor, TravelPosition } from '../editor/editor.tsx';
 import { insertedSymbols, matchShortcut, type Shortcut } from '../editor/shortcuts.ts';
 import { setRibbonTab } from '../editor/ribbon/commands.ts';
 import type { EditorInstance } from '../host.tsx';
+import { keymapOf } from '../keymap/keymap.ts';
 import { moveParagraphs, moveRows, splitTable } from './shortcutEdits.ts';
 import { applyPreset, clearParagraphFormatting, formatParagraphs } from './paragraphCommands.ts';
 import { openApplyStyles, openStyles } from './StylePane.tsx';
@@ -1313,14 +1314,15 @@ export class DocController {
       case 'historyRedo':
         this.#editor?.redo();
         return;
+      // What the browser does for ⌘B, ⌘I and ⌘U, unless the host's keymap took them away.
       case 'formatBold':
-        this.actions.toggleMark('bold');
+        if (!this.#keyBlocked('home.bold')) this.actions.toggleMark('bold');
         return;
       case 'formatItalic':
-        this.actions.toggleMark('italic');
+        if (!this.#keyBlocked('home.italic')) this.actions.toggleMark('italic');
         return;
       case 'formatUnderline':
-        this.actions.toggleMark('underline');
+        if (!this.#keyBlocked('home.underline')) this.actions.toggleMark('underline');
         return;
       case 'insertFromPaste':
       case 'insertFromPasteAsQuotation': {
@@ -1624,6 +1626,11 @@ export class DocController {
     if (this.#editNumber !== before)
       this.#repeat = () => this.#on((d, s) => this.#shortcut(command, d, s));
     return true;
+  }
+
+  /** Whether the keys just pressed are the shortcut `id` no longer (the host's keymap). */
+  #keyBlocked(id: string): boolean {
+    return keymapOf(this.#host.editor).blocksPressed(id);
   }
 
   readonly #keyDown = (e: KeyboardEvent) => {

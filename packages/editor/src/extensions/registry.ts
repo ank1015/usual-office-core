@@ -19,9 +19,11 @@ import {
   sessionOf,
   useEditorInstance,
 } from '../host.tsx';
+import { keymapOf } from '../keymap/keymap.ts';
 import { selectionOf } from '../selection.ts';
 import { closePane as closeSheetPane, openPane as openSheetPane } from '../sheet/ribbon/hosts.tsx';
 import { BUILT_INS, type BuiltInName } from './builtIns.ts';
+import { commandId } from './commandId.ts';
 import type {
   CommandInfo,
   Commands,
@@ -39,18 +41,6 @@ export function installed(extensions: readonly Extension[] = []): readonly Exten
     ...BUILT_INS.map((extension) => byName.get(extension.name) ?? extension),
     ...extensions.filter((extension) => !builtIn.has(extension.name)),
   ];
-}
-
-/** A ribbon command's ID: its tab and label, as `home.bold` or `insert.new-comment`. */
-export function commandId(tab: string, label: string): string {
-  return `${slug(tab)}.${slug(label)}`;
-}
-
-function slug(text: string): string {
-  return text
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '');
 }
 
 class Extensions {
@@ -115,26 +105,61 @@ class Extensions {
         return true;
       }
       const ribbon = this.#ribbon().find((command) => command.id === id);
-      if (!ribbon || ribbon.disabled || !ribbon.run) return false;
-      ribbon.run();
-      return true;
+      if (ribbon && !ribbon.disabled && ribbon.run) {
+        ribbon.run();
+        return true;
+      }
+      // A shortcut of the kind shown that no control has: as its keys would.
+      const keymap = this.#keymap();
+      return keymap.builtIn(id) !== undefined && keymap.run(id);
     },
-    list: () => [
-      ...this.#ribbon().map(({ run: _run, ...info }) => info),
-      ...this.list.flatMap((extension) =>
-        Object.entries(extension.commands ?? {}).map(([id, command]): CommandInfo => ({
-          id,
-          label: (typeof command === 'function' ? undefined : command.label) ?? id,
-          disabled: typeof command !== 'function' && command.enabled?.(this.context()) === false,
-          extension: extension.name,
-        })),
-      ),
-    ],
-    has: (id) => this.command(id) !== undefined || this.#ribbon().some((c) => c.id === id),
+    list: () => {
+      const keymap = this.#keymap();
+      const ribbon = this.#ribbon().map(({ run: _run, ...info }): CommandInfo => ({
+        ...info,
+        keys: keymap.keysOf(info.id),
+      }));
+      const listed = new Set(ribbon.map((command) => command.id));
+      const keyed = keymap
+        .builtIns()
+        .filter((command) => {
+          if (listed.has(command.id)) return false;
+          listed.add(command.id);
+          return true;
+        })
+        .map((command): CommandInfo => ({
+          id: command.id,
+          label: command.label,
+          group: command.group,
+          disabled: false,
+          keys: keymap.keysOf(command.id),
+        }));
+      return [
+        ...ribbon,
+        ...keyed,
+        ...this.list.flatMap((extension) =>
+          Object.entries(extension.commands ?? {}).map(([id, command]): CommandInfo => ({
+            id,
+            label: (typeof command === 'function' ? undefined : command.label) ?? id,
+            disabled: typeof command !== 'function' && command.enabled?.(this.context()) === false,
+            keys: keymap.keysOf(id),
+            extension: extension.name,
+          })),
+        ),
+      ];
+    },
+    has: (id) =>
+      this.command(id) !== undefined ||
+      this.#ribbon().some((c) => c.id === id) ||
+      this.#keymap().builtIn(id) !== undefined,
   };
 
+  #keymap() {
+    return keymapOf(this.#instance());
+  }
+
   /** The ribbon's commands with their IDs; the first of an ID wins. */
-  #ribbon(): (CommandInfo & { run: (() => void) | undefined })[] {
+  #ribbon(): (Omit<CommandInfo, 'keys'> & { run: (() => void) | undefined })[] {
     const seen = new Set<string>();
     const commands = [];
     for (const command of allCommands(this.#instance())) {

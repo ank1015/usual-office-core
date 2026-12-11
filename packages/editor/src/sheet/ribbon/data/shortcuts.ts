@@ -6,8 +6,10 @@ import { hasDropdown, openValidationList } from '../../validation/validationList
 import { flashFill } from './duplicates.tsx';
 
 export const dataShortcuts: Shortcut[] = [
-  { keys: 'mod+e', run: flashFill },
+  { command: 'data.flash-fill', label: 'Flash Fill', keys: 'mod+e', run: flashFill },
   {
+    command: 'data.open-validation-list',
+    label: 'Open a validation list',
     keys: 'alt+arrowdown',
     when: (editor) => hasDropdown(editor, editor.selection.active),
     run: (editor) => openValidationList(editor, editor.selection.active),

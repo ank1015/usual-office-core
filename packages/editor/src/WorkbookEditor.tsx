@@ -40,6 +40,7 @@ import type { Route } from './route.ts';
 import { changesOf } from './extensions/changes.ts';
 import type { Commands, Extension, WorkbookChange } from './extensions/extension.ts';
 import { extensionsOf, installed } from './extensions/registry.ts';
+import { type KeyBinding, keymapOf } from './keymap/keymap.ts';
 import { selectionOf, type Selected } from './selection.ts';
 import { EditorShellSkeleton } from './ui/Skeleton.tsx';
 
@@ -60,6 +61,13 @@ export type WorkbookEditorProps = EditorEvents & {
   /** What the host adds (`defineExtension`); one with a built-in's name replaces it. Keep the
    * array the same between renders while it does not change. */
   extensions?: readonly Extension[];
+  /**
+   * Keys for commands, over the editor's own and the extensions': `{ keys: 'Mod+Shift+B',
+   * command: 'home.bold' }` gives Bold those keys in place of its own, `{ keys: [], command }`
+   * takes a command's keys away, and `{ keys: 'Mod+K', command: null }` frees keys. `kinds`
+   * limits one to some kinds of tab. `commands.list()` gives each command's keys now.
+   */
+  keymap?: readonly KeyBinding[];
   className?: string;
   ref?: Ref<WorkbookEditorHandle>;
 };
@@ -76,7 +84,8 @@ export type EditorEventMap = {
 export type WorkbookEditorHandle = {
   /** Moves the keyboard into the editor's content. */
   focus(): void;
-  /** Every command: the ribbon's of the tab shown (`home.bold`) and the extensions'. */
+  /** Every command: the ribbon's of the tab shown (`home.bold`), its kind's shortcuts and the
+   * extensions', each with its keys. */
   commands: Commands;
   /** Where the editor is in its workbook. */
   address(): Address;
@@ -134,6 +143,7 @@ export function WorkbookEditor({
   services,
   className,
   extensions,
+  keymap,
   ref,
   onTabChange,
   onOpenWorkbook,
@@ -224,6 +234,25 @@ export function WorkbookEditor({
   useLayoutEffect(() => {
     extensionsOf(instance).update(shownExtensions, host, kind);
   }, [instance, shownExtensions, host, kind]);
+  // The keys: the host's (by value: a host may give a new array each render) over the
+  // extensions' and each kind's own. Pressed anywhere in the editor, before its parts.
+  const keymapKey = JSON.stringify(keymap ?? []);
+  const hostKeys = useMemo(() => JSON.parse(keymapKey) as KeyBinding[], [keymapKey]);
+  const extensionKeys = useMemo(
+    () => shownExtensions.flatMap((extension) => extension.keys ?? []),
+    [shownExtensions],
+  );
+  const keys = keymapOf(instance);
+  keys.runCommand = (id) => extensionsOf(instance).commands.run(id);
+  useLayoutEffect(() => {
+    keys.update(hostKeys, extensionKeys, kind);
+  }, [keys, hostKeys, extensionKeys, kind]);
+  useEffect(() => {
+    const element = root.current;
+    if (!element) return;
+    element.addEventListener('keydown', keys.keyDown, true);
+    return () => element.removeEventListener('keydown', keys.keyDown, true);
+  }, [keys]);
   // Each extension is told of the selection and the workbook's changes.
   useEffect(() => {
     const registry = extensionsOf(instance);

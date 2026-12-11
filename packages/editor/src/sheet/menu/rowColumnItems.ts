@@ -94,6 +94,8 @@ function wholeLines(editor: Editor): Axis | undefined {
 
 export const rowColumnShortcuts: Shortcut[] = [
   {
+    command: 'home.insert-rows-or-columns',
+    label: 'Insert rows or columns',
     // Option changes the key a Mac reports: Option+= is ≠, Option+- is –.
     keys: ['mod+alt+=', 'mod+alt+≠', 'mod+alt++'],
     run: (editor) => {
@@ -102,6 +104,8 @@ export const rowColumnShortcuts: Shortcut[] = [
     },
   },
   {
+    command: 'home.delete-rows-or-columns',
+    label: 'Delete rows or columns',
     keys: ['mod+alt+-', 'mod+alt+–'],
     run: (editor) => {
       const axis = wholeLines(editor);

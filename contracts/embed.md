@@ -42,6 +42,7 @@ the policy allows.
 | `mode`                    | `'edit' \| 'suggest' \| 'comment' \| 'view'`.                                                                                                                                                                                              |
 | `chrome`                  | Which parts of the editor are shown (`extensions.md`).                                                                                                                                                                                     |
 | `extensions`              | Extensions (`extensions.md`). Not across `frame`.                                                                                                                                                                                          |
+| `keymap`                  | Keys for commands, over the editor's own (`extensions.md`, "Keyboard shortcuts"). Plain data: crosses to `frame`.                                                                                                                          |
 | `onChange`, `onSelection` | Told of changes to the workbook (`{ own, parts }`) and the selection (`presence.schema.json`'s `Selected`).                                                                                                                                |
 
 ## The handle

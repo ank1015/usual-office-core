@@ -9,7 +9,8 @@ import { useEditorFocus } from '../editor/editorFocus.ts';
 import { copied, fragmentText } from './clipboard.ts';
 import { useFileInfo } from '../editor/fileInfo.ts';
 import { isEventFor, useEditorInstance } from '../host.tsx';
-import { matchShortcut } from '../editor/shortcuts.ts';
+import { documentKeyCommands, matchShortcut } from '../editor/shortcuts.ts';
+import { keymapOf } from '../keymap/keymap.ts';
 import { openDialog } from '../editor/ribbon/hosts.tsx';
 import { stepZoom } from './zoom.ts';
 import { GoToDialog } from './ShortcutDialogs.tsx';
@@ -133,6 +134,8 @@ function useDocKeys() {
   const editor = useEditorInstance();
   const docState = useDocState();
   const finding = useFinding();
+  // Its shortcuts, as commands the editor lists and a host may give other keys.
+  useEffect(() => keymapOf(editor).provide('doc', { commands: documentKeyCommands }), [editor]);
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || !isEventFor(editor, event)) return;

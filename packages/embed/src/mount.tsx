@@ -77,6 +77,7 @@ export function mount(element: HTMLElement, options: EmbedOptions = {}): EmbedEd
         ...(options.mode && { mode: options.mode }),
         ...(options.chrome && { chrome: options.chrome }),
         ...(options.extensions && { extensions: options.extensions }),
+        ...(options.keymap && { keymap: options.keymap }),
         ref: (shown: WorkbookEditorHandle | null) => {
           if (!shown || handle) return;
           handle = shown;

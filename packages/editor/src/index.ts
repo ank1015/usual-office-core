@@ -35,6 +35,7 @@ export {
   type RibbonItem,
   type WorkbookChange,
 } from './extensions/extension.ts';
+export type { KeyBinding } from './keymap/keymap.ts';
 /** The built-in features as extensions, by name: give one of the same name to replace it. */
 export * as builtIns from './extensions/builtIns.ts';
 export { hrefOf, parseRoute, type Route } from './route.ts';

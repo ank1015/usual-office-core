@@ -51,13 +51,22 @@
 - `chrome` hides parts through data attributes on the root (`src/styles.css`); `services`
   (`fonts`, `openLink`, `print`, `linkTo`, `preferences`) are optional. Google Fonts download nothing unless
   the host passes `googleFonts()`.
-- Extensions (`src/extensions/`): a host's `defineExtension`s add commands, ribbon groups,
-  context menu items (`extensionEntries` in each kind's menu), panels and events, through
+- Extensions (`src/extensions/`): a host's `defineExtension`s add commands, ribbon groups, context
+  menu items (`extensionEntries` in each kind's menu), keys, panels and events, through
   `extensionsOf(editor)`. A built-in feature a host may replace (`builtIns.ts`: comments, find,
   version history, links, Show Changes) shows each entry point only while it is installed:
   `<BuiltIn name>` around a control, `useBuiltIn(name)` in a component, `isBuiltIn()` in a
   command or a menu, and the command itself refuses so its shortcut does nothing. A new entry
   point to one of those features is gated the same way.
+- Keyboard shortcuts are commands (`src/keymap/`, contract: `contracts/extensions.md`). Each kind
+  lists its own while shown (`keymapOf(editor).provide(kind, …)`: the document's table
+  `editor/shortcuts.ts`, the sheet's `Shortcut`s in `sheet/shortcuts.ts`, `slides/shortcuts.ts`,
+  the canvas's actions) and still matches its keys itself, but asks `keymapBlocks(event, id)`
+  (`matchShortcut`, `runShortcut` and `actions.match` do) before it runs one: a host's
+  `keymap` may have given the command other keys or the keys to another. A new shortcut gets a
+  command ID (a ribbon control's when it does the same: `home.bold`) and goes through that check.
+  Draw keys from the keymap (`useKeymap()`, `shortcutOf`, `keysOf`), never from a table alone.
+  Keys given to a command run on the editor's root before its parts (`Keymap.keyDown`).
 - Selection and presence: each kind publishes its live selection into its editor's store
   (`src/selection.ts`, from `doc/`, `sheet/`, `canvas/` and `slides/presence.tsx`); given a
   `presence` channel, the editor sends it with the author and tab (`src/presence/connect.ts`)

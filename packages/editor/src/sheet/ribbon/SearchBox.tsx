@@ -3,7 +3,6 @@ import { memo, useEffect, useRef } from 'react';
 
 import { setSearching } from '../../editor/ribbon/commands.ts';
 import { Icon } from '../../editor/ribbon/Icon.tsx';
-import { IS_MAC } from '../../editor/ribbon/menu.tsx';
 import {
   CommandSearchBox,
   rememberSearch,
@@ -15,6 +14,8 @@ import { openPanel, rememberQuery } from '../panels.ts';
 import { type CellMatch, EXCEL, findCells } from './commandSearch.ts';
 import { useOffRibbonCommands } from './offRibbonCommands.tsx';
 import { useEditorInstance } from '../../host.tsx';
+import { searchPlaceholder } from '../../editor/ribbon/SearchBox.tsx';
+import { useKeymap } from '../../keymap/keymap.ts';
 import { useBuiltIn } from '../../extensions/registry.ts';
 
 const MOST_CELLS = 5;
@@ -61,9 +62,10 @@ export const SearchBox = memo(function SearchBox() {
     editor.setSelection(single(match));
   }
 
+  const keymap = useKeymap();
   return (
     <CommandSearchBox
-      placeholder={`Search for tools, help, and more (${IS_MAC ? 'Option' : 'Alt'} + Q)`}
+      placeholder={searchPlaceholder(keymap)}
       keyTip="Q"
       includeDisabled
       altQ

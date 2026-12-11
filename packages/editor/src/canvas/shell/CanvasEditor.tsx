@@ -16,7 +16,14 @@ import { FocusExit } from '../../editor/FocusExit.tsx';
 import { isEventFor, useEditorInstance } from '../../host.tsx';
 import type { MenuEntry as AppEntry } from '../../editor/ribbon/menu.tsx';
 import type { TabFile } from '../../workbook/files.ts';
-import { actions, offInPage, type ActionContext, type ContextItem } from '../actions.ts';
+import {
+  actions,
+  canvasKeyCommands,
+  offInPage,
+  type ActionContext,
+  type ContextItem,
+} from '../actions.ts';
+import { keymapOf } from '../../keymap/keymap.ts';
 import { pageViewOf, usePageView } from '../page/pageView.ts';
 import { useCanvasView, type CanvasSession } from '../session.ts';
 import { toDesign } from '../stage/camera.ts';
@@ -242,6 +249,16 @@ export const CanvasEditor = memo(function CanvasEditor({
   // An HTML tab's Full Screen keeps the toolbar: the page and the toolbar alone (HTML-VIEW-005).
   const toolbar = !focus || (session.page && !presenting);
   useEffect(() => stage.setToolbar(toolbar), [stage, toolbar]);
+
+  // Its commands, which the editor lists and a host may give keys (keymap.ts).
+  useEffect(
+    () =>
+      keymapOf(instance).provide('canvas', {
+        commands: () => canvasKeyCommands(session),
+        run: (id) => actions.run(id, { session, source: 'key' }),
+      }),
+    [instance, session],
+  );
 
   // Keys (CANVAS-STAGE-033): the registry's commands; bare keys only with the keyboard in the
   // stage. Held keys (Space, Z, ⌥) change what a press does.

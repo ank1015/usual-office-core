@@ -73,5 +73,10 @@ export const COMMENT_KEYS = `${MOD}${MOD === '⌘' ? '⌥' : 'Alt+'}M`;
 
 export const commentShortcuts: Shortcut[] = [
   // ⌥M types µ on a Mac.
-  { keys: ['mod+alt+m', 'mod+alt+µ'], run: insertComment },
+  {
+    command: 'insert.new-comment',
+    label: 'New Comment',
+    keys: ['mod+alt+m', 'mod+alt+µ'],
+    run: insertComment,
+  },
 ];

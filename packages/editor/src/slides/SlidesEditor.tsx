@@ -1,5 +1,7 @@
 // Normal view (SLIDES-EDIT-001): the ribbon, then the thumbnails pane, the slide and the notes
 // pane. Undo and redo go through the tab's history.
+import { keymapOf } from '../keymap/keymap.ts';
+import { slideKeyBlocked, slidesKeyCommands } from './shortcuts.ts';
 import type { KeyboardEvent, RefObject } from 'react';
 import { memo, useEffect } from 'react';
 
@@ -62,6 +64,8 @@ export const SlidesEditor = memo(function SlidesEditor({
   // A pane belongs to this deck: it closes with the tab, in its own editor.
   const editor = useEditorInstance();
   useEffect(() => () => closePane(editor), [editor]);
+  // Its shortcuts, as commands the editor lists and a host may give other keys.
+  useEffect(() => keymapOf(editor).provide('slides', { commands: slidesKeyCommands }), [editor]);
   // Link fields follow their sheets (SLIDES-TAB-006).
   useLinkFields(book);
 
@@ -91,19 +95,24 @@ export const SlidesEditor = memo(function SlidesEditor({
     if (!mod || e.altKey) return;
     const k = e.key.toLowerCase();
     // Find is a built-in a host may replace (extensions/builtIns.ts): its keys are the host's then.
+    const finding = k === 'f' && !e.shiftKey ? 'home.find' : 'home.replace';
     if ((k === 'f' || k === 'h') && isBuiltIn(editor, 'usual-office.find')) {
+      if (slideKeyBlocked(e, finding)) return;
       e.preventDefault();
       view.set({ finding: (k === 'f' && !e.shiftKey) || book.viewing ? 'find' : 'replace' });
       return;
     }
-    if (k === 'p' && !e.shiftKey) {
+    if (k === 'p' && !e.shiftKey && !slideKeyBlocked(e, 'file.print')) {
       // ⌘P: Print full page slides (SLIDES-TAB-005).
       e.preventDefault();
       e.stopPropagation();
       fileInfo?.slidesExport?.print();
       return;
     }
-    if (k === 'z' || k === 'y') {
+    if (
+      (k === 'z' || k === 'y') &&
+      !slideKeyBlocked(e, k === 'y' || e.shiftKey ? 'home.redo' : 'home.undo')
+    ) {
       e.preventDefault();
       if (!book.viewing) travel(book, view, !(k === 'y' || e.shiftKey));
     }

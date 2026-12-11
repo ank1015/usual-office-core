@@ -8,6 +8,8 @@ export type RibbonEnv = {
   wordMenus?: boolean | undefined;
   undo?: (() => void) | undefined;
   redo?: (() => void) | undefined;
+  /** The keymap's version: the controls are drawn again when it changes. */
+  keys?: number | undefined;
 };
 
 export const RibbonEnvContext = createContext<RibbonEnv>({
