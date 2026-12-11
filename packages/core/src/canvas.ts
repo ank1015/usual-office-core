@@ -1,6 +1,7 @@
 // The canvas engine (spec/canvas): one `Canvas` handle per canvas tab, its operations applied
 // in atomic batches with a context, and its reads.
 
+import { assetBytes, registerAssetHasher } from './assets.ts';
 import { call } from './errors.ts';
 import {
   consumeCheckpointDelta,
@@ -11,7 +12,37 @@ import {
 import { opsToJsonWithBinaries, packBinaries, parseJson, toJson } from './json.ts';
 import { instrument } from './boundaryPerf.ts';
 export { CoreError } from './errors.ts';
-import { Canvas as WasmCanvas } from '../wasm/usual_wasm.js';
+import initCanvas, {
+  initSync as initCanvasSync,
+  Canvas as WasmCanvas,
+  hashAsset as wasmCanvasHashAsset,
+} from '../wasm-canvas/usual_wasm_canvas.js';
+
+let canvasLoading: Promise<void> | undefined;
+let canvasLoaded = false;
+
+/** Lazily fetches and instantiates `usual_wasm_canvas_bg.wasm` once (for canvas & HTML tabs). */
+export function loadCanvas(): Promise<void> {
+  if (canvasLoaded) return Promise.resolve();
+  canvasLoading ??= initCanvas().then(() => {
+    canvasLoaded = true;
+    registerAssetHasher(wasmCanvasHashAsset);
+  });
+  return canvasLoading;
+}
+
+/** Synchronously instantiates `usual_wasm_canvas_bg.wasm` (used in Node/Vitest and custom hosts). */
+export function loadCanvasSync(wasm: BufferSource | WebAssembly.Module): void {
+  initCanvasSync({ module: wasm });
+  canvasLoaded = true;
+  canvasLoading = Promise.resolve();
+  registerAssetHasher(wasmCanvasHashAsset);
+}
+
+/** Returns whether the lazy canvas engine WASM module has been loaded. */
+export function isCanvasLoaded(): boolean {
+  return canvasLoaded;
+}
 
 // The opt-in boundary profiler (`boundaryPerf.ts`): Vite folds this away in ordinary builds.
 declare const UOC_BOUNDARY_PERF: boolean;
@@ -94,7 +125,7 @@ import type {
   CanvasLayerEntry as LayerEntry,
   CanvasVersionEntry as VersionEntry,
   CanvasVersionHtmlOptions as VersionHtmlOptions,
-} from '../wasm/usual_wasm.js';
+} from '../wasm-canvas/usual_wasm_canvas.js';
 
 export type {
   CanvasAncestor as Ancestor,
@@ -188,7 +219,7 @@ export type {
   CanvasTokensQuery as TokensQuery,
   CanvasTokenUsage as TokenUsage,
   CanvasVersionEntry as VersionEntry,
-} from '../wasm/usual_wasm.js';
+} from '../wasm-canvas/usual_wasm_canvas.js';
 
 /** A component definition; a component without code has `code: null`. */
 export type ComponentDef = Omit<CanvasComponentDef, 'code'> & { code: CodeLink | null };
@@ -412,7 +443,7 @@ export class Canvas implements Disposable {
 
   /** Applies one operation, or an array as one atomic batch. Apply `reverse` to undo it. */
   apply(input: Op | Op[], context: Context): Applied {
-    const { json, data, lengths } = opsToJsonWithBinaries(input);
+    const { json, data, lengths } = opsToJsonWithBinaries(input, assetBytes);
     const cx = JSON.stringify(context);
     return applied(
       call(() => this.#inner.apply(json, data, lengths, cx)),
@@ -422,7 +453,7 @@ export class Canvas implements Disposable {
 
   /** Runs a batch as `apply` would and undoes it: what it would change, or why it is refused. */
   check(input: Op | Op[], context: Context): Checked {
-    const { json, data, lengths } = opsToJsonWithBinaries(input);
+    const { json, data, lengths } = opsToJsonWithBinaries(input, assetBytes);
     const cx = JSON.stringify(context);
     return read(() => this.#inner.check(json, data, lengths, cx));
   }

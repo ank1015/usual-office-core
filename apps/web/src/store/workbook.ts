@@ -9,6 +9,7 @@ import {
   clearPageAssets,
   Document,
   evictPageAssets,
+  loadDocs,
 } from '@usual-office/core';
 import type {
   Accepted,
@@ -31,10 +32,10 @@ import {
   type Tab,
   type Time,
 } from '@usual-office/core/book';
-import { Canvas, type Op as CanvasOp } from '@usual-office/core/canvas';
+import { Canvas, loadCanvas, type Op as CanvasOp } from '@usual-office/core/canvas';
 import { WorkbookCopy } from '@usual-office/core/copy';
-import { Access, Workbook } from '@usual-office/core/sheets';
-import { Deck, type Op as SlidesOp } from '@usual-office/core/slides';
+import { Access, loadSheets, Workbook } from '@usual-office/core/sheets';
+import { Deck, loadSlides, type Op as SlidesOp } from '@usual-office/core/slides';
 
 import { withEdit } from '../doc/changes/history.ts';
 import { revokeImageUrls } from '../image.ts';
@@ -831,6 +832,7 @@ export class OpenWorkbook {
     tab: string,
     attach: (model: Document) => DocumentEngine = (model) => model,
   ): Promise<OpenedTab<Document> | undefined> {
+    await loadDocs();
     let opened: OpenedTab<Document> | undefined;
     let initialJson: string | undefined;
     await this.#open(
@@ -877,6 +879,7 @@ export class OpenWorkbook {
     attach: (canvas: Canvas) => CanvasEngine = (canvas) => canvas,
     { loading = false }: { loading?: boolean } = {},
   ): Promise<OpenedTab<Canvas> | undefined> {
+    await loadCanvas();
     let opened: OpenedTab<Canvas> | undefined;
     await this.#open(
       tab,
@@ -903,6 +906,7 @@ export class OpenWorkbook {
     tab: string,
     attach: (deck: Deck) => SlidesEngine = slidesEngine,
   ): Promise<OpenedTab<Deck> | undefined> {
+    await loadSlides();
     let opened: OpenedTab<Deck> | undefined;
     await this.#open(
       tab,
@@ -1050,7 +1054,10 @@ export class OpenWorkbook {
   }
 
   async #load(): Promise<LoadedGrids | undefined> {
-    const cp = await this.session.checkpoint('sheets', { versions: true });
+    const [cp] = await Promise.all([
+      this.session.checkpoint('sheets', { versions: true }),
+      loadSheets(),
+    ]);
     if (!cp) return undefined;
     let model: Workbook;
     if (cp.manifest) {

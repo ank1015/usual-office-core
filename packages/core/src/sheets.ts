@@ -1,3 +1,11 @@
+import {
+  assetBytes,
+  lendMissingAssets,
+  lendNamedAssets,
+  mirrorHeldAssets,
+  putPageAsset,
+  registerAssetHasher,
+} from './assets.ts';
 import { call, CoreError } from './errors.ts';
 export { CoreError } from './errors.ts';
 import {
@@ -15,8 +23,9 @@ import { decodeCompactCells, layoutParentOf, patchCells } from './sheetCells.ts'
 export { layoutParentOf };
 import { parseJson, toJson } from './json.ts';
 import { instrument, measure } from './boundaryPerf.ts';
-import {
-  assetBytes as wasmAssetBytes,
+import initSheets, {
+  initSync as initSheetsSync,
+  hashAsset as wasmSheetsHashAsset,
   cellStyleCatalog as rawCellStyleCatalog,
   changeDecimals as rawChangeDecimals,
   fileVersion,
@@ -35,7 +44,33 @@ import {
   transposeFormula as rawTransposeFormula,
   SheetAccess as WasmAccess,
   Workbook as WasmWorkbook,
-} from '../wasm/usual_wasm.js';
+} from '../wasm-sheets/usual_wasm_sheets.js';
+
+let sheetsLoading: Promise<void> | undefined;
+let sheetsLoaded = false;
+
+/** Lazily fetches and instantiates `usual_wasm_sheets_bg.wasm` once (for sheet tabs). */
+export function loadSheets(): Promise<void> {
+  if (sheetsLoaded) return Promise.resolve();
+  sheetsLoading ??= initSheets().then(() => {
+    sheetsLoaded = true;
+    registerAssetHasher(wasmSheetsHashAsset);
+  });
+  return sheetsLoading;
+}
+
+/** Synchronously instantiates `usual_wasm_sheets_bg.wasm` (used in Node/Vitest and custom hosts). */
+export function loadSheetsSync(wasm: BufferSource | WebAssembly.Module): void {
+  initSheetsSync({ module: wasm });
+  sheetsLoaded = true;
+  sheetsLoading = Promise.resolve();
+  registerAssetHasher(wasmSheetsHashAsset);
+}
+
+/** Returns whether the lazy spreadsheet engine WASM module has been loaded. */
+export function isSheetsLoaded(): boolean {
+  return sheetsLoaded;
+}
 
 // The opt-in boundary profiler (`boundaryPerf.ts`): Vite folds this away in ordinary builds.
 declare const UOC_BOUNDARY_PERF: boolean;
@@ -163,7 +198,7 @@ import type {
   SheetRangeRead as RangeRead,
   SheetSheetSummary as SheetSummary,
   SheetSummarized as Summarized,
-} from '../wasm/usual_wasm.js';
+} from '../wasm-sheets/usual_wasm_sheets.js';
 
 export type {
   SheetAllowedAction as AllowedAction,
@@ -391,7 +426,7 @@ export type {
   SheetValidationMessage as ValidationMessage,
   SheetValidationOperator as ValidationOperator,
   SheetValidationRangeSource as ValidationRangeSource,
-} from '../wasm/usual_wasm.js';
+} from '../wasm-sheets/usual_wasm_sheets.js';
 
 /** Creates an Excel sheet/range password verifier with a fresh 128-bit salt. */
 export function protectionHash(password: string): PasswordHash {
@@ -451,11 +486,18 @@ export class Access implements Disposable {
 
 export class Workbook implements Disposable {
   #inner: WasmWorkbook;
+  #lentAssets: Set<string>;
   /** The sheet whose cells `openCells` keeps in step, and its cells as last read. */
   #open: { sheet: string; cells: CellView[] } | undefined;
 
-  private constructor(inner: WasmWorkbook) {
+  private constructor(inner: WasmWorkbook, syncAssets = false) {
     this.#inner = inner;
+    if (syncAssets) {
+      this.#lentAssets = mirrorHeldAssets(inner);
+      lendMissingAssets(inner, this.#lentAssets);
+    } else {
+      this.#lentAssets = new Set();
+    }
   }
 
   /** A new workbook, with one empty sheet. */
@@ -465,17 +507,24 @@ export class Workbook implements Disposable {
 
   /** The workbook a native snapshot holds. */
   static fromJson(json: string): Workbook {
-    return new Workbook(call(() => WasmWorkbook.fromJson(json))).#clocked();
+    return new Workbook(
+      call(() => WasmWorkbook.fromJson(json)),
+      true,
+    ).#clocked();
   }
 
   static fromCheckpointPacked(bytes: Uint8Array): Workbook {
-    return new Workbook(call(() => WasmWorkbook.fromCheckpointPacked(bytes))).#clocked();
+    return new Workbook(
+      call(() => WasmWorkbook.fromCheckpointPacked(bytes)),
+      true,
+    ).#clocked();
   }
 
   static fromCheckpoint(manifest: Uint8Array, chunks: ChunkSource): Workbook {
     const { keys, data, lengths } = packChunks(chunks);
     return new Workbook(
       call(() => WasmWorkbook.fromCheckpoint(manifest, keys, data, lengths)),
+      true,
     ).#clocked();
   }
 
@@ -491,7 +540,7 @@ export class Workbook implements Disposable {
     const packed = this.#inner.checkpointPacked();
     const assets: [string, Uint8Array][] = [];
     for (const id of this.assetIds()) {
-      const bytes = wasmAssetBytes(id);
+      const bytes = assetBytes(id) ?? this.#inner.assetBytes(id);
       if (bytes) assets.push([id, bytes]);
     }
     return ioWorkbookToXlsx(packed, assets);
@@ -544,6 +593,7 @@ export class Workbook implements Disposable {
       );
     }
     const ops = toJson(Array.isArray(input) ? input : [input]);
+    lendNamedAssets(this.#inner, ops, this.#lentAssets);
     return readJson<Applied>(() => this.#inner.applyBatch(ops, unixMs, offset, change));
   }
 
@@ -558,7 +608,9 @@ export class Workbook implements Disposable {
       return { id: c.id, unixMs, utcOffsetMinutes, ops: c.ops };
     });
     this.#open = undefined;
-    call(() => this.#inner.applyAccepted(toJson(payload)));
+    const json = toJson(payload);
+    lendNamedAssets(this.#inner, json, this.#lentAssets);
+    call(() => this.#inner.applyAccepted(json));
   }
 
   /**
@@ -644,6 +696,7 @@ export class Workbook implements Disposable {
     }
     const previousChange = this.#inner.lastChange();
     const ops = toJson(Array.isArray(input) ? input : [input]);
+    lendNamedAssets(this.#inner, ops, this.#lentAssets);
     const res = readJson<Summarized>(() =>
       this.#inner.applySummarized(ops, undo, unixMs, offset, change),
     );
@@ -1188,7 +1241,10 @@ export class Workbook implements Disposable {
   }
   /** Keeps a picture's bytes for this workbook and the page; see `addAsset`. */
   addAsset(bytes: Uint8Array, format: SheetImageFormat): string {
-    return call(() => this.#inner.addAsset(bytes, format));
+    const id = call(() => this.#inner.addAsset(bytes, format));
+    putPageAsset(id, bytes);
+    this.#lentAssets.add(id);
+    return id;
   }
   /** The asset IDs its pictures name. */
   assetIds(): string[] {

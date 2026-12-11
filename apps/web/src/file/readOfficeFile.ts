@@ -1,4 +1,4 @@
-import { addAsset } from '@usual-office/core';
+import { addAsset, loadBook } from '@usual-office/core';
 import type { ImportMessage, ImportResult } from './import.worker.ts';
 import { isWorkbookFile, openWorkbook } from './workbookFile.ts';
 
@@ -16,7 +16,10 @@ export async function readOfficeFile(file: File, progress?: (stage: string) => v
     });
     // The pictures' bytes came from the worker: this page keeps them, and saving the content
     // that names them stores them (CHANGE-ASSET-002).
-    for (const [, bytes] of result?.assets ?? []) addAsset(bytes);
+    if (result?.assets?.length) {
+      await loadBook();
+      for (const [, bytes] of result.assets) addAsset(bytes);
+    }
     return result && { content: result.content, note: result.note };
   } finally {
     worker.terminate();

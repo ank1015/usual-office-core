@@ -1,15 +1,16 @@
 import { addAsset, assetBytes, loadIo, namedAssets } from '@usual-office/core';
 import type { CanvasAsset, Content } from '@usual-office/core/backend';
-import type { Part, Tab } from '@usual-office/core/book';
-import { Canvas } from '@usual-office/core/canvas';
+import { loadBook, type Part, type Tab } from '@usual-office/core/book';
+import { Canvas, loadCanvas } from '@usual-office/core/canvas';
 import {
   Access,
+  loadSheets,
   Workbook,
   type Chart,
   type Op as SheetOp,
   type SummaryItem,
 } from '@usual-office/core/sheets';
-import { Deck } from '@usual-office/core/slides';
+import { Deck, loadSlides } from '@usual-office/core/slides';
 
 import { base64 } from './image.ts';
 import { noteAdded } from './store/addedTab.ts';
@@ -422,7 +423,8 @@ export function bookKind(record: Pick<FileRecord, 'kind' | 'sheet'>): Tab['kind'
 
 /** A slides tab's native file with its assets' bytes, from its record and the asset store. */
 async function slidesFileOf(tab: FileRecord): Promise<string> {
-  using deck = Deck.fromJson(tab.content, await readCanvasAssets(tab));
+  const [, assets] = await Promise.all([loadSlides(), readCanvasAssets(tab)]);
+  using deck = Deck.fromJson(tab.content, assets);
   return deck.toJson();
 }
 
@@ -439,7 +441,8 @@ export function slidesRecordsOf(deck: Deck) {
 
 /** A canvas tab's native file with its assets' bytes, from its record and the asset store. */
 async function canvasFileOf(tab: FileRecord): Promise<string> {
-  using canvas = Canvas.fromJson(tab.content, await readCanvasAssets(tab));
+  const [, assets] = await Promise.all([loadCanvas(), readCanvasAssets(tab)]);
+  using canvas = Canvas.fromJson(tab.content, assets);
   return canvas.toJson();
 }
 
@@ -537,7 +540,11 @@ export function pictureBytes(json: readonly string[]): Record<string, string> {
 }
 
 /** A new workbook from a workbook file, with its links pointed at its own tabs. */
-export function openWorkbookFile(file: WorkbookFile) {
+export async function openWorkbookFile(file: WorkbookFile) {
+  const loaders: Promise<void>[] = [loadBook()];
+  if (file.tabs.some((t) => canvasKind(t.kind))) loaders.push(loadCanvas());
+  if (file.tabs.some((t) => slidesKind(t.kind))) loaders.push(loadSlides());
+  await Promise.all(loaders);
   for (const [asset, text] of Object.entries(file.assets ?? {})) {
     const bytes = Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
     if (addAsset(bytes) !== asset) throw new Error('A picture in the file is not its bytes.');
@@ -587,6 +594,7 @@ export async function importExcelWorkbook(
   note?: string,
   destination?: string,
 ) {
+  await Promise.all([loadBook(), loadSheets()]);
   using imported = Workbook.fromJson(content);
   const ids = new Set(imported.sheets().map((s) => s.id));
   const makeTabs = (
@@ -1410,12 +1418,13 @@ export async function readCanvasAssets(
   return out;
 }
 
-export function addSheet(
+export async function addSheet(
   book: string,
   pasted?: string,
   before?: string,
   move?: { chart: Chart; name: string },
 ) {
+  await loadSheets();
   const adding = editWorkbook(book, (docs, put, _remove, snapshot, grid) => {
     let n = 1;
     while (hasName(docs, 'Sheet' + n)) n++;

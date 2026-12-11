@@ -9,17 +9,18 @@ import './styles.css';
 const root = document.getElementById('root');
 if (root === null) throw new Error('index.html has no #root');
 
-const warmCore = () => void import('@usual-office/core').then((m) => m.loadCore());
+const warmBook = () => void import('@usual-office/core/book').then((m) => m.loadBook());
 
-// On direct editor routes, fetch/compile WASM immediately in parallel with chunks & IDB.
-// On Home (`#/`), defer WASM loading until after Home's first paint (or eager hover/focus).
+// On direct editor routes, fetch/compile tiny wasm-book immediately in parallel with chunks & IDB;
+// the active tab's content engine WASM is loaded lazily by FilePage / chunks.
+// On Home (`#/`), defer tiny wasm-book until after Home's first paint (or hover/focus).
 const initialRoute = parseRoute(window.location.hash);
 if (initialRoute.page !== 'workspace') {
-  warmCore();
+  warmBook();
 } else if (typeof requestIdleCallback === 'function') {
-  requestIdleCallback(warmCore, { timeout: 1500 });
+  requestIdleCallback(warmBook, { timeout: 1500 });
 } else {
-  setTimeout(warmCore, 0);
+  setTimeout(warmBook, 0);
 }
 
 createRoot(root).render(

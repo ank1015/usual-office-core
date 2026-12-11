@@ -1,10 +1,7 @@
-import init, {
-  initSync,
+import initDocs, {
+  initSync as initDocsSync,
   Document as WasmDocument,
-  addAsset as wasmAddAsset,
-  assetBytes as wasmAssetBytes,
-  evictPageAssets as wasmEvictPageAssets,
-  clearPageAssets as wasmClearPageAssets,
+  hashAsset as wasmDocsHashAsset,
   type Doc,
   type DocRange,
   type DocStyle,
@@ -18,7 +15,21 @@ import init, {
   type CommentThread,
   type ImageFormat,
   type ViewChanges,
-} from '../wasm/usual_wasm.js';
+} from '../wasm-docs/usual_wasm_docs.js';
+import {
+  addAsset,
+  assetBytes,
+  clearPageAssets,
+  evictPageAssets,
+  lendMissingAssets,
+  lendNamedAssets,
+  mirrorHeldAssets,
+  namedAssets,
+  pageAssets,
+  putPageAsset,
+  registerAssetHasher,
+} from './assets.ts';
+import { isBookLoaded, loadBook, loadBookSync } from './book.ts';
 import {
   consumeCheckpointDelta,
   packChunks,
@@ -35,14 +46,25 @@ import {
   isIoLoaded,
   loadIo,
   loadIoSync,
-  registerIoAssetSink,
   snapshotFromDocx as ioSnapshotFromDocx,
   type DocxLeftOut,
   type DocxRead,
 } from './io.ts';
 import { parseJson, toJson } from './json.ts';
-registerIoAssetSink((bytes) => wasmAddAsset(bytes, undefined));
-export { isIoLoaded, loadIo, loadIoSync };
+export {
+  addAsset,
+  assetBytes,
+  clearPageAssets,
+  evictPageAssets,
+  isBookLoaded,
+  isIoLoaded,
+  loadBook,
+  loadBookSync,
+  loadIo,
+  loadIoSync,
+  namedAssets,
+  pageAssets,
+};
 export type { CheckpointDelta, ChunkSource, DocxLeftOut, DocxRead };
 export type {
   LinkReference,
@@ -137,7 +159,7 @@ export type {
   NotePlacement,
   Op,
   VerticalAlign,
-} from '../wasm/usual_wasm.js';
+} from '../wasm-docs/usual_wasm_docs.js';
 // Vite folds this branch away in ordinary builds, including the timing wrappers.
 declare const UOC_BOUNDARY_PERF: boolean;
 const perf = typeof UOC_BOUNDARY_PERF !== 'undefined' && UOC_BOUNDARY_PERF;
@@ -146,28 +168,59 @@ if (perf) instrument(WasmDocument);
 const createDocument = perf ? measure('new', () => new WasmDocument(), true) : undefined;
 const importSnapshot = perf ? measure('snapshotFromDocx', ioSnapshotFromDocx) : ioSnapshotFromDocx;
 const importDocx = perf ? measure('docFromDocx', ioDocFromDocx) : ioDocFromDocx;
-let loading: Promise<void> | undefined;
 
-/**
- * Loads the engine, in a browser: from the `.wasm` file beside this module, once. Everything
- * else here needs it to have finished.
- */
-export function loadCore(): Promise<void> {
-  loading ??= init().then(() => undefined);
-  return loading;
+let docsLoading: Promise<void> | undefined;
+let docsLoaded = false;
+
+/** Lazily fetches and instantiates `usual_wasm_docs_bg.wasm` once (for document tabs). */
+export function loadDocs(): Promise<void> {
+  if (docsLoaded) return Promise.resolve();
+  docsLoading ??= initDocs().then(() => {
+    docsLoaded = true;
+    registerAssetHasher(wasmDocsHashAsset);
+  });
+  return docsLoading;
+}
+
+/** Synchronously instantiates `usual_wasm_docs_bg.wasm` (used in Node/Vitest and custom hosts). */
+export function loadDocsSync(wasm: BufferSource | WebAssembly.Module): void {
+  initDocsSync({ module: wasm });
+  docsLoaded = true;
+  docsLoading = Promise.resolve();
+  registerAssetHasher(wasmDocsHashAsset);
+}
+
+/** Returns whether the lazy document engine WASM module has been loaded. */
+export function isDocsLoaded(): boolean {
+  return docsLoaded;
 }
 
 /**
- * Loads the engine at once, from its bytes (Node, where there is nothing to fetch) or its
- * compiled module (an embedding environment that provides a compiled module).
+ * Loads the lightweight book-structure WASM module (`usual_wasm_book_bg.wasm`).
+ * Individual content engines are loaded lazily via `loadDocs()`, `loadSheets()`, `loadCanvas()`,
+ * and `loadSlides()`, or all together via `loadAllEngines()`.
  */
-export function loadCoreSync(wasm: BufferSource | WebAssembly.Module): void {
-  initSync({ module: wasm });
-  loading = Promise.resolve();
+export function loadCore(): Promise<void> {
+  return loadBook();
+}
+
+/** Loads the book-structure module and all four content-engine WASM modules in parallel. */
+export async function loadAllEngines(): Promise<void> {
+  const [sheets, canvas, slides] = await Promise.all([
+    import('./sheets.ts'),
+    import('./canvas.ts'),
+    import('./slides.ts'),
+  ]);
+  await Promise.all([
+    loadBook(),
+    loadDocs(),
+    sheets.loadSheets(),
+    canvas.loadCanvas(),
+    slides.loadSlides(),
+  ]);
 }
 
 export { CoreError } from './errors.ts';
-export { Workbook } from './sheets.ts';
 
 /** The paragraph-only editor and scripts skip table and TOC blocks. */
 export function bodyParagraphs(blocks: readonly (DocBlock | Paragraph)[]): Paragraph[] {
@@ -176,49 +229,6 @@ export function bodyParagraphs(blocks: readonly (DocBlock | Paragraph)[]): Parag
     if (block.kind !== 'paragraph') return [];
     const { kind: _kind, ...paragraph } = block;
     return [paragraph];
-  });
-}
-
-/**
- * Keeps a picture's bytes for this page and returns their asset ID (CHANGE-ASSET-001): the
- * lowercase hex SHA-256 of the bytes. An operation that inserts a picture names only the asset,
- * so its bytes are added first. With a format, the bytes must be an image of it, up to 4 MB.
- */
-export function addAsset(bytes: Uint8Array, format?: ImageFormat): string {
-  return call(() => wasmAddAsset(bytes, format));
-}
-
-/** The bytes of an asset this page was given, if it was. */
-export function assetBytes(asset: string): Uint8Array<ArrayBuffer> | undefined {
-  return wasmAssetBytes(asset) as Uint8Array<ArrayBuffer> | undefined;
-}
-
-/** Evicts all page-cached assets whose IDs are not in `keepIds`. Returns the number evicted. */
-export function evictPageAssets(keepIds: readonly string[]): number {
-  return wasmEvictPageAssets([...keepIds]);
-}
-
-/** Clears all page-cached assets. Returns the number cleared. */
-export function clearPageAssets(): number {
-  return wasmClearPageAssets();
-}
-
-// Also in JSON written as a string within it, as an operation may carry a whole file.
-const NAMED_ASSET = /\\?"asset\\?":\\?"([0-9a-f]{64})/g;
-
-/** The asset IDs a document's or workbook's JSON (or operations) names, each once. */
-export function namedAssets(json: string): string[] {
-  if (!json.includes('asset')) return [];
-  const ids = new Set<string>();
-  for (const m of json.matchAll(NAMED_ASSET)) ids.add(m[1] as string);
-  return [...ids];
-}
-
-/** The assets the JSON names whose bytes this page has, for a copy elsewhere (a worker). */
-export function pageAssets(json: string): [asset: string, bytes: Uint8Array][] {
-  return namedAssets(json).flatMap((id) => {
-    const bytes = assetBytes(id);
-    return bytes ? [[id, bytes] as [string, Uint8Array]] : [];
   });
 }
 
@@ -236,19 +246,29 @@ let cachedDocTableStyles: DocTableStyle[] | undefined;
 /** An open document. Apply one operation or a batch, then retain the reverse for undo. */
 export class Document implements Disposable {
   #inner: WasmDocument;
+  #lentAssets: Set<string>;
   #editor?: EditorView;
   #docRev = 0;
   #stylesCache?:
     | { mode: 'editor'; styles: Doc['styles']; defaults: Doc['styleDefaults']; value: DocStyle[] }
     | { mode: 'rev'; rev: number; value: DocStyle[] };
-  private constructor(inner: WasmDocument) {
+  private constructor(inner: WasmDocument, syncAssets = false) {
     this.#inner = inner;
+    if (syncAssets) {
+      this.#lentAssets = mirrorHeldAssets(inner);
+      lendMissingAssets(inner, this.#lentAssets);
+    } else {
+      this.#lentAssets = new Set();
+    }
   }
   static create() {
     return new Document(createDocument ? createDocument() : new WasmDocument());
   }
   static fromJson(json: string) {
-    return new Document(call(() => WasmDocument.fromJson(json)));
+    return new Document(
+      call(() => WasmDocument.fromJson(json)),
+      true,
+    );
   }
   static openEditor(json: string) {
     const model = Document.fromJson(json);
@@ -260,18 +280,26 @@ export class Document implements Disposable {
       call(() =>
         WasmDocument.fromDoc(toJson(doc), comments === undefined ? undefined : toJson(comments)),
       ),
+      true,
     );
   }
   static fromCheckpointPacked(bytes: Uint8Array) {
-    return new Document(call(() => WasmDocument.fromCheckpointPacked(bytes)));
+    return new Document(
+      call(() => WasmDocument.fromCheckpointPacked(bytes)),
+      true,
+    );
   }
   static fromCheckpoint(manifest: Uint8Array, chunks: ChunkSource) {
     const { keys, data, lengths } = packChunks(chunks);
-    return new Document(call(() => WasmDocument.fromCheckpoint(manifest, keys, data, lengths)));
+    return new Document(
+      call(() => WasmDocument.fromCheckpoint(manifest, keys, data, lengths)),
+      true,
+    );
   }
   apply(input: Op | Op[]): Op[] {
     const ops = Array.isArray(input) ? input : [input];
     const opsJson = toJson(ops);
+    lendNamedAssets(this.#inner, opsJson, this.#lentAssets);
     if (!this.#editor) {
       const reverse = parseJson<Op[]>(call(() => this.#inner.apply(opsJson)));
       this.#docRev += 1;
@@ -309,7 +337,7 @@ export class Document implements Disposable {
     const packed = this.#inner.checkpointPacked();
     const assets: [string, Uint8Array][] = [];
     for (const id of this.assetIds()) {
-      const bytes = assetBytes(id);
+      const bytes = assetBytes(id) ?? this.#inner.assetBytes(id);
       if (bytes) assets.push([id, bytes]);
     }
     return ioDocToDocx(packed, assets, title);
@@ -363,7 +391,10 @@ export class Document implements Disposable {
   }
   /** Keeps a picture's bytes for this document and the page; see `addAsset`. */
   addAsset(bytes: Uint8Array, format?: ImageFormat): string {
-    return call(() => this.#inner.addAsset(bytes, format));
+    const id = call(() => this.#inner.addAsset(bytes, format));
+    putPageAsset(id, bytes);
+    this.#lentAssets.add(id);
+    return id;
   }
   /** The asset IDs its content names: its pictures', their originals' and embedded parts'. */
   assetIds(): string[] {
@@ -377,7 +408,7 @@ export class Document implements Disposable {
     const checkpoint = this.checkpointPacked();
     const assets: [string, Uint8Array][] = [];
     for (const id of this.assetIds()) {
-      const bytes = assetBytes(id);
+      const bytes = assetBytes(id) ?? this.#inner.assetBytes(id);
       if (bytes) assets.push([id, bytes]);
     }
     return { checkpoint, assets };

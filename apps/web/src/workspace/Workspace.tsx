@@ -17,21 +17,58 @@ import { Artwork } from './Artwork.tsx';
 import { FileList, type DocumentRow } from './FileList.tsx';
 import './workspace.css';
 
-let corePrefetched = false;
-function prefetchCore() {
-  if (corePrefetched) return;
-  corePrefetched = true;
-  void import('@usual-office/core').then((m) => m.loadCore());
+let bookPrefetched = false;
+function prefetchBook() {
+  if (bookPrefetched) return;
+  bookPrefetched = true;
+  void import('@usual-office/core/book').then((m) => m.loadBook());
+}
+
+const prefetchedEngines = new Set<string>();
+function prefetchEngine(kind: 'doc' | 'sheet' | 'canvas' | 'slides') {
+  prefetchBook();
+  if (prefetchedEngines.has(kind)) return;
+  prefetchedEngines.add(kind);
+  switch (kind) {
+    case 'doc':
+      void import('@usual-office/core').then((m) => m.loadDocs());
+      break;
+    case 'sheet':
+      void import('@usual-office/core/sheets').then((m) => m.loadSheets());
+      break;
+    case 'canvas':
+      void import('@usual-office/core/canvas').then((m) => m.loadCanvas());
+      break;
+    case 'slides':
+      void import('@usual-office/core/slides').then((m) => m.loadSlides());
+      break;
+  }
+}
+
+function prefetchWorkbook(file: DocumentRow) {
+  const first = file.docs[0];
+  if (!first) {
+    prefetchBook();
+    return;
+  }
+  if (first.sheet) prefetchEngine('sheet');
+  else if (first.kind === 'canvas' || first.kind === 'html') prefetchEngine('canvas');
+  else if (first.kind === 'slides') prefetchEngine('slides');
+  else prefetchEngine('doc');
 }
 
 async function create(source?: File, progress?: (stage: string) => void) {
-  const { Document: LocalDocument, loadCore } = await import('@usual-office/core');
-  await loadCore();
   let file: FileRecord;
   if (source) {
+    await import('@usual-office/core/book').then((m) => m.loadBook());
     const { importFromDevice } = await import('../file/readOfficeFile.ts');
     file = await importFromDevice(source, undefined, progress);
   } else {
+    const [{ loadBook }, { Document: LocalDocument, loadDocs }] = await Promise.all([
+      import('@usual-office/core/book'),
+      import('@usual-office/core'),
+    ]);
+    await Promise.all([loadBook(), loadDocs()]);
     using blank = LocalDocument.create();
     file = await createWorkbook(blank.toJson());
   }
@@ -109,8 +146,8 @@ export function Workspace({ blocked }: { blocked: boolean }) {
               className="btn primary"
               disabled={busy}
               aria-busy={creating || undefined}
-              onPointerEnter={prefetchCore}
-              onFocus={prefetchCore}
+              onPointerEnter={() => prefetchEngine('doc')}
+              onFocus={() => prefetchEngine('doc')}
               onClick={() => {
                 if (creating) return;
                 setError('');
@@ -127,8 +164,8 @@ export function Workspace({ blocked }: { blocked: boolean }) {
               type="button"
               className="btn"
               disabled={busy}
-              onPointerEnter={prefetchCore}
-              onFocus={prefetchCore}
+              onPointerEnter={prefetchBook}
+              onFocus={prefetchBook}
               onClick={() => input.current?.click()}
             >
               <Artwork name="import" />
@@ -147,7 +184,7 @@ export function Workspace({ blocked }: { blocked: boolean }) {
         ) : listed.length ? (
           <FileList
             files={listed}
-            onPrefetch={prefetchCore}
+            onPrefetch={prefetchWorkbook}
             actions={{
               rename: (file, name) => void renameWorkbook(file.id, name).catch(report),
               download: (file) =>

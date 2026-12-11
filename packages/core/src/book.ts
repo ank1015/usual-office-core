@@ -3,25 +3,69 @@
 // name and timezone; `applyChange` applies a change's parts to their engines in order, all or
 // none, and returns its reverse.
 
-import {
+import initBook, {
+  initSync as initBookSync,
   BookModel as WasmBook,
   checkChange as wasmCheckChange,
+  hashAsset as wasmBookHashAsset,
   type Book as BookBook,
-  type BookChange,
+  type BookAuthor,
   type BookGridSheet,
   type BookGroup,
   type BookOp,
-  type BookPart,
   type BookTab,
   type BookTabKind,
   type BookTime,
-  type CanvasOp,
-  type Op as DocOp,
-  type SheetOp,
-  type SlidesOp,
-} from '../wasm/usual_wasm.js';
+} from '../wasm-book/usual_wasm_book.js';
+import type { CanvasOp } from '../wasm-canvas/usual_wasm_canvas.js';
+import type { Op as DocOp } from '../wasm-docs/usual_wasm_docs.js';
+import type { SheetOp } from '../wasm-sheets/usual_wasm_sheets.js';
+import type { SlidesOp } from '../wasm-slides/usual_wasm_slides.js';
+import { registerAssetHasher } from './assets.ts';
 import { call, CoreError } from './errors.ts';
 import { parseJson, toJson } from './json.ts';
+
+/** One engine's operations in a change (CHANGE-ENV-001). */
+export type BookPart =
+  | { kind: 'book'; ops: BookOp[] }
+  | { kind: 'document'; tab: string; ops: DocOp[] }
+  | { kind: 'sheets'; ops: SheetOp[] }
+  | { kind: 'canvas'; tab: string; ops: CanvasOp[]; ifRevision?: Record<string, number> }
+  | { kind: 'slides'; tab: string; ops: SlidesOp[]; ifRevision?: Record<string, number> };
+
+/** The change envelope every workbook edit travels in (CHANGE-ENV-001). */
+export interface BookChange {
+  id: string;
+  author: BookAuthor;
+  time: BookTime;
+  parts: BookPart[];
+}
+
+let bookLoading: Promise<void> | undefined;
+let bookLoaded = false;
+
+/** Lazily fetches and instantiates `usual_wasm_book_bg.wasm` once (tiny book structure + assets). */
+export function loadBook(): Promise<void> {
+  if (bookLoaded) return Promise.resolve();
+  bookLoading ??= initBook().then(() => {
+    bookLoaded = true;
+    registerAssetHasher(wasmBookHashAsset);
+  });
+  return bookLoading;
+}
+
+/** Synchronously instantiates `usual_wasm_book_bg.wasm` (used in Node/Vitest and custom hosts). */
+export function loadBookSync(wasm: BufferSource | WebAssembly.Module): void {
+  initBookSync({ module: wasm });
+  bookLoaded = true;
+  bookLoading = Promise.resolve();
+  registerAssetHasher(wasmBookHashAsset);
+}
+
+/** Returns whether the book structure WASM module has been loaded. */
+export function isBookLoaded(): boolean {
+  return bookLoaded;
+}
 
 export type {
   BookBook as BookValue,

@@ -2,6 +2,7 @@
 // atomic batches with a context, its reads, and its display list laid out with the app's
 // measurer.
 
+import { addAsset, assetBytes, hasPageAsset, putPageAsset, registerAssetHasher } from './assets.ts';
 import { call } from './errors.ts';
 import {
   consumeCheckpointDelta,
@@ -12,7 +13,37 @@ import {
 import { fromPptxRaw as ioFromPptxRaw, slidesToPptx as ioSlidesToPptx } from './io.ts';
 import { opsToJsonWithBinaries, packBinaries, parseJson } from './json.ts';
 export { CoreError } from './errors.ts';
-import { Slides as WasmSlides } from '../wasm/usual_wasm.js';
+import initSlides, {
+  initSync as initSlidesSync,
+  Slides as WasmSlides,
+  hashAsset as wasmSlidesHashAsset,
+} from '../wasm-slides/usual_wasm_slides.js';
+
+let slidesLoading: Promise<void> | undefined;
+let slidesLoaded = false;
+
+/** Lazily fetches and instantiates `usual_wasm_slides_bg.wasm` once (for slides tabs). */
+export function loadSlides(): Promise<void> {
+  if (slidesLoaded) return Promise.resolve();
+  slidesLoading ??= initSlides().then(() => {
+    slidesLoaded = true;
+    registerAssetHasher(wasmSlidesHashAsset);
+  });
+  return slidesLoading;
+}
+
+/** Synchronously instantiates `usual_wasm_slides_bg.wasm` (used in Node/Vitest and custom hosts). */
+export function loadSlidesSync(wasm: BufferSource | WebAssembly.Module): void {
+  initSlidesSync({ module: wasm });
+  slidesLoaded = true;
+  slidesLoading = Promise.resolve();
+  registerAssetHasher(wasmSlidesHashAsset);
+}
+
+/** Returns whether the lazy slides engine WASM module has been loaded. */
+export function isSlidesLoaded(): boolean {
+  return slidesLoaded;
+}
 import type {
   SlidesLinkField as LinkField,
   SlidesTextField as TextField,
@@ -44,7 +75,7 @@ import type {
   SlidesPictureView as PictureView,
   SlidesChartView as ChartView,
   SlidesClip as Clip,
-} from '../wasm/usual_wasm.js';
+} from '../wasm-slides/usual_wasm_slides.js';
 
 export type {
   SlidesLinkField as LinkField,
@@ -112,7 +143,7 @@ export type {
   SlidesCellBox as CellBox,
   SlidesCorrections as Corrections,
   SlidesClip as Clip,
-} from '../wasm/usual_wasm.js';
+} from '../wasm-slides/usual_wasm_slides.js';
 
 /** A run measured: each grapheme cluster's length in UTF-16 code units and its advance in px
  * (with the font's spacing), and the font's ascent and descent in px, both positive. */
@@ -186,6 +217,31 @@ function measureFn(
   };
 }
 
+function syncSlidesAssets(inner: WasmSlides): void {
+  const missing = inner.missingAssetShas();
+  if (missing.length > 0) {
+    const shas: string[] = [];
+    const blobs: Uint8Array[] = [];
+    for (const sha of missing) {
+      const bytes = assetBytes(sha);
+      if (bytes) {
+        shas.push(sha);
+        blobs.push(bytes);
+      }
+    }
+    if (shas.length > 0) {
+      const { data, lengths } = packBinaries(blobs);
+      call(() => inner.fillAssetsBySha(shas, data, lengths));
+    }
+  }
+  for (const sha of inner.heldAssetShas()) {
+    if (!hasPageAsset(sha)) {
+      const bytes = inner.assetBytesBySha(sha);
+      if (bytes) putPageAsset(sha, bytes);
+    }
+  }
+}
+
 /**
  * One slides tab, held in the engine's memory. Call `free()` (or use `using`) when done with it.
  */
@@ -195,13 +251,17 @@ export class Deck implements Disposable {
   #summaryCache: { rev: number; value: Summary } | undefined;
   #sectionsCache: { rev: number; value: SectionView[] } | undefined;
 
-  private constructor(inner: WasmSlides) {
+  private constructor(inner: WasmSlides, syncAssets = false) {
     this.#inner = inner;
+    if (syncAssets) syncSlidesAssets(inner);
   }
 
   /** A new deck from the Usual template: a master, its eleven layouts and a title slide. */
   static create(size: NewSize = 'widescreen'): Deck {
-    return new Deck(call(() => WasmSlides.create(JSON.stringify(size))));
+    return new Deck(
+      call(() => WasmSlides.create(JSON.stringify(size))),
+      true,
+    );
   }
 
   /** The deck a .pptx, .potx or .ppsx file holds. Throws `CoreError` when it does not open. */
@@ -209,6 +269,7 @@ export class Deck implements Disposable {
     const { checkpoint, assetIds, assetData, assetLengths } = ioFromPptxRaw(bytes);
     return new Deck(
       call(() => WasmSlides.fromCheckpointPacked(checkpoint, assetIds, assetData, assetLengths)),
+      true,
     );
   }
 
@@ -224,12 +285,18 @@ export class Deck implements Disposable {
           : Object.entries(assetData);
     const { data, lengths } = packBinaries(entries.map(([, b]) => b));
     const ids = entries.map(([id]) => id);
-    return new Deck(call(() => WasmSlides.fromCheckpointPacked(bytes, ids, data, lengths)));
+    return new Deck(
+      call(() => WasmSlides.fromCheckpointPacked(bytes, ids, data, lengths)),
+      true,
+    );
   }
 
   static fromCheckpoint(manifest: Uint8Array, chunks: ChunkSource): Deck {
     const { keys, data, lengths } = packChunks(chunks);
-    return new Deck(call(() => WasmSlides.fromCheckpoint(manifest, keys, data, lengths)));
+    return new Deck(
+      call(() => WasmSlides.fromCheckpoint(manifest, keys, data, lengths)),
+      true,
+    );
   }
 
   /** The deck a native file holds. `assetData` gives assets' bytes by asset id; assets still
@@ -246,7 +313,10 @@ export class Deck implements Disposable {
           : Object.entries(assetData);
     const { data, lengths } = packBinaries(entries.map(([, b]) => b));
     const ids = entries.map(([id]) => id);
-    return new Deck(call(() => WasmSlides.fromJson(json, ids, data, lengths)));
+    return new Deck(
+      call(() => WasmSlides.fromJson(json, ids, data, lengths)),
+      true,
+    );
   }
 
   /** The deck as a .pptx file: the parts no batch changed as they were opened, byte for byte.
@@ -289,17 +359,20 @@ export class Deck implements Disposable {
 
   /** Applies one operation, or an array as one atomic batch. Apply `reverse` to undo it. */
   apply(input: Op | Op[], context: Context): Applied {
-    const { json, data, lengths } = opsToJsonWithBinaries(input);
+    const { json, data, lengths, binaries } = opsToJsonWithBinaries(input, assetBytes);
     const applied = read<Applied>(() =>
       this.#inner.apply(json, data, lengths, JSON.stringify(context)),
     );
+    if (binaries.length > 0) {
+      for (const bytes of binaries) addAsset(bytes);
+    }
     this.#mutationRev += 1;
     return applied;
   }
 
   /** What `apply` would give, changing nothing; throws its refusal. */
   dryRun(input: Op | Op[], context: Context): Applied {
-    const { json, data, lengths } = opsToJsonWithBinaries(input);
+    const { json, data, lengths } = opsToJsonWithBinaries(input, assetBytes);
     return read(() => this.#inner.dryRun(json, data, lengths, JSON.stringify(context)));
   }
 

@@ -121,10 +121,9 @@ fn ops(json: &str, data: &[u8], lengths: &[u32]) -> Result<Vec<Op>, JsError> {
         .collect();
     for op in &mut ops {
         op.take_bytes(&mut side).map_err(refusal)?;
-        op.take_assets(crate::assets::page_bytes).map_err(refusal)?;
-        if let Some(b) = op.bytes_mut().and_then(|b| b.as_arc().cloned()) {
-            crate::assets::keep(&b);
-        }
+        // Named assets are resolved into `$bytes` by the JS asset registry before crossing WASM;
+        // any remaining unresolved asset ID triggers the canonical `unknown asset` error.
+        op.take_assets(|_| None).map_err(refusal)?;
     }
     Ok(ops)
 }
@@ -160,11 +159,6 @@ pub struct Slides {
 
 impl Slides {
     fn opened(inner: Deck) -> Self {
-        for a in &inner.assets {
-            if !a.bytes.is_empty() {
-                crate::assets::keep(&a.bytes);
-            }
-        }
         Self { inner }
     }
 
@@ -268,14 +262,7 @@ impl Slides {
         let beside: std::collections::BTreeMap<String, Vec<u8>> =
             ids.into_iter().zip(parts).collect();
         let beside = (!beside.is_empty()).then_some(&beside);
-        let mut inner = Deck::from_json(json, beside).map_err(refusal)?;
-        for a in &mut inner.assets {
-            if a.bytes.is_empty()
-                && let Some(b) = crate::assets::page_bytes(&a.sha256)
-            {
-                a.bytes = b.into();
-            }
-        }
+        let inner = Deck::from_json(json, beside).map_err(refusal)?;
         Ok(Self::opened(inner))
     }
 
@@ -310,15 +297,12 @@ impl Slides {
             asset_store.add(&payload);
             by_id.insert(id, payload);
         }
-        crate::assets::share(&asset_store);
         let mut deck: Deck = usual_base::decode_checkpoint(bytes).map_err(crate::wire_error)?;
         for a in &mut deck.assets {
             if a.bytes.is_empty() {
                 if let Some(b) = by_id.get(&a.id) {
                     a.bytes = b.as_slice().into();
                 } else if let Some(b) = asset_store.get(&a.sha256) {
-                    a.bytes = b.into();
-                } else if let Some(b) = crate::assets::page_bytes(&a.sha256) {
                     a.bytes = b.into();
                 }
             }
@@ -354,15 +338,8 @@ impl Slides {
     ) -> Result<Slides, JsError> {
         use usual_base::ChunkedCheckpoint;
         let map = crate::checkpoint::chunk_slice_map(&keys, data, &lengths)?;
-        let mut deck =
+        let deck =
             Deck::from_checkpoint(manifest, &|k| map.get(k).copied()).map_err(crate::wire_error)?;
-        for a in &mut deck.assets {
-            if a.bytes.is_empty()
-                && let Some(bytes) = crate::assets::page_bytes(&a.sha256)
-            {
-                a.bytes = bytes.into();
-            }
-        }
         Ok(Self::opened(deck))
     }
 
@@ -798,6 +775,75 @@ impl Slides {
             .asset(asset)
             .filter(|a| !a.bytes.is_empty())
             .map(|a| crate::assets::slice_to_uint8_array(&a.bytes))
+    }
+
+    /// Deduplicated SHA-256 digests of assets whose bytes are currently empty on this deck.
+    #[wasm_bindgen(js_name = missingAssetShas)]
+    #[must_use]
+    pub fn missing_asset_shas(&self) -> Vec<String> {
+        let mut seen = usual_base::FxHashSet::default();
+        let mut out = Vec::new();
+        for a in &self.inner.assets {
+            if a.bytes.is_empty() && seen.insert(a.sha256.as_str()) {
+                out.push(a.sha256.clone());
+            }
+        }
+        out
+    }
+
+    /// Deduplicated SHA-256 digests of assets whose bytes this deck currently holds.
+    #[wasm_bindgen(js_name = heldAssetShas)]
+    #[must_use]
+    pub fn held_asset_shas(&self) -> Vec<String> {
+        let mut seen = usual_base::FxHashSet::default();
+        let mut out = Vec::new();
+        for a in &self.inner.assets {
+            if !a.bytes.is_empty() && seen.insert(a.sha256.as_str()) {
+                out.push(a.sha256.clone());
+            }
+        }
+        out
+    }
+
+    /// Returns the bytes of an asset matching `sha256`, if this deck holds them.
+    #[wasm_bindgen(js_name = assetBytesBySha)]
+    #[must_use]
+    pub fn asset_bytes_by_sha(&self, sha256: &str) -> Option<crate::assets::JsUint8Array> {
+        self.inner
+            .assets
+            .iter()
+            .find(|a| !a.bytes.is_empty() && a.sha256 == sha256)
+            .map(|a| crate::assets::slice_to_uint8_array(&a.bytes))
+    }
+
+    /// Hydrates any empty assets on this deck whose `sha256` matches an entry in `(shas, data, lengths)`.
+    ///
+    /// # Errors
+    ///
+    /// When `shas`, `data`, and `lengths` do not match.
+    #[wasm_bindgen(js_name = fillAssetsBySha)]
+    pub fn fill_assets_by_sha(
+        &mut self,
+        shas: Vec<String>,
+        data: &[u8],
+        lengths: Vec<u32>,
+    ) -> Result<(), JsError> {
+        let parts = usual_base::asset::split_packed(data, &lengths).map_err(refusal)?;
+        if parts.len() != shas.len() {
+            return Err(invalid("each asset sha has its bytes"));
+        }
+        let by_sha: usual_base::FxHashMap<String, std::sync::Arc<[u8]>> = shas
+            .into_iter()
+            .zip(parts.into_iter().map(std::sync::Arc::<[u8]>::from))
+            .collect();
+        for a in &mut self.inner.assets {
+            if a.bytes.is_empty()
+                && let Some(bytes) = by_sha.get(&a.sha256)
+            {
+                a.bytes = std::sync::Arc::clone(bytes);
+            }
+        }
+        Ok(())
     }
 
     /// The assets the deck names whose bytes it does not have, as JSON.

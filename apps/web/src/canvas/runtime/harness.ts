@@ -2,15 +2,15 @@
 // canvas-runtime.spec.ts): frames of a real canvas session as iframes through the real frame
 // host, with no editor around them. `window.uoHarness` drives it.
 
-import { loadCore } from '@usual-office/core';
-import { Canvas, type Op } from '@usual-office/core/canvas';
+import { loadBook } from '@usual-office/core/book';
+import { Canvas, loadCanvas, type Op } from '@usual-office/core/canvas';
 
 import { frameHost } from '../frames/host.ts';
 import { CanvasSession, localAuthor } from '../session.ts';
 import type { RequestType, Reply } from './protocol.ts';
 import { register } from './register.ts';
 
-await loadCore();
+await Promise.all([loadBook(), loadCanvas()]);
 register();
 const session = new CanvasSession(Canvas.create(), { author: localAuthor('Tester') });
 const host = frameHost(session);

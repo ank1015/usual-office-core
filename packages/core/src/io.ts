@@ -13,7 +13,8 @@ import initIo, {
   slidesToPptx as wasmSlidesToPptx,
   type ImportedOffice,
 } from '../wasm-io/usual_wasm_io.js';
-import type { CommentThread, Doc } from '../wasm/usual_wasm.js';
+import type { CommentThread, Doc } from '../wasm-docs/usual_wasm_docs.js';
+import { putPageAsset } from './assets.ts';
 import { packEntries, unpackEntries } from './checkpoint.ts';
 import { call, CoreError } from './errors.ts';
 import { parseJson } from './json.ts';
@@ -108,13 +109,12 @@ function consumeImportedOfficeWithAssets(imported: ImportedOffice): {
   }
 }
 
-/** Registers assets extracted by `usual-wasm-io` into the registered page asset sink (if any). */
+/** Registers assets extracted by `usual-wasm-io` into the shared JS page asset registry. */
 function consumeImportedOffice(imported: ImportedOffice): string {
   const { json, assets } = consumeImportedOfficeWithAssets(imported);
-  if (assetSink) {
-    for (const bytes of Object.values(assets)) {
-      assetSink(bytes);
-    }
+  for (const [id, bytes] of Object.entries(assets)) {
+    putPageAsset(id, bytes);
+    assetSink?.(bytes);
   }
   return json;
 }

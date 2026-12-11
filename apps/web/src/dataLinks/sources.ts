@@ -1,5 +1,6 @@
 import {
   Document,
+  loadDocs,
   type DocRange,
   type LinkReference,
   type LinkState,
@@ -11,8 +12,8 @@ import {
 import { DocIndex, lengthOf, samePlace } from '../doc/model.ts';
 import { allParagraphs } from '../doc/parts/indexes.ts';
 import { documentHeadings } from '../doc/headings.ts';
-import { Canvas } from '@usual-office/core/canvas';
-import { Workbook } from '@usual-office/core/sheets';
+import { Canvas, loadCanvas } from '@usual-office/core/canvas';
+import { loadSheets, Workbook } from '@usual-office/core/sheets';
 import { readCanvasAssets, readFile, sheetsId } from '../storage.ts';
 import { openLatestCanvas, openLatestDocument, openLatestGrids } from '../store/local.ts';
 import { resolveSheet, sheetPlaces, type SheetTab } from './sheetSources.ts';
@@ -125,7 +126,7 @@ async function storedSheet(
     const workbook = await openLatestGrids(record.book);
     return workbook ? { tab, workbook } : undefined;
   }
-  const sheets = await read(sheetsId(record.book));
+  const [sheets] = await Promise.all([read(sheetsId(record.book)), loadSheets()]);
   if (!sheets) return undefined;
   return { tab, workbook: Workbook.fromJson(sheets.content) };
 }
@@ -167,7 +168,8 @@ type StoredRecord = NonNullable<Awaited<ReturnType<typeof readFile>>>;
 
 /** A canvas tab's file from storage, its pictures' bytes included (for a picture's value). */
 async function storedCanvas(record: StoredRecord) {
-  return Canvas.fromJson(record.content, await readCanvasAssets(record));
+  const [, assets] = await Promise.all([loadCanvas(), readCanvasAssets(record)]);
+  return Canvas.fromJson(record.content, assets);
 }
 
 /** Canvases opened for reading text, by tab, with the save they were read at. */
@@ -220,6 +222,7 @@ export function resolveCanvas(canvas: Canvas, name: string, anchor: string): Res
  * gives) read again from the file with them.
  */
 async function resolveStoredCanvas(record: StoredRecord, anchor: string): Promise<Resolution> {
+  await loadCanvas();
   const canvas = textCanvas(record);
   if (!canvas.anchors().some((a) => a.id === anchor)) return { error: 'missingAddress' };
   try {
@@ -253,7 +256,10 @@ export async function listPlaces(book: string, file: string) {
   }
   const record = await readFile(file);
   if (record?.book !== book || record.kind === 'sheets') return [];
-  if (record.kind === 'canvas' || record.kind === 'html') return canvasPlaces(textCanvas(record));
+  if (record.kind === 'canvas' || record.kind === 'html') {
+    await loadCanvas();
+    return canvasPlaces(textCanvas(record));
+  }
   // A slide or object as a link's target comes with SLIDES-TAB-006.
   if (record.kind === 'slides') return [];
   if (record.kind === 'sheet') {
@@ -265,6 +271,7 @@ export async function listPlaces(book: string, file: string) {
       sheet.workbook.free();
     }
   }
+  await loadDocs();
   const s = source(record);
   try {
     return s.locations;
@@ -292,7 +299,9 @@ export async function resolveBatch(queries: Query[], read = readFile): Promise<R
     if (!p) {
       p = useDirectBinary
         ? openLatestGrids(book)
-        : read(sheetsId(book)).then((f) => (f ? Workbook.fromJson(f.content) : undefined));
+        : Promise.all([read(sheetsId(book)), loadSheets()]).then(([f]) =>
+            f ? Workbook.fromJson(f.content) : undefined,
+          );
       books.set(book, p);
     }
     return p;
@@ -304,7 +313,11 @@ export async function resolveBatch(queries: Query[], read = readFile): Promise<R
         ? openLatestDocument(file).then((opened) =>
             opened ? sourceFromModel(opened.model, opened.record) : undefined,
           )
-        : record(file).then((f) => (f && (!f.kind || f.kind === 'doc') ? source(f) : undefined));
+        : record(file).then(async (f) => {
+            if (!f || (f.kind && f.kind !== 'doc')) return undefined;
+            await loadDocs();
+            return source(f);
+          });
       cache.set(file, p);
     }
     return p;

@@ -10,7 +10,7 @@
     allow(dead_code)
 )]
 mod assets;
-#[cfg(feature = "book")]
+#[cfg(feature = "book-core")]
 mod book;
 #[cfg(feature = "canvas")]
 mod canvas;
@@ -18,6 +18,13 @@ mod canvas;
 mod canvas_view;
 #[cfg(feature = "docs")]
 mod changes;
+#[cfg(any(
+    feature = "docs",
+    feature = "sheets",
+    feature = "canvas",
+    feature = "slides",
+    feature = "book"
+))]
 mod checkpoint;
 #[cfg(feature = "sheets")]
 mod sheet_cells;
@@ -36,9 +43,10 @@ use usual_core::Op;
 use wasm_bindgen::prelude::*;
 
 // `tsify(type_prefix = "...")` prefixes referenced shared `usual-base` types inside engine structs.
-// Alias those prefixed names once onto the single canonical `usual-base` definitions.
+// Alias those prefixed names once onto the single canonical `usual-base` definitions per engine.
+#[cfg(feature = "sheets")]
 #[wasm_bindgen(typescript_custom_section)]
-const SHARED_TYPE_ALIASES: &str = r#"
+const SHEETS_SHARED_TYPE_ALIASES: &str = r#"
 export type SheetBorder = Border;
 export type SheetBorderStyle = BorderStyle;
 export type SheetBorderEdge = BorderEdge;
@@ -56,13 +64,28 @@ export type SheetLinkParagraph = LinkParagraph;
 export type SheetLinkColumn = LinkColumn;
 export type SheetLinkCell = LinkCell;
 export type SheetLinkError = LinkError;
+"#;
+
+#[cfg(feature = "canvas")]
+#[wasm_bindgen(typescript_custom_section)]
+const CANVAS_SHARED_TYPE_ALIASES: &str = r#"
 export type CanvasAuthor = Author;
 export type CanvasAuthorKind = AuthorKind;
 export type CanvasLinkReference = LinkReference;
 export type CanvasLinkValue = LinkValue;
 export type CanvasLinkError = LinkError;
+"#;
+
+#[cfg(feature = "slides")]
+#[wasm_bindgen(typescript_custom_section)]
+const SLIDES_SHARED_TYPE_ALIASES: &str = r#"
 export type SlidesAuthor = Author;
 export type SlidesAuthorKind = AuthorKind;
+"#;
+
+#[cfg(feature = "book-core")]
+#[wasm_bindgen(typescript_custom_section)]
+const BOOK_SHARED_TYPE_ALIASES: &str = r#"
 export type BookAuthor = Author;
 export type BookTime = Time;
 "#;
@@ -103,9 +126,7 @@ impl Document {
     /// was given are its own too (CHANGE-ASSET-001).
     #[wasm_bindgen(js_name = fromJson)]
     pub fn from_json(json: &str) -> Result<Document, JsError> {
-        let mut inner = timed!(usual_core::Document::from_json(json)).map_err(error)?;
-        assets::share(inner.assets());
-        inner.keep_assets(&assets::named(json, inner.assets()));
+        let inner = timed!(usual_core::Document::from_json(json)).map_err(error)?;
         Ok(Self {
             inner,
             editor: None,
@@ -124,8 +145,7 @@ impl Document {
             Some(c) => from_json(&c)?,
             None => Vec::new(),
         };
-        let mut inner = usual_core::Document::from_doc(doc, comments).map_err(error)?;
-        inner.keep_assets(&assets::named(json, inner.assets()));
+        let inner = usual_core::Document::from_doc(doc, comments).map_err(error)?;
         Ok(Self {
             editor: None,
             inner,
@@ -157,12 +177,7 @@ impl Document {
     /// Returns `invalid_file` if the checkpoint is corrupt or unsupported.
     #[wasm_bindgen(js_name = fromCheckpointPacked)]
     pub fn from_checkpoint_packed(bytes: &[u8]) -> Result<Document, JsError> {
-        let mut inner: usual_core::Document = decode_checkpoint(bytes).map_err(wire_error)?;
-        let ids = inner.asset_ids();
-        let page = assets::subset_for_ids(ids.iter().map(String::as_str), inner.assets());
-        if !page.is_empty() {
-            inner.keep_assets(&page);
-        }
+        let inner: usual_core::Document = decode_checkpoint(bytes).map_err(wire_error)?;
         Ok(Self {
             inner,
             editor: None,
@@ -195,33 +210,73 @@ impl Document {
         lengths: Vec<u32>,
     ) -> Result<Document, JsError> {
         let map = chunk_slice_map(&keys, data, &lengths)?;
-        let mut inner = usual_core::Document::from_checkpoint(manifest, &|k| map.get(k).copied())
+        let inner = usual_core::Document::from_checkpoint(manifest, &|k| map.get(k).copied())
             .map_err(wire_error)?;
-        let ids = inner.asset_ids();
-        let page = assets::subset_for_ids(ids.iter().map(String::as_str), inner.assets());
-        if !page.is_empty() {
-            inner.keep_assets(&page);
-        }
         Ok(Self {
             inner,
             editor: None,
         })
     }
 
-    /// Keeps a picture's bytes for this document and the page, and returns their asset ID, as
-    /// the global `addAsset` does.
+    /// Keeps a picture's bytes for this document and returns their SHA-256 asset ID.
     ///
     /// # Errors
     ///
     /// When the bytes are not an image of that format, or it is not a format.
     #[wasm_bindgen(js_name = addAsset)]
+    #[allow(
+        clippy::needless_pass_by_value,
+        reason = "wasm-bindgen passes optional JS strings by value"
+    )]
     pub fn add_asset(&mut self, bytes: &[u8], format: Option<String>) -> Result<String, JsError> {
-        let id = assets::add_asset(bytes, format)?;
-        self.inner.keep_assets(&assets::named(
-            &format!("\"asset\":\"{id}\""),
-            self.inner.assets(),
-        ));
+        let id = assets::validate_and_hash(bytes, format.as_deref())?;
+        let mut store = usual_base::Assets::default();
+        store.add(bytes);
+        self.inner.keep_assets(&store);
         Ok(id)
+    }
+
+    /// Lends packed asset blobs from the JS page registry into this document instance.
+    ///
+    /// # Errors
+    ///
+    /// When `data` and `lengths` are malformed.
+    #[wasm_bindgen(js_name = keepAssets)]
+    #[allow(clippy::needless_pass_by_value)]
+    pub fn keep_assets(&mut self, data: &[u8], lengths: Vec<u32>) -> Result<(), JsError> {
+        let store = assets::assets_from_packed(data, &lengths)?;
+        if !store.is_empty() {
+            self.inner.keep_assets(&store);
+        }
+        Ok(())
+    }
+
+    /// The asset IDs whose bytes this document currently holds.
+    #[wasm_bindgen(js_name = heldAssetIds)]
+    #[must_use]
+    pub fn held_asset_ids(&self) -> Vec<String> {
+        self.inner.assets().ids().map(str::to_owned).collect()
+    }
+
+    /// The asset IDs this document's content names whose bytes are not yet held by it.
+    #[wasm_bindgen(js_name = missingAssetIds)]
+    #[must_use]
+    pub fn missing_asset_ids(&self) -> Vec<String> {
+        self.inner
+            .asset_ids()
+            .into_iter()
+            .filter(|id| !self.inner.assets().contains(id))
+            .collect()
+    }
+
+    /// Returns an asset's bytes held by this document (single-copy direct `Uint8Array`).
+    #[wasm_bindgen(js_name = assetBytes)]
+    #[must_use]
+    pub fn asset_bytes(&self, id: &str) -> Option<assets::JsUint8Array> {
+        self.inner
+            .assets()
+            .get(id)
+            .map(assets::slice_to_uint8_array)
     }
 
     /// The asset IDs its content names: its pictures', their originals' and embedded parts'.
@@ -231,25 +286,12 @@ impl Document {
         self.inner.asset_ids().into_iter().collect()
     }
 
-    /// The bytes the page was given that operations name, kept by the document before it
-    /// applies them: they bring only the asset (CHANGE-ASSET-001).
-    fn lend(&mut self, ops: &str) {
-        if !ops.contains("\"asset\"") {
-            return;
-        }
-        let lent = assets::named(ops, self.inner.assets());
-        if !lent.is_empty() {
-            self.inner.keep_assets(&lent);
-        }
-    }
-
     /// Applies an operation batch (JSON). Throws, having changed nothing, when it is refused.
     ///
     /// # Errors
     ///
     /// Why the operation was refused, or that it is not an operation.
     pub fn apply(&mut self, ops: &str) -> Result<String, JsError> {
-        self.lend(ops);
         let ops = Op::vec_from_json_str(ops).map_err(json_error)?;
         to_json_str(&self.inner.apply(ops).map_err(error)?)
     }
@@ -272,7 +314,6 @@ impl Document {
     /// When tracking has not begun, the batch is refused or serialization fails.
     #[wasm_bindgen(js_name = applyChanges)]
     pub fn apply_changes(&mut self, ops: &str) -> Result<String, JsError> {
-        self.lend(ops);
         let editor = self
             .editor
             .as_mut()
@@ -384,8 +425,6 @@ impl Document {
 #[wasm_bindgen(js_name = docFromDocx)]
 pub fn doc_from_docx(bytes: &[u8]) -> Result<String, JsError> {
     let read = usual_core::doc_from_docx(bytes).map_err(error)?;
-    // Its pictures name their bytes, which the page keeps (CHANGE-ASSET-002).
-    assets::share(&read.assets);
     to_json_str(&read)
 }
 
@@ -406,8 +445,6 @@ struct Snapshot {
 #[wasm_bindgen(js_name = snapshotFromDocx)]
 pub fn snapshot_from_docx(bytes: &[u8]) -> Result<String, JsError> {
     let read = usual_core::doc_from_docx(bytes).map_err(error)?;
-    // Its pictures name their bytes, which the page keeps (CHANGE-ASSET-002).
-    assets::share(&read.assets);
     let model = usual_core::Document::from_doc(read.doc, read.comments).map_err(error)?;
     to_json_str(&Snapshot {
         content: timed!(model.to_json()),

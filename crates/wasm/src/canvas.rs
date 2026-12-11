@@ -95,8 +95,9 @@ fn parse_ops(ops_json: &str, data: &[u8], lengths: &[u32]) -> Result<Vec<Op>, us
         .map(|item| {
             let mut op = Op::from_json_str(item.get())?;
             op.take_bytes(&mut side)?;
-            // Bytes named by their asset (a change from a workbook's log) are the page's.
-            op.take_assets(crate::assets::page_bytes)?;
+            // Named assets are resolved into `$bytes` by the JS asset registry before crossing WASM;
+            // any remaining unresolved asset ID triggers the canonical `unknown asset` error.
+            op.take_assets(|_| None)?;
             Ok(op)
         })
         .collect()

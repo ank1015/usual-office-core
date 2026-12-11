@@ -9,7 +9,7 @@ import type {
   SheetFormulaError as FormulaError,
   SheetRange as Range,
   SheetValue as Value,
-} from '../wasm/usual_wasm.js';
+} from '../wasm-sheets/usual_wasm_sheets.js';
 
 /** What changed on a sheet since it was last read (the engine's `cellChanges`). */
 export type CellChanges = { areas: Range[]; cells: CellView[]; removed: CellRef[] };

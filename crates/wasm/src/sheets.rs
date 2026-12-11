@@ -116,17 +116,65 @@ impl Workbook {
         })
     }
 
-    /// Keeps a picture's bytes for this workbook and the page, and returns their asset ID, as
-    /// the global `addAsset` does.
+    /// Keeps a picture's bytes for this workbook and returns their SHA-256 asset ID.
     ///
     /// # Errors
     ///
     /// When the bytes are not an image of that format, or it is not a format.
     #[wasm_bindgen(js_name = addAsset)]
+    #[allow(
+        clippy::needless_pass_by_value,
+        reason = "wasm-bindgen takes JS strings by value"
+    )]
     pub fn add_asset(&mut self, bytes: &[u8], format: String) -> Result<String, JsError> {
-        let id = crate::assets::add_asset(bytes, Some(format))?;
-        self.lend(&format!("\"asset\":\"{id}\""));
+        let id = crate::assets::validate_and_hash(bytes, Some(&format))?;
+        let mut store = usual_base::Assets::default();
+        store.add(bytes);
+        self.inner.keep_assets(&store);
         Ok(id)
+    }
+
+    /// Lends packed asset blobs from the JS page registry into this workbook instance.
+    ///
+    /// # Errors
+    ///
+    /// When `data` and `lengths` are malformed.
+    #[wasm_bindgen(js_name = keepAssets)]
+    #[allow(clippy::needless_pass_by_value)]
+    pub fn keep_assets(&mut self, data: &[u8], lengths: Vec<u32>) -> Result<(), JsError> {
+        let store = crate::assets::assets_from_packed(data, &lengths)?;
+        if !store.is_empty() {
+            self.inner.keep_assets(&store);
+        }
+        Ok(())
+    }
+
+    /// The asset IDs whose bytes this workbook currently holds.
+    #[wasm_bindgen(js_name = heldAssetIds)]
+    #[must_use]
+    pub fn held_asset_ids(&self) -> Vec<String> {
+        self.inner.assets().ids().map(str::to_owned).collect()
+    }
+
+    /// The asset IDs this workbook's pictures name whose bytes are not yet held by it.
+    #[wasm_bindgen(js_name = missingAssetIds)]
+    #[must_use]
+    pub fn missing_asset_ids(&self) -> Vec<String> {
+        self.inner
+            .asset_ids()
+            .into_iter()
+            .filter(|id| !self.inner.assets().contains(id))
+            .collect()
+    }
+
+    /// Returns an asset's bytes held by this workbook (single-copy direct `Uint8Array`).
+    #[wasm_bindgen(js_name = assetBytes)]
+    #[must_use]
+    pub fn asset_bytes(&self, id: &str) -> Option<crate::assets::JsUint8Array> {
+        self.inner
+            .assets()
+            .get(id)
+            .map(crate::assets::slice_to_uint8_array)
     }
 
     /// The asset IDs its pictures name.
@@ -144,8 +192,6 @@ impl Workbook {
     #[wasm_bindgen(js_name = readXlsx)]
     pub fn read_xlsx(bytes: &[u8], prefix: &str) -> Result<String, JsError> {
         let (book, omitted) = usual_sheets::xlsx::read_with_prefix(bytes, prefix).map_err(error)?;
-        // Its pictures name their bytes, which the page keeps (CHANGE-ASSET-002).
-        crate::assets::share(book.assets());
         to_json_str(&(usual_sheets::file::to_json(&book), omitted))
     }
 
@@ -206,13 +252,8 @@ impl Workbook {
     /// Returns `invalid_file` if the checkpoint is corrupt or unsupported.
     #[wasm_bindgen(js_name = fromCheckpointPacked)]
     pub fn from_checkpoint_packed(bytes: &[u8]) -> Result<Workbook, JsError> {
-        let mut inner: usual_sheets::Workbook =
+        let inner: usual_sheets::Workbook =
             usual_base::decode_checkpoint(bytes).map_err(crate::wire_error)?;
-        let ids = inner.asset_ids();
-        let page = crate::assets::subset_for_ids(ids.iter().map(String::as_str), inner.assets());
-        if !page.is_empty() {
-            inner.keep_assets(&page);
-        }
         Ok(Self { inner, open: None })
     }
 
@@ -245,13 +286,8 @@ impl Workbook {
     ) -> Result<Workbook, JsError> {
         use usual_base::ChunkedCheckpoint;
         let map = crate::checkpoint::chunk_slice_map(&keys, data, &lengths)?;
-        let mut inner = usual_sheets::Workbook::from_checkpoint(manifest, &|k| map.get(k).copied())
+        let inner = usual_sheets::Workbook::from_checkpoint(manifest, &|k| map.get(k).copied())
             .map_err(crate::wire_error)?;
-        let ids = inner.asset_ids();
-        let page = crate::assets::subset_for_ids(ids.iter().map(String::as_str), inner.assets());
-        if !page.is_empty() {
-            inner.keep_assets(&page);
-        }
         Ok(Self { inner, open: None })
     }
 
@@ -367,7 +403,6 @@ impl Workbook {
     ///
     /// Why the operation was refused, or that it is not an operation.
     pub fn apply(&mut self, op: &str) -> Result<(), JsError> {
-        self.lend(op);
         let op = Op::from_json_str(op).map_err(json_error)?;
         self.inner.apply(op).map_err(error)?;
         self.invalidate();
@@ -387,7 +422,6 @@ impl Workbook {
         utc_offset_minutes: f64,
         change: Option<String>,
     ) -> Result<String, JsError> {
-        self.lend(ops);
         let ops = Op::vec_from_json_str(ops).map_err(json_error)?;
         let clock = clock_of(unix_ms, utc_offset_minutes);
         let applied = match change {
@@ -415,7 +449,6 @@ impl Workbook {
             #[serde(borrow)]
             ops: Vec<&'a serde_json::value::RawValue>,
         }
-        self.lend(changes);
         let changes: Vec<AcceptedSheetChange<'_>> =
             serde_json::from_str(changes).map_err(json_error)?;
         if changes.is_empty() {
@@ -531,7 +564,6 @@ impl Workbook {
         utc_offset_minutes: f64,
         change: Option<String>,
     ) -> Result<String, JsError> {
-        self.lend(ops);
         let ops = Op::vec_from_json_str(ops).map_err(json_error)?;
         let clock = clock_of(unix_ms, utc_offset_minutes);
         let summarized = match change {
@@ -575,7 +607,6 @@ impl Workbook {
         unix_ms: f64,
         utc_offset_minutes: f64,
     ) -> Result<(), JsError> {
-        self.lend(op);
         let op = Op::from_json_str(op).map_err(json_error)?;
         self.inner
             .apply_at(op, clock_of(unix_ms, utc_offset_minutes))
@@ -1584,26 +1615,7 @@ fn error(e: usual_sheets::Error) -> JsError {
     crate::wire_code(e.code(), &e.to_string())
 }
 
-/// A workbook file, its assets shared with the page and those it names that the page holds
-/// kept (CHANGE-ASSET-001).
+/// Reads a workbook file from JSON. Asset lending/sharing is handled by the JS asset registry.
 fn read_file(json: &str) -> Result<usual_sheets::Workbook, JsError> {
-    let mut book = usual_sheets::file::from_json(json).map_err(error)?;
-    crate::assets::share(book.assets());
-    let lent = crate::assets::named(json, book.assets());
-    book.keep_assets(&lent);
-    Ok(book)
-}
-
-impl Workbook {
-    /// The bytes the page was given that operations name, kept by the workbook before it
-    /// applies them: they bring only the asset (CHANGE-ASSET-001).
-    fn lend(&mut self, ops: &str) {
-        if !ops.contains("\"asset\"") {
-            return;
-        }
-        let lent = crate::assets::named(ops, self.inner.assets());
-        if !lent.is_empty() {
-            self.inner.keep_assets(&lent);
-        }
-    }
+    usual_sheets::file::from_json(json).map_err(error)
 }

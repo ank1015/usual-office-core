@@ -1,4 +1,4 @@
-import type { Doc, CommentThread, ListDelta, ViewChanges } from '../wasm/usual_wasm.js';
+import type { Doc, CommentThread, ListDelta, ViewChanges } from '../wasm-docs/usual_wasm_docs.js';
 
 export type EditorView = { doc: Doc; comments: CommentThread[] };
 

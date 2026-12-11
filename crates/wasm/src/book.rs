@@ -1,10 +1,12 @@
 //! A workbook's structure, runtime, and the change envelope (spec/changes) behind wasm-bindgen.
 
+#[cfg(feature = "book")]
 use serde::Serialize;
+#[cfg(feature = "book")]
 use serde_json::value::RawValue;
-use usual_book::{
-    ApplyChangeOptions, BookOp, Change, GridSheet, PartFilter, WorkbookRuntime as InnerRuntime,
-};
+#[cfg(feature = "book")]
+use usual_book::{ApplyChangeOptions, PartFilter, WorkbookRuntime as InnerRuntime};
+use usual_book::{BookOp, GridSheet};
 use wasm_bindgen::prelude::*;
 
 #[allow(clippy::needless_pass_by_value, reason = "used as a map_err function")]
@@ -17,6 +19,7 @@ fn read<T: serde::de::DeserializeOwned>(json: &str, what: &str) -> Result<T, JsE
         .map_err(|e| crate::wire_code("invalid_value", &format!("{what}: {e}")))
 }
 
+#[cfg(feature = "book")]
 fn parse_apply_options(options_json: Option<&str>) -> Result<ApplyChangeOptions<'static>, JsError> {
     let mut opts = ApplyChangeOptions::default();
     if let Some(raw) = options_json.map(str::trim)
@@ -117,12 +120,14 @@ impl BookModel {
 
 /// Workbook runtime owning [`usual_book::Book`], lazily mounted tab engines, and an explicit
 /// workbook-scoped asset store. Executes cross-engine changes atomically inside WASM.
+#[cfg(feature = "book")]
 #[wasm_bindgen]
 #[derive(Debug)]
 pub struct WorkbookRuntime {
     inner: InnerRuntime,
 }
 
+#[cfg(feature = "book")]
 #[wasm_bindgen]
 #[allow(
     clippy::needless_pass_by_value,
@@ -538,5 +543,5 @@ impl WorkbookRuntime {
 /// Why it is not a change.
 #[wasm_bindgen(js_name = checkChange)]
 pub fn check_change(json: &str) -> Result<(), JsError> {
-    Change::check_json(json).map_err(refusal)
+    usual_book::check_change_json(json).map_err(refusal)
 }

@@ -1,10 +1,12 @@
 // The workbook file (DOCS-BOOK-010): Download a copy writes the whole workbook as one `.uoffice`
 // file, Export some of its tabs, and opening one makes a new workbook with the same tabs.
 
-import { Canvas } from '@usual-office/core/canvas';
+import { Canvas, loadCanvas } from '@usual-office/core/canvas';
+import { loadBook } from '@usual-office/core/book';
+import { loadSheets } from '@usual-office/core/sheets';
 
 import { fileName, saveBlob } from '../editor/ribbon/download.ts';
-import { loadCore, namedAssets } from '@usual-office/core';
+import { namedAssets } from '@usual-office/core';
 
 import { openWorkbookFile, type WorkbookFile, workbookFile } from '../storage.ts';
 import { chosenSheetsJson } from './exportSheets.ts';
@@ -37,8 +39,15 @@ export async function downloadWorkbook(
   flush?: () => Promise<void>,
   only?: { ids: ReadonlySet<string>; name: string },
 ) {
-  await Promise.all([loadCore(), flush?.()]);
+  await Promise.all([loadBook(), flush?.()]);
   const whole = await workbookFile(book);
+  if (
+    only &&
+    whole.sheets !== null &&
+    whole.tabs.some((t) => only.ids.has(t.id) && t.sheet !== undefined)
+  ) {
+    await loadSheets();
+  }
   const file = only ? chosen(whole, only.ids, only.name) : whole;
   saveBlob(
     new Blob([JSON.stringify(file)], { type: 'application/json' }),
@@ -92,12 +101,22 @@ function valid(file: unknown): file is WorkbookFile {
 
 /** Opens a workbook file as a new workbook, or refuses it. */
 export async function openWorkbook(file: File) {
-  const [text] = await Promise.all([file.text(), loadCore()]);
+  const [text] = await Promise.all([file.text(), loadBook()]);
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
   } catch {
     throw new Error(REFUSED);
+  }
+  if (
+    parsed !== null &&
+    typeof parsed === 'object' &&
+    Array.isArray((parsed as { tabs?: unknown }).tabs) &&
+    (parsed as { tabs: { kind?: unknown }[] }).tabs.some(
+      (t) => t?.kind === 'canvas' || t?.kind === 'html',
+    )
+  ) {
+    await loadCanvas();
   }
   if (!valid(parsed)) throw new Error(REFUSED);
   return openWorkbookFile(parsed);

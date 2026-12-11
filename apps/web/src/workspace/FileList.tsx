@@ -8,7 +8,7 @@ export type DocumentRow = {
   id: string;
   name: string;
   opened: number;
-  docs: Pick<import('../storage.ts').FileRecord, 'id' | 'name' | 'sheet'>[];
+  docs: Pick<import('../storage.ts').FileRecord, 'id' | 'name' | 'sheet' | 'kind'>[];
 };
 
 type Actions = {
@@ -31,7 +31,7 @@ function FileEntry({
   file: DocumentRow;
   date: string;
   actions: Actions;
-  onPrefetch?: () => void;
+  onPrefetch?: (file: DocumentRow) => void;
 }) {
   const [renaming, setRenaming] = useState(false);
   const refocus = useRef(false);
@@ -57,8 +57,8 @@ function FileEntry({
   ) : (
     <a
       href={hrefOf(route)}
-      onPointerEnter={onPrefetch}
-      onFocus={onPrefetch}
+      onPointerEnter={onPrefetch ? () => onPrefetch(file) : undefined}
+      onFocus={onPrefetch ? () => onPrefetch(file) : undefined}
       ref={(link) => {
         if (link !== null && refocus.current) {
           refocus.current = false;
@@ -110,7 +110,7 @@ export function FileList({
 }: {
   files: DocumentRow[];
   actions: Actions;
-  onPrefetch?: () => void;
+  onPrefetch?: (file: DocumentRow) => void;
 }) {
   const today = useSyncExternalStore(subscribeToLocalDay, localDay);
   const format = openDates(new Date(today), navigator.languages);
