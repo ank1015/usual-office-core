@@ -23,7 +23,7 @@ async function shown(page: Page): Promise<{ book: string; tab: string }> {
 /** Makes a blank workbook of `kind` from Home's New workbook menu. */
 async function newWorkbook(page: Page, kind: string) {
   await page.goto('/');
-  await page.getByRole('button', { name: 'More new workbooks', exact: true }).click();
+  await page.getByRole('button', { name: 'Other kinds of workbook', exact: true }).click();
   await page.getByRole('menuitem', { name: kind, exact: true }).click();
   return shown(page);
 }

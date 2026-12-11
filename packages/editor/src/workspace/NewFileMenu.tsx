@@ -55,7 +55,7 @@ export function NewFileMenu({
         New workbook
       </button>
       <MenuButton
-        label="More new workbooks"
+        label="Other kinds of workbook"
         menuLabel="New workbook"
         className="btn primary new-file-more"
         items={KINDS.map(({ kind, label }) => ({ label, action: () => make(kind) }))}
