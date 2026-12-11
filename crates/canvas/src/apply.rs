@@ -495,8 +495,27 @@ impl<'c> Tx<'c> {
                 Op::set_document(frame, edited.before.source(), Some(ids)),
             ]
         } else if consequential {
-            let restore = if edited.applied.reverse.len() == 1 {
-                edited.applied.reverse[0].clone()
+            let restore = if edited.applied.reverse.len() == 1
+                && matches!(
+                    edited.applied.reverse[0],
+                    html::ElementOp::RestoreRegion { .. }
+                        | html::ElementOp::RestoreAttributes { .. }
+                ) {
+                let mut op = edited.applied.reverse[0].clone();
+                match &mut op {
+                    html::ElementOp::RestoreRegion { frame: f, .. }
+                    | html::ElementOp::RestoreAttributes { frame: f, .. }
+                        if f.is_empty() =>
+                    {
+                        frame.clone_into(f);
+                    }
+                    _ => {}
+                }
+                if op.frame() == frame {
+                    op
+                } else {
+                    html::reverse_of(frame, &edited.before, &edited.doc)
+                }
             } else {
                 html::reverse_of(frame, &edited.before, &edited.doc)
             };
