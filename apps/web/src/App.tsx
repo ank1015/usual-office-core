@@ -38,7 +38,7 @@ export function App() {
           book={route.book}
           tab={tabOf(route)}
           services={services}
-          onTabChange={(address) => navigate({ page: 'doc', ...address })}
+          onTabChange={(address, going) => navigate({ page: 'doc', ...address }, going)}
           onOpenWorkbook={(book, address) => navigate({ page: 'doc', ...address, book })}
           onClose={() => navigate({ page: 'workspace' })}
         />

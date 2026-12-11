@@ -14,6 +14,7 @@ export type {
   EditorMode,
   EditorServices,
   FontProvider,
+  Going,
 } from './host.tsx';
 export { googleFonts } from './fonts/provider.ts';
 export { hrefOf, parseRoute, type Route } from './route.ts';

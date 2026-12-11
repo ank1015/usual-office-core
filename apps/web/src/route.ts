@@ -6,8 +6,10 @@ import { hrefOf, parseRoute, type Route } from '@usual-office/editor';
 // The address changes synchronously. Publish it before the browser's later hashchange
 // so the next pointer or keyboard event reaches the newly selected grid.
 const navigation = new EventTarget();
-export function navigate(route: Route): void {
-  window.location.hash = hrefOf(route);
+// `replace` changes the address without a step in the browser's history.
+export function navigate(route: Route, going: { replace?: boolean } = {}): void {
+  if (going.replace) history.replaceState(history.state, '', hrefOf(route));
+  else window.location.hash = hrefOf(route);
   navigation.dispatchEvent(new Event('navigate'));
 }
 

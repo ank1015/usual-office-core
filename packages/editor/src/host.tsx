@@ -4,7 +4,7 @@
 
 import { createContext, useContext, type RefObject } from 'react';
 
-import type { Route } from './route.ts';
+import { hrefOf, type Route } from './route.ts';
 
 /** Where an editor is in its workbook: the tab, and a place in it. */
 export type Address = Omit<Extract<Route, { page: 'doc' }>, 'page'>;
@@ -46,12 +46,19 @@ export type EditorServices = {
   openLink?: (href: string) => void;
   /** Prints. Default: the browser's print dialog. */
   print?: () => void;
+  /** The URL of a place in a workbook, for Copy link and links written into documents.
+   * Default: this page's URL with the place in its hash (`hrefOf`). */
+  linkTo?: (address: Address) => string;
 };
+
+/** How the editor went somewhere: `replace` for a step no one goes back to (the slide or canvas
+ * page shown, a comment opened), which a host keeps out of its history. */
+export type Going = { replace?: boolean };
 
 /** What an editor tells its host. */
 export type EditorEvents = {
   /** The editor went to another tab or place in its workbook. */
-  onTabChange?: (address: Address) => void;
+  onTabChange?: (address: Address, going: Going) => void;
   /** The editor opens another workbook (a link to it, File > Open, a copy). None: the
    * workbook's links to others are not followed. */
   onOpenWorkbook?: (book: string, address?: Omit<Address, 'book'>) => void;
@@ -65,7 +72,7 @@ export type EditorHost = {
   route: Extract<Route, { page: 'doc' }>;
   /** Goes to a route: in this workbook through `onTabChange`, another through
    * `onOpenWorkbook`, the workspace through `onClose`. */
-  navigate: (route: Route) => void;
+  navigate: (route: Route, going?: Going) => void;
   mode: EditorMode;
   chrome: Required<EditorChrome>;
   services: EditorServices;
@@ -93,6 +100,12 @@ export const DEFAULT_CHROME: Required<EditorChrome> = {
 export function openLink(host: EditorHost | undefined, href: string) {
   if (host?.services.openLink) host.services.openLink(href);
   else window.open(href, '_blank', 'noopener,noreferrer');
+}
+
+/** The URL of a place in a workbook, as the editor's host makes it. */
+export function linkTo(host: EditorHost | undefined, address: Address): string {
+  if (host?.services.linkTo) return host.services.linkTo(address);
+  return new URL(hrefOf({ page: 'doc', ...address }), location.href).href;
 }
 
 /** Prints as the editor's host says; by default, with the browser's print dialog. */
@@ -139,18 +152,21 @@ export function useRoute(): Extract<Route, { page: 'doc' }> {
 }
 
 /** Goes elsewhere from this editor. */
-export function useNavigate(): (route: Route) => void {
+export function useNavigate(): (route: Route, going?: Going) => void {
   return useEditorHost().navigate;
 }
 
 /** The host from its events: a route in `book` goes to `onTabChange`, another workbook's to
  * `onOpenWorkbook`, the workspace to `onClose`. */
-export function navigatorFor(book: string, events: EditorEvents): (route: Route) => void {
-  return (route) => {
+export function navigatorFor(
+  book: string,
+  events: EditorEvents,
+): (route: Route, going?: Going) => void {
+  return (route, going = {}) => {
     if (route.page === 'workspace') events.onClose?.();
     else if (route.book === book) {
       const { page: _page, ...address } = route;
-      events.onTabChange?.(address);
+      events.onTabChange?.(address, going);
     } else {
       const { page: _page, book: other, ...address } = route;
       events.onOpenWorkbook?.(other, address);

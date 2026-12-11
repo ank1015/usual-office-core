@@ -27,6 +27,7 @@ import {
   type EditorKind,
   type EditorMode,
   type EditorServices,
+  type Going,
 } from './host.tsx';
 import type { Route } from './route.ts';
 import { EditorShellSkeleton } from './ui/Skeleton.tsx';
@@ -122,7 +123,10 @@ export function WorkbookEditor({
       ...(onClose && { onClose }),
     };
   });
-  const navigate = useCallback((route: Route) => navigatorFor(book, events.current)(route), [book]);
+  const navigate = useCallback(
+    (route: Route, going?: Going) => navigatorFor(book, events.current)(route, going),
+    [book],
+  );
   // The host's latest services, behind functions that stay the same while it offers each.
   const latest = useRef<EditorServices>({});
   useLayoutEffect(() => {
@@ -131,13 +135,15 @@ export function WorkbookEditor({
   const fonts = services?.fonts;
   const openLink = services?.openLink !== undefined;
   const print = services?.print !== undefined;
+  const linkTo = services?.linkTo !== undefined;
   const shownServices = useMemo<EditorServices>(
     () => ({
       ...(fonts && { fonts }),
       ...(openLink && { openLink: (href: string) => latest.current.openLink?.(href) }),
       ...(print && { print: () => latest.current.print?.() }),
+      ...(linkTo && { linkTo: (address: Address) => latest.current.linkTo?.(address) ?? '' }),
     }),
-    [fonts, openLink, print],
+    [fonts, openLink, print, linkTo],
   );
   // Fonts load into the page's `document.fonts`: offered while an editor offering them is shown.
   useEffect(() => fonts?.offer(), [fonts]);
