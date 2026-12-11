@@ -25,6 +25,8 @@ export type WorkbookSummary = {
   updatedAt: number;
   /** When it was last opened here (`Backend.opened`), for a backend that keeps it. */
   openedAt?: number;
+  /** The tab last shown when it was opened here (`Backend.opened`), for a backend that keeps it. */
+  lastTab?: string;
   /** Its tabs in order, for a backend that lists them. */
   tabs?: TabSummary[];
 };
@@ -174,8 +176,9 @@ export interface Backend {
   delete(id: string): Promise<void>;
   /** The workbook's log. */
   open(id: string): WorkbookLog;
-  /** Marks a workbook opened now, for a backend that keeps when (`WorkbookSummary.openedAt`). */
-  opened?(id: string): Promise<void>;
+  /** Marks a workbook opened now, showing `tab`, for a backend that keeps when
+   * (`WorkbookSummary.openedAt`, `lastTab`). */
+  opened?(id: string, tab?: string): Promise<void>;
   /** Called when what `list` gives may have changed: a workbook created, deleted or changed,
    * here or by another copy. Answers how to stop. */
   watch?(listener: () => void): () => void;

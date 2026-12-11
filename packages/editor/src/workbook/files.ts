@@ -60,17 +60,39 @@ export function bookKind(
 export const targetOf = (file: Pick<TabFile, 'id' | 'sheet'>): string =>
   file.sheet ? 'sheets' : file.id;
 
-// Notes an import left for its tabs, shown once in this page.
-const importNotes = new Map<string, string>();
+// Notes an import left for its tabs, shown with the tab until dismissed (DOCS-FILE-029): kept on
+// the device, as the editor's other preferences are, by tab ID (unique across workbooks).
+const NOTES_KEY = 'usual-office.import-notes';
+let importNotes: Map<string, string> | undefined;
 
-/** Shows `note` with the tab the next time it opens in this page. */
+function notes(): Map<string, string> {
+  if (importNotes) return importNotes;
+  try {
+    const kept = JSON.parse(localStorage.getItem(NOTES_KEY) ?? '{}') as Record<string, string>;
+    importNotes = new Map(Object.entries(kept));
+  } catch {
+    importNotes = new Map();
+  }
+  return importNotes;
+}
+
+function keepNotes(): void {
+  try {
+    localStorage.setItem(NOTES_KEY, JSON.stringify(Object.fromEntries(notes())));
+  } catch {
+    // Not kept: shown in this page only.
+  }
+}
+
+/** Shows `note` with the tab until the person dismisses it. */
 export function noteImport(tab: string, note: string): void {
-  importNotes.set(tab, note);
+  notes().set(tab, note);
+  keepNotes();
 }
 
 /** Forgets a tab's import note: the person dismissed it. */
 export function dismissImportNote(tab: string): void {
-  importNotes.delete(tab);
+  if (notes().delete(tab)) keepNotes();
 }
 
 /** A book's tab as the editors show it. */
@@ -85,7 +107,7 @@ export function tabFile(
       : t.kind === 'canvas' || t.kind === 'html' || t.kind === 'slides'
         ? t.kind
         : undefined;
-  const note = importNotes.get(t.id);
+  const note = notes().get(t.id);
   return {
     id: t.id,
     book: book.id,
@@ -104,13 +126,15 @@ export function tabFile(
 }
 
 // Each session's workbook's times, as its backend listed them (`workbookTimes`).
-const times = new WeakMap<Session, { createdAt: number; updatedAt: number }>();
+const times = new WeakMap<Session, WorkbookTimes>();
+
+/** When a workbook was made and changed, and the tab last shown when it was opened, for a
+ * backend that keeps it. */
+export type WorkbookTimes = { createdAt: number; updatedAt: number; lastTab?: string };
 
 /** The workbook's times from its backend's list, kept for `tabFiles`. Saving after that
  * changes `updatedAt` in the file status the editors publish, not here. */
-export async function workbookTimes(
-  session: Session,
-): Promise<{ createdAt: number; updatedAt: number }> {
+export async function workbookTimes(session: Session): Promise<WorkbookTimes> {
   const known = times.get(session);
   if (known) return known;
   const listed = await session.backend.list().then(
@@ -118,7 +142,11 @@ export async function workbookTimes(
     () => undefined,
   );
   const now = Date.now();
-  const found = { createdAt: listed?.createdAt ?? now, updatedAt: listed?.updatedAt ?? now };
+  const found: WorkbookTimes = {
+    createdAt: listed?.createdAt ?? now,
+    updatedAt: listed?.updatedAt ?? now,
+    ...(listed?.lastTab !== undefined && { lastTab: listed.lastTab }),
+  };
   times.set(session, found);
   return found;
 }

@@ -9,6 +9,7 @@ import {
   AssetStore,
   CoreError,
   Document,
+  load,
   namedAssets,
   unpackCheckpoint,
   type CheckpointDelta,
@@ -698,8 +699,11 @@ export class Session implements AsyncDisposable {
       ...named(content.json, content.assets),
       ...(content.named ?? []),
     ]);
-    const engine =
-      this.#engines?.(tab.kind, content, this.assets) ?? builtIn(tab.kind, content, this.assets);
+    const own = this.#engines?.(tab.kind, content, this.assets);
+    // A built-in engine's wasm is fetched and started the first time a tab needs it.
+    const wasm = WASM[tab.kind];
+    if (!own && wasm) await load({ engines: [wasm] });
+    const engine = own ?? builtIn(tab.kind, content, this.assets);
     const mounted = wrap ? wrap(engine) : engine;
     const assets = [...(content.assets ?? [])];
     const entries: unknown[] = [];
@@ -998,6 +1002,15 @@ function isCheckpoint(content: Content | CheckpointContent): content is Checkpoi
     (content as Partial<Content>).json === undefined
   );
 }
+
+/** The wasm module each built-in kind of tab's engine runs in. */
+const WASM: Partial<Record<string, 'docs' | 'sheets' | 'canvas' | 'slides'>> = {
+  document: 'docs',
+  sheet: 'sheets',
+  canvas: 'canvas',
+  html: 'canvas',
+  slides: 'slides',
+};
 
 /** The engines a tab of each built-in kind is opened as. */
 function builtIn(kind: string, content: EngineContent, assets: AssetStore): WorkbookEngine {

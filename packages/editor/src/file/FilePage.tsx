@@ -86,6 +86,23 @@ export function FilePage({ id }: { id?: string | undefined }) {
       grids.current = undefined;
     };
   }, [editor, session]);
+  // Deleted in another page or by another person: Home is shown (DOCS-BOOK-003).
+  useEffect(() => {
+    let live = true;
+    const { backend } = session;
+    const stop = backend.watch?.(() => {
+      void backend.list().then(
+        (all) => {
+          if (live && !all.some((w) => w.id === book)) navigate({ page: 'workspace' });
+        },
+        () => undefined,
+      );
+    });
+    return () => {
+      live = false;
+      stop?.();
+    };
+  }, [session, book, navigate]);
   useEffect(() => {
     let live = true;
     let refreshId = 0;
@@ -95,12 +112,15 @@ export function FilePage({ id }: { id?: string | undefined }) {
     void grids.current?.flush().catch(() => undefined);
     async function reload(initial: boolean) {
       const token = ++refreshId;
-      if (initial) await workbookTimes(session);
+      const { lastTab } = await workbookTimes(session);
       if (!live || token !== refreshId) return;
       const files = tabFiles(session);
       const file = files.find((d) => d.id === id && !d.hidden);
       if (!file) {
-        const last = files.find((d) => d.id === lastShown.get(book) && !d.hidden);
+        // The tab last shown here, else the one the backend kept as last shown (DOCS-BOOK-002).
+        const last = [lastShown.get(book), lastTab]
+          .map((tab) => files.find((d) => d.id === tab && !d.hidden))
+          .find((d) => d !== undefined);
         const next = id
           ? (!initial || files.some((d) => d.id === id)) &&
             ((showingSheet.current && files.find((d) => d.sheet && !d.hidden)) ||
@@ -109,6 +129,8 @@ export function FilePage({ id }: { id?: string | undefined }) {
         navigate(next ? { page: 'doc', book, id: next.id } : { page: 'workspace' });
         return;
       }
+      // Opened, or another tab shown: the backend is told after paint.
+      const shown = initial || lastShown.get(book) !== file.id;
       lastShown.set(book, file.id);
       const hasSheets = files.some((d) => d.sheet);
       const isSheet = !!file.sheet;
@@ -180,9 +202,10 @@ export function FilePage({ id }: { id?: string | undefined }) {
         setOpened(openedFile);
         setDocs(files);
       });
-      // Marks the workbook opened, after paint, for a backend that keeps when (Home's recent).
-      if (initial) {
-        const bump = () => void session.backend.opened?.(book).catch(() => undefined);
+      // Marks the workbook opened at this tab, after paint, for a backend that keeps when (Home's
+      // recent) and which tab (DOCS-BOOK-002).
+      if (shown) {
+        const bump = () => void session.backend.opened?.(book, file.id).catch(() => undefined);
         if (typeof requestAnimationFrame === 'function') requestAnimationFrame(bump);
         else setTimeout(bump, 0);
       }

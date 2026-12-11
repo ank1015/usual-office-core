@@ -80,7 +80,8 @@ function tabsOf(book: BookRecord, cps: Map<string, SerializedCheckpoint>): Store
       content: t.kind === 'sheet' ? '' : decodeCheckpoint(cp),
       ...(cp?.history && { history: cp.history }),
       createdAt: book.createdAt,
-      updatedAt: Math.max(book.updatedAt, cp?.updatedAt ?? 0),
+      // The tab's own: when its content was last folded.
+      updatedAt: cp?.updatedAt ?? book.createdAt,
       lastOpenedAt: book.lastOpenedAt,
     };
   });

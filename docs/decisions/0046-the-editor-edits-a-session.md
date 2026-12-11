@@ -39,8 +39,8 @@ removes that path. The editor now edits one thing, the `Session` its host gives 
 
 - **What only some backends keep is a capability.** `Backend` and `WorkbookLog` gained optional
   methods, and the editor hides a feature its backend lacks:
-  - `list()` may give each workbook's `tabs` and `openedAt`; `opened?(id)` marks one opened, for
-    Home's order;
+  - `list()` may give each workbook's `tabs`, `openedAt` and `lastTab`; `opened?(id, tab)` marks
+    one opened at a tab, for Home's order and the tab `#/book/<workbook>` opens (DOCS-BOOK-002);
   - `watch?(listener)` tells of workbooks made, renamed or removed; `size?(id)` gives File ›
     Info's size;
   - a log may keep `versions?`/`saveVersion?`; with none, Version History is hidden;
@@ -82,7 +82,7 @@ removes that path. The editor now edits one thing, the `Session` its host gives 
 What it costs:
 
 - **Workbooks no longer keep per-tab times.** A tab's "created" and "modified" are the workbook's
-  (`WorkbookSummary`), and "modified" moves when the tab saves.
+  (`WorkbookSummary`), and "modified" moves when the tab saves. Only the last tab shown is kept.
 - **Copied canvas frames stay in the pages open when they are copied.** Other pages of the
   origin get them over a `BroadcastChannel`. A page opened later pastes them as HTML.
 - **The IndexedDB store of tabs is gone.** A database from before is upgraded once; nothing

@@ -89,9 +89,16 @@ test('leaving the editor saves the last edit at once', async ({ page }) => {
   const id = idOf(page);
   await page.keyboard.insertText('Left behind');
   await page.getByRole('link', { name: 'Back to the workspace' }).click();
-  const file = (await stored(page, id)).file;
-  expect(JSON.parse(file?.content ?? '{}').doc.blocks[0].runs[0].text).toBe('Left behind');
-  expect(file?.history.map((h) => h.action)).toEqual(['insertText']);
+  // Committed as the editor closes, and folded once accepted.
+  await expect
+    .poll(async () => {
+      const file = (await stored(page, id)).file;
+      return [
+        JSON.parse(file?.content ?? '{}').doc?.blocks[0].runs[0]?.text,
+        file?.history.map((h) => h.action),
+      ];
+    })
+    .toEqual(['Left behind', ['insertText']]);
 });
 
 // A closing save writes the whole record without reading it first; it must still keep what

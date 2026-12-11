@@ -26,21 +26,35 @@ interface Backend {
 content leaves its assets' bytes out and lists each asset as `{ id, asset }`, where `asset` is
 the asset's ID in the store.
 
+### What a backend may also keep
+
+These are optional. An editor checks for each one and hides the feature it backs when a backend
+leaves it out ([decision 0046](../docs/decisions/0046-the-editor-edits-a-session.md)).
+
+| Member                                   | What it gives                                                                                                                                                    |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `list()`'s `tabs`, `openedAt`, `lastTab` | Each workbook's tabs in order (`TabSummary`), when it was last opened here and the tab shown then: Home's list and order, and the tab `#/book/<workbook>` opens. |
+| `opened?(id, tab?)`                      | Marks a workbook opened now, showing `tab`.                                                                                                                      |
+| `watch?(listener)`                       | Calls `listener` when a workbook is created, renamed, changed, opened or deleted, here or in another page. Answers how to stop.                                  |
+| `size?(id)`                              | The bytes a workbook takes: File › Info.                                                                                                                         |
+
 ## A workbook's log
 
 A log is a list of accepted changes, each given the next revision. One open copy of the workbook
 commits its own changes to the log and follows everyone else's.
 
-| Call                                | What it does                                                                                                                                                                                                   |
-| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `open()`                            | The latest `revision`, the book at `bookRevision`, and every change after it, as `Accepted { revision, change, created?, history? }`.                                                                          |
-| `content(of)`                       | One engine's content and the revision it is at. The changes after that revision apply to it.                                                                                                                   |
-| `commit(revision, changes, notes?)` | Commits changes that were made in order at `revision`. See the answers below.                                                                                                                                  |
-| `changesAfter(revision)`            | The accepted changes after `revision`, or `undefined` if they were folded away.                                                                                                                                |
-| `accepted?(ids)`                    | Which of these change IDs the log has accepted. A copy uses it for the changes it kept while its page was closed.                                                                                              |
-| `follow(listener)`                  | Calls `listener` with the changes others accept, in order. Changes that come together come in one call. The log may also pass on this copy's own changes; a copy knows them by their IDs. Answers how to stop. |
-| `assets`                            | The workbook's assets, by ID: `put(bytes)` answers the ID, `get(id)`, and `has(ids)`. An asset's ID is the SHA-256 of its bytes, in lowercase hex.                                                             |
-| `fold?(revision, contents)`         | For a backend with no engines of its own: a copy hands over the engines' content at `revision`, so the log can fold the changes up to it into that content. A backend that folds by itself leaves this out.    |
+| Call                                         | What it does                                                                                                                                                                                                              |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `open()`                                     | The latest `revision`, the book at `bookRevision`, and every change after it, as `Accepted { revision, change, created?, history? }`.                                                                                     |
+| `content(of)`                                | One engine's content and the revision it is at, with its Show Changes (`history`) when kept. The changes after that revision apply to it. A binary checkpoint may come with `json: ''` and the assets it names (`named`). |
+| `commit(revision, changes, notes?)`          | Commits changes that were made in order at `revision`. See the answers below.                                                                                                                                             |
+| `changesAfter(revision)`                     | The accepted changes after `revision`, or `undefined` if they were folded away.                                                                                                                                           |
+| `accepted?(ids)`                             | Which of these change IDs the log has accepted. A copy uses it for the changes it kept while its page was closed.                                                                                                         |
+| `follow(listener)`                           | Calls `listener` with the changes others accept, in order. Changes that come together come in one call. The log may also pass on this copy's own changes; a copy knows them by their IDs. Answers how to stop.            |
+| `assets`                                     | The workbook's assets, by ID: `put(bytes)` answers the ID, `get(id)`, and `has(ids)`. An asset's ID is the SHA-256 of its bytes, in lowercase hex.                                                                        |
+| `fold?(revision, contents)`                  | For a backend with no engines of its own: a copy hands over the engines' content at `revision`, so the log can fold the changes up to it into that content. A backend that folds by itself leaves this out.               |
+| `foldCheckpoints?(revision, contents)`       | As `fold`, with binary checkpoints (`checkpoint.md`), each with the asset IDs it names (`named`), for a backend that keeps them. A copy without it folds JSON.                                                            |
+| `versions?(of)`, `saveVersion?(of, content)` | The versions kept of an engine's content, newest first, and keeping one now. Without them, Version History is hidden.                                                                                                     |
 
 A commit answers one of four things:
 

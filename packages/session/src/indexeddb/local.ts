@@ -76,6 +76,8 @@ export type BookRecord = {
   updatedAt: number;
   /** When it was last opened on this device (`IndexedDbBackend.opened`). */
   lastOpenedAt: number;
+  /** The tab shown when it was last opened on this device. */
+  lastTab?: string;
 };
 
 /** Tombstone kept in `workbooks` for a deleted workbook. */

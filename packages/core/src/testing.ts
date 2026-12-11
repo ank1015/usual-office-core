@@ -1064,10 +1064,13 @@ const BACKEND_CHECKS: [string, (check: Check) => Promise<void>][] = [
       }
       if (!check.backend.opened) return;
       const before = Date.now();
-      await check.backend.opened(fixture.id);
+      const tab = fixture.book.tabs.at(-1)?.id;
+      await check.backend.opened(fixture.id, tab);
       const opened = await shown();
       if (typeof opened?.openedAt !== 'number' || opened.openedAt < before)
         check.fail(`list() after opened() shows openedAt ${opened?.openedAt}, not the time opened`);
+      if (opened?.lastTab !== tab)
+        check.fail(`list() after opened(id, ${tab}) shows lastTab ${opened?.lastTab}, not ${tab}`);
     },
   ],
   [

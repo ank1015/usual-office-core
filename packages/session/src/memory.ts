@@ -147,10 +147,11 @@ export class MemoryBackend implements RemoteBackend {
     if (this.#books.delete(id)) this.#changed();
   }
 
-  async opened(id: string): Promise<void> {
+  async opened(id: string, tab?: string): Promise<void> {
     const k = this.#books.get(id);
     if (!k) return;
     k.summary.openedAt = Date.now();
+    if (tab !== undefined) k.summary.lastTab = tab;
     this.#changed();
   }
 

@@ -50,6 +50,7 @@ const summaryOf = (r: BookRecord): WorkbookSummary => ({
   createdAt: r.createdAt,
   updatedAt: r.updatedAt,
   openedAt: r.lastOpenedAt,
+  ...(r.lastTab !== undefined && { lastTab: r.lastTab }),
   tabs: r.book.tabs.map((t) => ({
     id: t.id,
     name: t.name,
@@ -113,8 +114,9 @@ export class IndexedDbBackend implements CachingBackend {
     listChanged();
   }
 
-  /** Marks a workbook opened on the device now (`WorkbookSummary.openedAt`). */
-  async opened(id: string): Promise<void> {
+  /** Marks a workbook opened on the device now, showing `tab` (`WorkbookSummary.openedAt`,
+   * `lastTab`). */
+  async opened(id: string, tab?: string): Promise<void> {
     const changed = await run(
       'readwrite',
       (tx) => {
@@ -123,7 +125,11 @@ export class IndexedDbBackend implements CachingBackend {
         let done = false;
         req.onsuccess = () => {
           if (!isBook(req.result)) return;
-          workbooks.put({ ...req.result, lastOpenedAt: Date.now() });
+          workbooks.put({
+            ...req.result,
+            lastOpenedAt: Date.now(),
+            ...(tab !== undefined && { lastTab: tab }),
+          });
           done = true;
         };
         return () => done;
