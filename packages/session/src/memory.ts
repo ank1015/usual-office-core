@@ -2,6 +2,7 @@
 // without a store. For tests, for a host that keeps workbooks itself, and as the smallest example
 // of the interface. Its logs can also be followed, as a log elsewhere is (`withLocalCache`).
 
+import { load } from '@usual-office/core';
 import type {
   Accepted,
   BackendAssets,
@@ -10,20 +11,28 @@ import type {
   Content,
   RemoteBackend,
   Snapshot,
+  TabSummary,
   Upstream,
+  Version,
   WorkbookSummary,
 } from '@usual-office/core/backend';
-import type { BookValue } from '@usual-office/core/book';
+import { Book, type BookValue, type Change } from '@usual-office/core/book';
+
+/** An engine's content as kept, at a revision. */
+type Stored = { revision: number; json: string; assets?: CanvasAsset[]; history?: unknown[] };
 
 type Kept = {
   summary: WorkbookSummary;
+  /** The latest book: the content of `book` and the book parts of every change after it. */
+  book: BookValue;
   /** Each engine's content (the book as `book`) and the revision it is at. */
-  contents: Map<string, { revision: number; json: string; assets?: CanvasAsset[] }>;
+  contents: Map<string, Stored>;
+  /** The versions kept of each engine's content, newest first. */
+  versions: Map<string, Version[]>;
   log: Accepted[];
   /** Every change ID the log accepted, kept when compacting drops the changes
    * (CHANGE-LOG-010). */
   ids: Set<string>;
-  assets: Map<string, Uint8Array>;
   followers: Set<(accepted: readonly Accepted[]) => void>;
 };
 
@@ -33,11 +42,52 @@ async function sha256(bytes: Uint8Array): Promise<string> {
 }
 
 /** Content as kept, at a revision. */
-const stored = (revision: number, { json, assets }: Content) => ({
+const stored = (revision: number, { json, assets, history }: Content): Stored => ({
   revision,
   json,
   ...(assets && { assets: structuredClone(assets) }),
+  ...(history?.length && { history: structuredClone(history).slice(-HISTORY) }),
 });
+
+/** How many Show Changes entries a content keeps, and how many versions an engine's content. */
+const HISTORY = 200;
+const VERSIONS = 50;
+
+/** A book's tabs as a list shows them. */
+const tabsOf = (book: BookValue): TabSummary[] =>
+  book.tabs.map((t) => ({
+    id: t.id,
+    name: t.name,
+    kind: t.kind,
+    ...(t.part && { part: t.part }),
+    ...(t.hidden && { hidden: true }),
+  }));
+
+/** The book after the book parts of `changes`; throws when one does not apply. */
+async function applied(book: BookValue, changes: readonly Change[]): Promise<BookValue> {
+  const parts = changes.flatMap((c) => c.parts.flatMap((p) => (p.kind === 'book' ? [p] : [])));
+  if (!parts.length) return book;
+  await load({ engines: ['book'] });
+  using latest = Book.from(book);
+  for (const part of parts) latest.apply(part.ops);
+  return latest.value;
+}
+
+/** Keeps a version of an engine's content, unless it is the newest's; answers the versions. */
+function keepVersion(k: Kept, of: string, content: { json: string; assets?: CanvasAsset[] }) {
+  const versions = k.versions.get(of) ?? [];
+  if (versions[0]?.json !== content.json) {
+    versions.unshift({
+      id: crypto.randomUUID(),
+      at: Math.max(Date.now(), (versions[0]?.at ?? 0) + 1),
+      json: content.json,
+      ...(content.assets?.length && { assets: structuredClone(content.assets) }),
+    });
+    versions.splice(VERSIONS);
+    k.versions.set(of, versions);
+  }
+  return structuredClone(versions);
+}
 
 /** The changes after a revision, while the log still has them all. */
 function after(k: Kept, revision: number): Accepted[] | undefined {
@@ -48,6 +98,10 @@ function after(k: Kept, revision: number): Accepted[] | undefined {
 
 export class MemoryBackend implements RemoteBackend {
   #books = new Map<string, Kept>();
+  /** Each workbook's asset bytes, by asset ID: kept for a workbook not created or seeded yet
+   * too, as a device sends them before it seeds the workbook. */
+  #assets = new Map<string, Map<string, Uint8Array>>();
+  #watchers = new Set<() => void>();
 
   #kept(id: string): Kept {
     const kept = this.#books.get(id);
@@ -55,8 +109,18 @@ export class MemoryBackend implements RemoteBackend {
     return kept;
   }
 
+  /** Tells the watchers that the list may have changed. */
+  #changed(): void {
+    for (const watcher of this.#watchers) watcher();
+  }
+
+  /** A workbook as `list` shows it, its name and tabs the latest book's. */
+  #summary(k: Kept): WorkbookSummary {
+    return { ...k.summary, name: k.book.name, tabs: tabsOf(k.book) };
+  }
+
   async list(): Promise<WorkbookSummary[]> {
-    return [...this.#books.values()].map((k) => ({ ...k.summary }));
+    return [...this.#books.values()].map((k) => this.#summary(k));
   }
 
   async create(book: BookValue, contents: Content[]): Promise<WorkbookSummary> {
@@ -64,19 +128,43 @@ export class MemoryBackend implements RemoteBackend {
     const summary = { id: book.id, name: book.name, revision: 0, createdAt: at, updatedAt: at };
     const kept: Kept['contents'] = new Map([['book', { revision: 0, json: JSON.stringify(book) }]]);
     for (const content of contents) kept.set(content.of, stored(0, content));
-    this.#books.set(book.id, {
+    const k: Kept = {
       summary,
+      book: structuredClone(book),
       contents: kept,
+      versions: new Map(),
       log: [],
       ids: new Set(),
-      assets: new Map(),
       followers: new Set(),
-    });
-    return { ...summary };
+    };
+    this.#books.set(book.id, k);
+    this.#changed();
+    return this.#summary(k);
   }
 
   async delete(id: string): Promise<void> {
-    this.#books.delete(id);
+    this.#assets.delete(id);
+    if (this.#books.delete(id)) this.#changed();
+  }
+
+  async opened(id: string): Promise<void> {
+    const k = this.#books.get(id);
+    if (!k) return;
+    k.summary.openedAt = Date.now();
+    this.#changed();
+  }
+
+  watch(listener: () => void): () => void {
+    this.#watchers.add(listener);
+    return () => {
+      this.#watchers.delete(listener);
+    };
+  }
+
+  /** The length of its engines' content JSON. */
+  async size(id: string): Promise<number> {
+    const k = this.#books.get(id);
+    return k ? [...k.contents.values()].reduce((sum, c) => sum + c.json.length, 0) : 0;
   }
 
   /** The revision changes are kept after: every engine's content is at it or later. */
@@ -94,18 +182,24 @@ export class MemoryBackend implements RemoteBackend {
   open(id: string): Upstream {
     const kept = () => this.#kept(id);
     const books = this.#books;
+    const changed = () => this.#changed();
+    const bytesOf = () => {
+      let held = this.#assets.get(id);
+      if (!held) this.#assets.set(id, (held = new Map()));
+      return held;
+    };
     let own: ((accepted: readonly Accepted[]) => void) | undefined;
     const assets: BackendAssets = {
       async put(bytes) {
         const asset = await sha256(bytes);
-        kept().assets.set(asset, bytes.slice());
+        bytesOf().set(asset, bytes.slice());
         return asset;
       },
       async get(asset) {
-        return kept().assets.get(asset)?.slice();
+        return bytesOf().get(asset)?.slice();
       },
       async has(ids) {
-        return new Set(ids.filter((asset) => kept().assets.has(asset)));
+        return new Set(ids.filter((asset) => bytesOf().has(asset)));
       },
     };
     return {
@@ -134,6 +228,15 @@ export class MemoryBackend implements RemoteBackend {
           const behind = after(k, revision);
           return behind ? { behind } : { folded: true };
         }
+        let book: BookValue;
+        try {
+          book = await applied(k.book, changes);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          return { refused: { part: 0, code: 'refused', message } };
+        }
+        if (revision !== k.summary.revision) return this.commit(revision, changes, notes);
+        k.book = book;
         const first = revision + 1;
         const told: Accepted[] = [];
         for (const [i, change] of changes.entries()) {
@@ -153,6 +256,7 @@ export class MemoryBackend implements RemoteBackend {
           k.summary.updatedAt = Date.now();
           told.push(accepted);
         }
+        changed();
         // Told after answering, as a channel to other pages would: a commit's changes together.
         queueMicrotask(() => {
           for (const follower of k.followers) if (follower !== own) follower(structuredClone(told));
@@ -178,9 +282,25 @@ export class MemoryBackend implements RemoteBackend {
         const k = kept();
         for (const content of contents) {
           const was = k.contents.get(content.of);
-          if (!was || was.revision < revision)
-            k.contents.set(content.of, stored(revision, content));
+          if (was && was.revision >= revision) continue;
+          // Show Changes not given are those it had and those of the changes folded in.
+          const history = content.history ?? [
+            ...(was?.history ?? []),
+            ...k.log
+              .filter((a) => a.revision > (was?.revision ?? 0) && a.revision <= revision)
+              .flatMap((a) =>
+                (a.history ?? []).flatMap((h) => (h.tab === content.of ? h.entries : [])),
+              ),
+          ];
+          k.contents.set(content.of, stored(revision, { ...content, history }));
+          if (content.version) keepVersion(k, content.of, content);
         }
+      },
+      async versions(of) {
+        return structuredClone(kept().versions.get(of) ?? []);
+      },
+      async saveVersion(of, content) {
+        return keepVersion(kept(), of, content);
       },
       async snapshot(): Promise<Snapshot | undefined> {
         const k = books.get(id);
@@ -205,29 +325,33 @@ export class MemoryBackend implements RemoteBackend {
         ]);
         for (const c of snapshot.contents) {
           if (c.json === undefined) throw new Error(`The snapshot's ${c.of} has no JSON.`);
-          contents.set(
-            c.of,
-            stored(c.revision, { of: c.of, json: c.json, ...(c.assets && { assets: c.assets }) }),
-          );
+          contents.set(c.of, stored(c.revision, { ...c, json: c.json }));
         }
+        const book = await applied(
+          snapshot.book,
+          snapshot.changes.filter((a) => a.revision > snapshot.bookRevision).map((a) => a.change),
+        );
+        if (books.has(id)) return false;
         books.set(id, {
           summary: {
             id,
-            name: snapshot.book.name,
+            name: book.name,
             revision: snapshot.revision,
             createdAt: at,
             updatedAt: at,
           },
+          book,
           contents,
+          versions: new Map(),
           log: structuredClone(snapshot.changes),
           ids: new Set(snapshot.changes.map((a) => a.change.id)),
-          assets: new Map(),
           followers: new Set(),
         });
+        changed();
         return true;
       },
       async [Symbol.asyncDispose]() {
-        if (own) kept().followers.delete(own);
+        if (own) books.get(id)?.followers.delete(own);
       },
     };
   }

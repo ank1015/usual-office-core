@@ -19,6 +19,7 @@ import type {
   CommitResult,
   Content,
   Snapshot,
+  TabSummary,
   Upstream,
   WorkbookLog,
 } from './backend.ts';
@@ -31,7 +32,8 @@ import {
   type PartContext,
   type Time as BookTime,
 } from './book.ts';
-import { Document, load } from './index.ts';
+import type { CheckpointDelta } from './checkpoint.ts';
+import { Document, load, unpackCheckpoint } from './index.ts';
 import { Sheets } from './sheets.ts';
 
 /** One batch of operations, applied as one change. */
@@ -440,6 +442,41 @@ async function sameBook(check: Check, log: WorkbookLog, model: Model, what: stri
   }
 }
 
+/** Content as a log gives it: its binary checkpoint when it has one, as unpacked chunks. */
+function chunked(content: { checkpoint?: Uint8Array | CheckpointDelta }) {
+  const delta =
+    content.checkpoint instanceof Uint8Array
+      ? unpackCheckpoint(content.checkpoint)
+      : content.checkpoint;
+  return delta && { manifest: delta.manifest, chunks: new Map(delta.dirty) };
+}
+
+/** A document from content as a log gives it: from its checkpoint, or its JSON. */
+function openDocument(content: { json: string; checkpoint?: Uint8Array | CheckpointDelta }) {
+  const delta = chunked(content);
+  return delta
+    ? Document.fromCheckpoint(delta.manifest, delta.chunks)
+    : Document.fromJson(content.json);
+}
+
+/** The grids from content as a log gives it: from its checkpoint, or its JSON. */
+function openGrids(content: { json: string; checkpoint?: Uint8Array | CheckpointDelta }) {
+  const delta = chunked(content);
+  return delta
+    ? Sheets.fromCheckpoint(delta.manifest, delta.chunks)
+    : Sheets.fromJson(content.json);
+}
+
+/** A book's tabs as a list shows them. */
+const tabSummaries = (book: BookValue): TabSummary[] =>
+  book.tabs.map((t) => ({
+    id: t.id,
+    name: t.name,
+    kind: t.kind,
+    ...(t.part && { part: t.part }),
+    ...(t.hidden && { hidden: true }),
+  }));
+
 /** Checks an engine's content: at its revision, the changes after it make the model's. */
 async function sameContent(check: Check, log: WorkbookLog, model: Model, of: string, what: string) {
   const content = await log.content(of);
@@ -454,8 +491,8 @@ async function sameContent(check: Check, log: WorkbookLog, model: Model, of: str
     return;
   }
   const isGrids = of === 'sheets';
-  using doc = isGrids ? undefined : Document.fromJson(content.json);
-  using grids = isGrids ? Sheets.fromJson(content.json) : undefined;
+  using doc = isGrids ? undefined : openDocument(content);
+  using grids = isGrids ? openGrids(content) : undefined;
   using book = Book.from(model.book.value);
   const documents = new Map(doc ? [[of, doc]] : []);
   for (const { change } of after) {
@@ -895,6 +932,190 @@ const BACKEND_CHECKS: [string, (check: Check) => Promise<void>][] = [
     },
   ],
   [
+    'fold checkpoints',
+    async (check) => {
+      const fixture = new Fixture('checkpoints');
+      await create(check, fixture);
+      using model = new Model(fixture);
+      const { c1, c2, c3 } = fixture.three();
+      const log = check.open(fixture.id);
+      if (!log.foldCheckpoints) return;
+      await log.open();
+      await committed(check, log, model, [{ change: c1 }, { change: c2 }]);
+      const doc = model.docs.get(fixture.doc);
+      if (!doc) return check.stop('the model lacks its document');
+      const history = [{ action: 'Type' }];
+      await log.foldCheckpoints(2, [
+        { of: fixture.doc, checkpoint: doc.checkpointFull(), named: doc.assetIds(), history },
+        { of: 'sheets', checkpoint: model.grids.checkpointFull(), named: [] },
+      ]);
+      for (const of of [fixture.doc, 'sheets']) {
+        const got = await log.content(of);
+        if (!got) check.fail(`content(${of}) after foldCheckpoints(2) is undefined`);
+        else if (got.revision !== 2) {
+          check.fail(
+            `content(${of}) after foldCheckpoints(2) is at revision ${got.revision}, not 2`,
+          );
+        }
+      }
+      const kept = await log.content(fixture.doc);
+      if (kept?.history !== undefined && !sameValue(kept.history, history)) {
+        check.fail('content() after foldCheckpoints(2) gives a history other than folded');
+      }
+      await sameWorkbook(check, log, model, 'after foldCheckpoints(2)');
+      await sameWorkbook(
+        check,
+        check.open(fixture.id),
+        model,
+        'another log after foldCheckpoints(2)',
+      );
+      await committed(check, log, model, [{ change: c3.change, created: c3.created }]);
+      await sameWorkbook(check, log, model, 'a commit after foldCheckpoints(2)');
+    },
+  ],
+  [
+    'history',
+    async (check) => {
+      const fixture = new Fixture('history');
+      await create(check, fixture);
+      using model = new Model(fixture);
+      const log = check.open(fixture.id);
+      if (!log.fold) return;
+      await log.open();
+      const { c1 } = fixture.three();
+      await committed(check, log, model, [{ change: c1 }]);
+      const history = [{ action: 'Earlier' }, { action: 'Type' }];
+      const json = model.docs.get(fixture.doc)?.toJson() ?? '';
+      await log.fold(1, [{ of: fixture.doc, json, history }]);
+      for (const [what, reader] of [
+        ['', log],
+        [' of another log', check.open(fixture.id)],
+      ] as const) {
+        const got = await reader.content(fixture.doc);
+        // A log may keep no history; one that keeps it gives back what was folded.
+        if (got?.history !== undefined && !sameValue(got.history, history))
+          check.fail(`content()${what} after a fold gives a history other than folded`);
+      }
+    },
+  ],
+  [
+    'versions',
+    async (check) => {
+      const fixture = new Fixture('versions');
+      await create(check, fixture);
+      using model = new Model(fixture);
+      const log = check.open(fixture.id);
+      if (!log.versions || !log.saveVersion) return;
+      await log.open();
+      if ((await log.versions(fixture.doc)).length)
+        check.fail('versions() of a new workbook is not empty');
+      const first = fixture.contents.find((c) => c.of === fixture.doc)?.json ?? '';
+      const saved = await log.saveVersion(fixture.doc, { json: first });
+      const [version] = saved;
+      if (saved.length !== 1 || !version || !same(version.json, first))
+        check.fail(`saveVersion() answers ${describe(saved)}, not the version saved`);
+      else if (typeof version.id !== 'string' || typeof version.at !== 'number')
+        check.fail('saveVersion() answers a version without an ID and a time');
+      if (!log.fold) return;
+      const { c1 } = fixture.three();
+      await committed(check, log, model, [{ change: c1 }]);
+      const json = model.docs.get(fixture.doc)?.toJson() ?? '';
+      await log.fold(1, [{ of: fixture.doc, json, version: true }]);
+      for (const [what, reader] of [
+        ['', log],
+        [' of another log', check.open(fixture.id)],
+      ] as const) {
+        const listed = (await reader.versions?.(fixture.doc)) ?? [];
+        if (
+          listed.length !== 2 ||
+          !same(listed[0]?.json ?? '', json) ||
+          !same(listed[1]?.json ?? '', first)
+        ) {
+          check.fail(
+            `versions()${what} after a fold keeping a version: ${listed.length} versions, not the folded and the saved, newest first`,
+          );
+        }
+      }
+      if ((await log.versions('sheets')).length)
+        check.fail('versions() of content none was kept of is not empty');
+    },
+  ],
+  [
+    'list: tabs and opened',
+    async (check) => {
+      const fixture = new Fixture('tabs');
+      await create(check, fixture);
+      using model = new Model(fixture);
+      const shown = async () => (await check.backend.list()).find((s) => s.id === fixture.id);
+      const created = await shown();
+      if (created?.tabs && !sameValue(created.tabs, tabSummaries(fixture.book)))
+        check.fail(`list() shows tabs ${describe(created.tabs)}, not the book's`);
+      if (created?.tabs) {
+        const log = check.open(fixture.id);
+        await log.open();
+        const { c1, c2, c3 } = fixture.three();
+        await committed(check, log, model, [{ change: c1 }, { change: c2 }]);
+        await committed(check, log, model, [{ change: c3.change, created: c3.created }]);
+        const after = await shown();
+        if (!sameValue(after?.tabs, tabSummaries(model.book.value)))
+          check.fail(
+            `list() after book changes shows tabs ${describe(after?.tabs)}, not the book's`,
+          );
+      }
+      if (!check.backend.opened) return;
+      const before = Date.now();
+      await check.backend.opened(fixture.id);
+      const opened = await shown();
+      if (typeof opened?.openedAt !== 'number' || opened.openedAt < before)
+        check.fail(`list() after opened() shows openedAt ${opened?.openedAt}, not the time opened`);
+    },
+  ],
+  [
+    'watch',
+    async (check) => {
+      if (!check.backend.watch) return;
+      let told = 0;
+      const stop = check.backend.watch(() => told++);
+      try {
+        const fixture = new Fixture('watch');
+        await create(check, fixture);
+        if (!(await until(check, () => told > 0)))
+          check.fail('a watcher is not told of a workbook created');
+        using model = new Model(fixture);
+        const log = check.open(fixture.id);
+        await log.open();
+        let at = told;
+        await committed(check, log, model, [
+          { change: fixture.change('c1', fixture.cell(0, '1')) },
+        ]);
+        if (!(await until(check, () => told > at)))
+          check.fail('a watcher is not told of a change committed');
+        at = told;
+        await check.backend.delete(fixture.id);
+        if (!(await until(check, () => told > at)))
+          check.fail('a watcher is not told of a workbook deleted');
+        stop();
+        at = told;
+        await create(check, new Fixture('unwatched'));
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        if (told > at) check.fail('a watcher that stopped is told of a workbook created');
+      } finally {
+        stop();
+      }
+    },
+  ],
+  [
+    'size',
+    async (check) => {
+      if (!check.backend.size) return;
+      const fixture = new Fixture('size');
+      await create(check, fixture);
+      const size = await check.backend.size(fixture.id);
+      if (typeof size !== 'number' || !(size > 0))
+        check.fail(`size() of a workbook with content is ${size}`);
+    },
+  ],
+  [
     'upstream: snapshot',
     async (check) => {
       const fixture = new Fixture('snapshot');
@@ -1025,6 +1246,18 @@ function sameSnapshot(check: Check, snapshot: Snapshot, model: Model, what: stri
  *   through another log of the workbook too, and `has` answers the IDs held.
  * - **fold** (when the log has it): content folded at a revision is each engine's content after,
  *   at that revision; the workbook still opens and takes commits.
+ * - **fold checkpoints** (when the log has `foldCheckpoints`): content folded as binary
+ *   checkpoints is each engine's content after, at that revision, given as a checkpoint or JSON;
+ *   the history folded with it is given back if the log keeps history.
+ * - **history** (when the log has `fold`): a log that gives a content's history gives the one
+ *   folded with it.
+ * - **versions** (when the log has `versions` and `saveVersion`): a version saved is listed, and
+ *   one a fold keeps (`version: true`) before it, newest first, through another log too.
+ * - **list: tabs and opened:** a list that shows tabs shows the book's, after its changes too;
+ *   after `opened`, when the backend has it, the list shows when.
+ * - **watch** (when the backend has it): a watcher is told of a workbook created, a change
+ *   committed and a workbook deleted, and not once it stopped.
+ * - **size** (when the backend has it): a workbook with content takes bytes.
  * - **upstream: snapshot, seed** (when the log has `snapshot` and `seed`): the snapshot of an
  *   unknown ID is undefined, a workbook's makes the workbook; `seed` starts a workbook another
  *   log opens and commits to, and seeding it again answers false.

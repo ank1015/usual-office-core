@@ -10,9 +10,31 @@ import type {
 } from '@usual-office/core/backend';
 import type { BookValue } from '@usual-office/core/book';
 
-import { run, useDatabase, WORKBOOKS } from './db.ts';
-import { isBook, LocalSession, type BookRecord, type DeletedBook } from './local.ts';
-import { deleteWorkbook } from './storage.ts';
+import {
+  ALL_STORES,
+  ASSETS,
+  bookKey,
+  BY_BOOK,
+  CHECKPOINTS,
+  CHUNKS,
+  deleteByIndex,
+  LOGS,
+  logRange,
+  run,
+  useDatabase,
+  VERSIONS,
+  WORKBOOKS,
+} from './db.ts';
+import {
+  isBook,
+  listChanged,
+  LocalSession,
+  watchList,
+  type BookRecord,
+  type CheckpointRecord,
+  type ChunkRecord,
+  type DeletedBook,
+} from './local.ts';
 
 export type IndexedDbOptions = {
   /** The database's name: the app's is `usual-office-documents`. */
@@ -20,6 +42,22 @@ export type IndexedDbOptions = {
   /** Where IndexedDB comes from. Default: the page's `indexedDB`. */
   indexedDB?: () => IDBFactory;
 };
+
+const summaryOf = (r: BookRecord): WorkbookSummary => ({
+  id: r.id,
+  name: r.book.name,
+  revision: r.revision,
+  createdAt: r.createdAt,
+  updatedAt: r.updatedAt,
+  openedAt: r.lastOpenedAt,
+  tabs: r.book.tabs.map((t) => ({
+    id: t.id,
+    name: t.name,
+    kind: t.kind,
+    ...(t.part && { part: t.part }),
+    ...(t.hidden && { hidden: true }),
+  })),
+});
 
 export class IndexedDbBackend implements CachingBackend {
   readonly name: string;
@@ -29,6 +67,7 @@ export class IndexedDbBackend implements CachingBackend {
     useDatabase(name, factory);
   }
 
+  /** The workbooks on the device, with when each was last opened here and its tabs. */
   async list(): Promise<WorkbookSummary[]> {
     const records = await run(
       'readonly',
@@ -38,13 +77,7 @@ export class IndexedDbBackend implements CachingBackend {
       },
       [WORKBOOKS],
     );
-    return records.filter(isBook).map((r) => ({
-      id: r.id,
-      name: r.book.name,
-      revision: r.revision,
-      createdAt: r.createdAt,
-      updatedAt: r.updatedAt,
-    }));
+    return records.filter(isBook).map(summaryOf);
   }
 
   async create(book: BookValue, contents: Content[]): Promise<WorkbookSummary> {
@@ -60,8 +93,77 @@ export class IndexedDbBackend implements CachingBackend {
     return created;
   }
 
+  /** Deletes a workbook from every store in one transaction, leaving a tombstone. */
   async delete(id: string): Promise<void> {
-    await deleteWorkbook(id);
+    await run(
+      'readwrite',
+      (tx) => {
+        for (const store of [CHECKPOINTS, CHUNKS, VERSIONS, ASSETS])
+          deleteByIndex(tx.objectStore(store), BY_BOOK, id);
+        tx.objectStore(LOGS).delete(logRange(id));
+        tx.objectStore(WORKBOOKS).put({
+          id: bookKey(id),
+          kind: 'book-model',
+          deleted: true,
+        } satisfies DeletedBook);
+        return () => undefined;
+      },
+      ALL_STORES,
+    );
+    listChanged();
+  }
+
+  /** Marks a workbook opened on the device now (`WorkbookSummary.openedAt`). */
+  async opened(id: string): Promise<void> {
+    const changed = await run(
+      'readwrite',
+      (tx) => {
+        const workbooks = tx.objectStore(WORKBOOKS);
+        const req: IDBRequest<BookRecord | DeletedBook | undefined> = workbooks.get(bookKey(id));
+        let done = false;
+        req.onsuccess = () => {
+          if (!isBook(req.result)) return;
+          workbooks.put({ ...req.result, lastOpenedAt: Date.now() });
+          done = true;
+        };
+        return () => done;
+      },
+      [WORKBOOKS],
+    );
+    if (changed) listChanged();
+  }
+
+  /** Calls `listener` when a workbook is created, deleted, changed or opened, by this page or
+   * another of the device's. */
+  watch(listener: () => void): () => void {
+    return watchList(listener);
+  }
+
+  /** How many bytes a workbook's content takes on the device: its checkpoints and their chunks. */
+  async size(id: string): Promise<number> {
+    return run(
+      'readonly',
+      (tx) => {
+        const checkpoints: IDBRequest<CheckpointRecord[]> = tx
+          .objectStore(CHECKPOINTS)
+          .index(BY_BOOK)
+          .getAll(IDBKeyRange.only(id));
+        const chunks: IDBRequest<ChunkRecord[]> = tx
+          .objectStore(CHUNKS)
+          .index(BY_BOOK)
+          .getAll(IDBKeyRange.only(id));
+        return () => {
+          let bytes = 0;
+          for (const cp of checkpoints.result) {
+            if (cp.manifest) bytes += cp.manifest.byteLength;
+            else if (cp.json) bytes += new Blob([cp.json]).size;
+          }
+          for (const chunk of chunks.result) bytes += chunk.data.byteLength;
+          return bytes;
+        };
+      },
+      [CHECKPOINTS, CHUNKS],
+    );
   }
 
   open(id: string): LocalSession {

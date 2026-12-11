@@ -51,6 +51,7 @@ import { bookOpsForGrids, gridSheets } from './tabs.ts';
 
 /** One engine's content as a log gives it. */
 export type EngineContent = {
+  /** '' when the log gives a binary checkpoint without its JSON (`WorkbookLog.content`). */
   json: string;
   checkpoint?: Uint8Array | CheckpointDelta;
   assets?: CanvasAsset[];
@@ -693,7 +694,10 @@ export class Session implements AsyncDisposable {
     if (!tab) return undefined;
     const content = await this.#log.content(target);
     if (!content) return undefined;
-    await fetchAssets(this.#log, this.assets, named(content.json, content.assets));
+    await fetchAssets(this.#log, this.assets, [
+      ...named(content.json, content.assets),
+      ...(content.named ?? []),
+    ]);
     const engine =
       this.#engines?.(tab.kind, content, this.assets) ?? builtIn(tab.kind, content, this.assets);
     const mounted = wrap ? wrap(engine) : engine;

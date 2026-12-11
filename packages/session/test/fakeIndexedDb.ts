@@ -29,6 +29,8 @@ class FakeRequest<T = unknown> {
   onsuccess: ((ev: Event) => void) | null = null;
   onerror: ((ev: Event) => void) | null = null;
   onupgradeneeded: ((ev: { oldVersion: number }) => void) | null = null;
+  /** The upgrade's transaction, while `upgradeneeded` is told. */
+  transaction: FakeTransaction | null = null;
   private listeners = new Map<string, Set<(ev: unknown) => void>>();
 
   addEventListener(type: string, fn: (ev: unknown) => void) {
@@ -289,7 +291,9 @@ export function installFakeIndexedDb(): void {
         req.result = db;
         if (oldVersion < version) {
           db.version = version;
+          req.transaction = new FakeTransaction(db);
           req.emit('upgradeneeded', { oldVersion });
+          req.transaction = null;
         }
         req.emit('success');
       });

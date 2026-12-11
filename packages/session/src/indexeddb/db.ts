@@ -1,8 +1,8 @@
-// The device's database (IndexedDB v2): separated, indexed object stores so Home, tab switches,
-// metadata updates, active chunked binary checkpoints, logs, versions, and assets never scan
-// or rewrite unrelated data.
+// The device's database (IndexedDB v3): separated, indexed object stores so the list, metadata
+// updates, active chunked binary checkpoints, logs, versions, and assets never scan or rewrite
+// unrelated data.
 
-export const DB_VERSION = 2;
+export const DB_VERSION = 3;
 
 /** The database this page keeps workbooks in, and the IndexedDB it is opened from: one per page
  * (`indexedDbBackend` names it), as a page is one device. */
@@ -23,7 +23,6 @@ export function databaseName(): string {
 }
 
 export const WORKBOOKS = 'workbooks';
-export const TABS = 'tabs';
 export const CHECKPOINTS = 'checkpoints';
 export const CHUNKS = 'chunks';
 export const LOGS = 'logs';
@@ -33,7 +32,7 @@ export const ASSETS = 'assets';
 export const BY_BOOK = 'by_book';
 export const BY_OWNER = 'by_owner';
 
-export const ALL_STORES = [WORKBOOKS, TABS, CHECKPOINTS, CHUNKS, LOGS, VERSIONS, ASSETS] as const;
+export const ALL_STORES = [WORKBOOKS, CHECKPOINTS, CHUNKS, LOGS, VERSIONS, ASSETS] as const;
 
 // The open connection, so a page being closed can start its last write before it returns.
 let connected: IDBDatabase | undefined;
@@ -69,19 +68,20 @@ export function resetDbForTests(): void {
   upgradeBlocked = false;
 }
 
-function upgrade(db: IDBDatabase, from: number) {
+/** v2's per-tab metadata, dropped in v3: the book record has it all. */
+const V2_TABS = 'tabs';
+
+/**
+ * Brings the database from version `from` to `DB_VERSION`, inside the upgrade's transaction:
+ * - v1 → v2: v1's monolithic `documents` store gives way to the indexed stores (a clean break).
+ * - v2 → v3: the `tabs` store goes (the book record lists the tabs), and the grids' Show Changes,
+ *   kept newest first in v2, are kept latest last as every other content's are.
+ */
+export function upgrade(db: IDBDatabase, from: number, tx?: IDBTransaction | null): void {
   if (from < 2) {
-    // Clean break from v1's monolithic `documents` store to indexed v2 stores.
-    if (db.objectStoreNames.contains('documents')) {
-      db.deleteObjectStore('documents');
-    }
-    if (!db.objectStoreNames.contains(WORKBOOKS)) {
+    if (db.objectStoreNames.contains('documents')) db.deleteObjectStore('documents');
+    if (!db.objectStoreNames.contains(WORKBOOKS))
       db.createObjectStore(WORKBOOKS, { keyPath: 'id' });
-    }
-    if (!db.objectStoreNames.contains(TABS)) {
-      const tabs = db.createObjectStore(TABS, { keyPath: 'id' });
-      tabs.createIndex(BY_BOOK, 'book', { unique: false });
-    }
     if (!db.objectStoreNames.contains(CHECKPOINTS)) {
       const checkpoints = db.createObjectStore(CHECKPOINTS, { keyPath: 'id' });
       checkpoints.createIndex(BY_BOOK, 'book', { unique: false });
@@ -105,12 +105,27 @@ function upgrade(db: IDBDatabase, from: number) {
       assets.createIndex(BY_BOOK, 'book', { unique: false });
     }
   }
+  if (from < 3) {
+    if (db.objectStoreNames.contains(V2_TABS)) db.deleteObjectStore(V2_TABS);
+    if (from >= 2 && tx) {
+      const checkpoints = tx.objectStore(CHECKPOINTS);
+      const all: IDBRequest<{ id: string; engine?: string; history?: unknown[] }[]> =
+        checkpoints.getAll();
+      all.onsuccess = () => {
+        for (const record of all.result)
+          if (record.engine === 'sheets' && record.history?.length)
+            checkpoints.put({ ...record, history: record.history.toReversed() });
+      };
+    }
+  }
 }
 
 function open(): Promise<IDBDatabase> {
   opening ??= new Promise((resolve, reject) => {
     const request = (database?.factory() ?? indexedDB).open(databaseName(), DB_VERSION);
-    request.addEventListener('upgradeneeded', (event) => upgrade(request.result, event.oldVersion));
+    request.addEventListener('upgradeneeded', (event) =>
+      upgrade(request.result, event.oldVersion, request.transaction),
+    );
     // Keep this request pending so closing the other tab lets it finish without a retry.
     request.addEventListener('blocked', () => setUpgradeBlocked(true));
     request.addEventListener('success', () => {
@@ -150,17 +165,28 @@ export function run<T>(
   return connected ? start(connected) : open().then(start);
 }
 
-/** Deletes all records in `store` whose index `indexName` equals `key`, inside the open tx. */
-export function deleteByIndex(store: IDBObjectStore, indexName: string, key: string): void {
-  const req = store.index(indexName).openKeyCursor(IDBKeyRange.only(key));
+/**
+ * Deletes all records in `store` whose index `indexName` equals `key`, inside the open
+ * transaction, then calls `then`. Their keys are read first: a cursor would also see, and delete,
+ * records put after it was opened.
+ */
+export function deleteByIndex(
+  store: IDBObjectStore,
+  indexName: string,
+  key: string,
+  then?: () => void,
+): void {
+  const req = store.index(indexName).getAllKeys(IDBKeyRange.only(key));
   req.onsuccess = () => {
-    const cursor = req.result;
-    if (!cursor) return;
-    store.delete(cursor.primaryKey);
-    cursor.continue();
+    for (const primaryKey of req.result) store.delete(primaryKey);
+    then?.();
   };
 }
 
+/** Asset record key in `ASSETS`: an asset's bytes are kept once per workbook. */
+export const assetKey = (book: string, asset: string) => book + '/picture-asset/' + asset;
+/** The checkpoint owner of an engine's content: `<book>/sheets` for the grids, else the tab's ID. */
+export const contentKey = (book: string, of: string) => (of === 'sheets' ? book + '/sheets' : of);
 /** Workbook key in `WORKBOOKS`. */
 export const bookKey = (book: string) => book;
 /** Log record key in `LOGS`, ordered lexicographically by revision. */

@@ -1,7 +1,7 @@
 {
   "name": "@usual-office/session",
   "version": "0.1.0",
-  "description": "An open workbook: its log, sync, saving, folding, kept changes and assets, over any backend.",
+  "description": "An open workbook over any backend: its log, sync, saving, folding, kept changes and assets; backends in memory and in IndexedDB.",
   "private": true,
   "license": "AGPL-3.0-only",
   "repository": {
