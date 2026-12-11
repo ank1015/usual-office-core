@@ -1,5 +1,5 @@
 import { colorEntries } from '../editor/ribbon/home/colors.tsx';
-import { Document, loadDocs } from '@usual-office/core';
+import { load, Document } from '@usual-office/core';
 import {
   memo,
   useCallback,
@@ -201,7 +201,7 @@ export const DocumentTabs = memo(function DocumentTabs({
     if (doc !== showing) navigate({ page: 'doc', book, id: doc });
   };
   async function add() {
-    await loadDocs();
+    await load({ engines: ['docs'] });
     using blank = Document.create();
     open((await addDocument(book, blank.toJson())).id);
   }

@@ -4,10 +4,7 @@
 import { expect, test } from 'vitest';
 
 import { CoreError } from '../src/errors.ts';
-import { loadBookNode } from '../src/node.ts';
 import { ChangeBuilder, timeIn, Workbook, type WorkbookEngine } from '../src/book.ts';
-
-loadBookNode();
 
 const bot = { id: 'bot', kind: 'agent', name: 'Bot' } as const;
 

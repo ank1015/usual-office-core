@@ -1,4 +1,4 @@
-import { addAsset, assetBytes, bodyParagraphs, Document } from '@usual-office/core';
+import { bodyParagraphs, Document } from '@usual-office/core';
 import type { Accepted, CommitResult } from '@usual-office/core/backend';
 import { Canvas } from '@usual-office/core/canvas';
 import { Sheets } from '@usual-office/core/sheets';
@@ -35,6 +35,7 @@ import {
   WORKBOOKS,
 } from './db.ts';
 import { openLatestDocument, openLatestGrids, type CheckpointRecord } from './local.ts';
+import { openAssetBytes, workbookAssets } from './assets.ts';
 import { OpenWorkbook } from './workbook.ts';
 
 // ─── Minimal in-memory IndexedDB + BroadcastChannel harness for Node Vitest ───────────────────
@@ -728,7 +729,7 @@ describe('IndexedDB v2 chunked binary checkpoints & FilePage notice filtering', 
       const bytes = new Uint8Array(basePng.length + 1);
       bytes.set(basePng);
       bytes[basePng.length] = i + 1;
-      const id = addAsset(bytes);
+      const id = workbookAssets(created.book).put(bytes);
       assetIds.push(id);
       await storeAsset(created.book, id, bytes);
     }
@@ -816,12 +817,12 @@ describe('IndexedDB v2 chunked binary checkpoints & FilePage notice filtering', 
       expect(peakConcurrency).toBeGreaterThan(1);
       expect(peakConcurrency).toBeLessThanOrEqual(6);
 
-      // Closing the last open workbook evicts page assets.
+      // Closing the last open workbook lets its asset bytes go.
       await docBook.close();
       await wb[Symbol.asyncDispose]();
       const firstAsset = assetIds[0];
       if (!firstAsset) throw new Error('expected first asset id');
-      expect(assetBytes(firstAsset)).toBeUndefined();
+      expect(openAssetBytes(firstAsset)).toBeUndefined();
     } finally {
       g.usualOfficePlugins = prevPlugins;
     }

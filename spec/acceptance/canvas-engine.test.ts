@@ -63,7 +63,7 @@ test('canvas WASM boundary: pages, frames, elements, tokens, components, prototy
   expect(canvas.components()).toHaveLength(1);
 
   // JSON roundtrip.
-  const saved = canvas.toJson();
+  const saved = canvas.toJsonWithAssets();
   using reopened = Canvas.fromJson(saved);
   expect(reopened.frames({ page: 'p2' })).toHaveLength(1);
 
@@ -75,6 +75,6 @@ test('canvas WASM boundary: pages, frames, elements, tokens, components, prototy
 
   // HTML tab creation.
   using html = Canvas.createHtml(cx(5));
-  expect(html.kind).toBe('html');
+  expect(html.pageKind).toBe('html');
   expect(html.frames()).toHaveLength(1);
 });

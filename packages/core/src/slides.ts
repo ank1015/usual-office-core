@@ -2,8 +2,9 @@
 // atomic batches with a context, its reads, and its display list laid out with the app's
 // measurer.
 
-import { addAsset, assetBytes, hasPageAsset, putPageAsset, registerAssetHasher } from './assets.ts';
-import { call } from './errors.ts';
+import { AssetStore, keepAsset } from './assets.ts';
+import type { EngineHandle, LinkAddress, LinkValue, OpenOptions, PartContext } from './engine.ts';
+import { call, CoreError } from './errors.ts';
 import {
   consumeCheckpointDelta,
   packChunks,
@@ -13,37 +14,8 @@ import {
 import { fromPptxRaw as ioFromPptxRaw, slidesToPptx as ioSlidesToPptx } from './io.ts';
 import { opsToJsonWithBinaries, packBinaries, parseJson } from './json.ts';
 export { CoreError } from './errors.ts';
-import initSlides, {
-  initSync as initSlidesSync,
-  Slides as WasmSlides,
-  hashAsset as wasmSlidesHashAsset,
-} from '../wasm-slides/usual_wasm_slides.js';
+import { Slides as WasmSlides } from '../wasm-slides/usual_wasm_slides.js';
 
-let slidesLoading: Promise<void> | undefined;
-let slidesLoaded = false;
-
-/** Lazily fetches and instantiates `usual_wasm_slides_bg.wasm` once (for slides tabs). */
-export function loadSlides(): Promise<void> {
-  if (slidesLoaded) return Promise.resolve();
-  slidesLoading ??= initSlides().then(() => {
-    slidesLoaded = true;
-    registerAssetHasher(wasmSlidesHashAsset);
-  });
-  return slidesLoading;
-}
-
-/** Synchronously instantiates `usual_wasm_slides_bg.wasm` (used in Node/Vitest and custom hosts). */
-export function loadSlidesSync(wasm: BufferSource | WebAssembly.Module): void {
-  initSlidesSync({ module: wasm });
-  slidesLoaded = true;
-  slidesLoading = Promise.resolve();
-  registerAssetHasher(wasmSlidesHashAsset);
-}
-
-/** Returns whether the lazy slides engine WASM module has been loaded. */
-export function isSlidesLoaded(): boolean {
-  return slidesLoaded;
-}
 import type {
   SlidesLinkField as LinkField,
   SlidesTextField as TextField,
@@ -217,13 +189,14 @@ function measureFn(
   };
 }
 
-function syncSlidesAssets(inner: WasmSlides): void {
+/** Lends the deck the bytes it lacks from the store, and keeps the bytes it holds there. */
+function syncSlidesAssets(inner: WasmSlides, store: AssetStore): void {
   const missing = inner.missingAssetShas();
   if (missing.length > 0) {
     const shas: string[] = [];
     const blobs: Uint8Array[] = [];
     for (const sha of missing) {
-      const bytes = assetBytes(sha);
+      const bytes = store.get(sha);
       if (bytes) {
         shas.push(sha);
         blobs.push(bytes);
@@ -235,9 +208,9 @@ function syncSlidesAssets(inner: WasmSlides): void {
     }
   }
   for (const sha of inner.heldAssetShas()) {
-    if (!hasPageAsset(sha)) {
+    if (!store.has(sha)) {
       const bytes = inner.assetBytesBySha(sha);
-      if (bytes) putPageAsset(sha, bytes);
+      if (bytes) keepAsset(store, sha, bytes);
     }
   }
 }
@@ -245,30 +218,35 @@ function syncSlidesAssets(inner: WasmSlides): void {
 /**
  * One slides tab, held in the engine's memory. Call `free()` (or use `using`) when done with it.
  */
-export class Deck implements Disposable {
+export class Deck implements EngineHandle<Op> {
+  readonly kind = 'slides';
   #inner: WasmSlides;
+  #assets: AssetStore;
   #mutationRev = 0;
   #summaryCache: { rev: number; value: Summary } | undefined;
   #sectionsCache: { rev: number; value: SectionView[] } | undefined;
 
-  private constructor(inner: WasmSlides, syncAssets = false) {
+  private constructor(inner: WasmSlides, options: OpenOptions, syncAssets = false) {
     this.#inner = inner;
-    if (syncAssets) syncSlidesAssets(inner);
+    this.#assets = options.assets ?? new AssetStore();
+    if (syncAssets) syncSlidesAssets(inner, this.#assets);
   }
 
   /** A new deck from the Usual template: a master, its eleven layouts and a title slide. */
-  static create(size: NewSize = 'widescreen'): Deck {
+  static create(size: NewSize = 'widescreen', options: OpenOptions = {}): Deck {
     return new Deck(
       call(() => WasmSlides.create(JSON.stringify(size))),
+      options,
       true,
     );
   }
 
   /** The deck a .pptx, .potx or .ppsx file holds. Throws `CoreError` when it does not open. */
-  static fromPptx(bytes: Uint8Array): Deck {
+  static fromPptx(bytes: Uint8Array, options: OpenOptions = {}): Deck {
     const { checkpoint, assetIds, assetData, assetLengths } = ioFromPptxRaw(bytes);
     return new Deck(
       call(() => WasmSlides.fromCheckpointPacked(checkpoint, assetIds, assetData, assetLengths)),
+      options,
       true,
     );
   }
@@ -276,6 +254,7 @@ export class Deck implements Disposable {
   static fromCheckpointPacked(
     bytes: Uint8Array,
     assetData?: Map<string, Uint8Array> | Record<string, Uint8Array>,
+    options: OpenOptions = {},
   ): Deck {
     const entries =
       assetData === undefined
@@ -287,23 +266,30 @@ export class Deck implements Disposable {
     const ids = entries.map(([id]) => id);
     return new Deck(
       call(() => WasmSlides.fromCheckpointPacked(bytes, ids, data, lengths)),
+      options,
       true,
     );
   }
 
-  static fromCheckpoint(manifest: Uint8Array, chunks: ChunkSource): Deck {
+  static fromCheckpoint(
+    manifest: Uint8Array,
+    chunks: ChunkSource,
+    options: OpenOptions = {},
+  ): Deck {
     const { keys, data, lengths } = packChunks(chunks);
     return new Deck(
       call(() => WasmSlides.fromCheckpoint(manifest, keys, data, lengths)),
+      options,
       true,
     );
   }
 
   /** The deck a native file holds. `assetData` gives assets' bytes by asset id; assets still
-   * without bytes take the page's. */
+   * without bytes take the store's (`assets`). */
   static fromJson(
     json: string,
     assetData?: Map<string, Uint8Array> | Record<string, Uint8Array>,
+    options: OpenOptions = {},
   ): Deck {
     const entries =
       assetData === undefined
@@ -315,8 +301,35 @@ export class Deck implements Disposable {
     const ids = entries.map(([id]) => id);
     return new Deck(
       call(() => WasmSlides.fromJson(json, ids, data, lengths)),
+      options,
       true,
     );
+  }
+
+  /** The store its asset bytes are kept in. */
+  get assetStore(): AssetStore {
+    return this.#assets;
+  }
+
+  /** Applies a change's slides part (`EngineHandle`): an accepted change's revisions are not
+   * checked again (CHANGE-LOG-003). */
+  applyPart(ops: Op[], ctx: PartContext): { reverse: Op[] } {
+    const context = {
+      author: ctx.author,
+      at: ctx.time.unixMs,
+      ...(ctx.ifRevision && !ctx.accepted && { ifRevision: ctx.ifRevision }),
+    } as unknown as Context;
+    return { reverse: this.apply(ops, context).reverse };
+  }
+
+  /** A full chunked checkpoint (`EngineHandle`): `checkpointFull()`. */
+  checkpoint(): CheckpointDelta {
+    return this.checkpointFull();
+  }
+
+  /** A deck shows links but is no source of them: always `CoreError` `wrongKind`. */
+  linkValue(_part: string | undefined, _at: LinkAddress): LinkValue {
+    throw new CoreError('wrongKind', 'A deck is not a source of links.');
   }
 
   /** The deck as a .pptx file: the parts no batch changed as they were opened, byte for byte.
@@ -343,28 +356,32 @@ export class Deck implements Disposable {
     return consumeCheckpointDelta(this.#inner.checkpointDirty());
   }
 
-  /** The native file. With `assetData: false`, assets leave out their bytes. */
+  /** The native file. Assets leave out their bytes, which are kept in `assetStore`; with
+   * `assetData: true` the file carries them itself. */
   toJson(options: { assetData?: boolean } = {}): string {
-    return this.#inner.toJson(options.assetData ?? true);
+    return this.#inner.toJson(options.assetData ?? false);
   }
 
   /** The native file with the bytes of every asset it names. */
   toJsonWithAssets(): string {
-    return this.toJson();
+    return this.toJson({ assetData: true });
   }
 
   get revision(): number {
     return this.#inner.revision();
   }
 
-  /** Applies one operation, or an array as one atomic batch. Apply `reverse` to undo it. */
+  #resolve = (asset: string) => this.#assets.get(asset);
+
+  /** Applies one operation, or an array as one atomic batch. Apply `reverse` to undo it. An
+   * `addAsset`'s bytes may name an asset in the store (`{ asset }`) instead of carrying them. */
   apply(input: Op | Op[], context: Context): Applied {
-    const { json, data, lengths, binaries } = opsToJsonWithBinaries(input, assetBytes);
+    const { json, data, lengths, binaries } = opsToJsonWithBinaries(input, this.#resolve);
     const applied = read<Applied>(() =>
       this.#inner.apply(json, data, lengths, JSON.stringify(context)),
     );
     if (binaries.length > 0) {
-      for (const bytes of binaries) addAsset(bytes);
+      for (const bytes of binaries) this.#assets.put(bytes);
     }
     this.#mutationRev += 1;
     return applied;
@@ -372,7 +389,7 @@ export class Deck implements Disposable {
 
   /** What `apply` would give, changing nothing; throws its refusal. */
   dryRun(input: Op | Op[], context: Context): Applied {
-    const { json, data, lengths } = opsToJsonWithBinaries(input, assetBytes);
+    const { json, data, lengths } = opsToJsonWithBinaries(input, this.#resolve);
     return read(() => this.#inner.dryRun(json, data, lengths, JSON.stringify(context)));
   }
 

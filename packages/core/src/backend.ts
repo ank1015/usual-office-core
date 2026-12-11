@@ -68,7 +68,7 @@ export type CommitResult =
   | { refused: { part: number; code: string; message: string } };
 
 /** A workbook's assets by their ID, the SHA-256 of their bytes (CHANGE-BACKEND-002). */
-export interface AssetStore {
+export interface BackendAssets {
   /** Keeps the bytes; answers their ID. */
   put(bytes: Uint8Array): Promise<string>;
   get(id: string): Promise<Uint8Array | undefined>;
@@ -104,7 +104,7 @@ export interface WorkbookSession extends AsyncDisposable {
   /** Called with the changes others accept, in order; changes that come together come in one
    * call, so a copy moves its own past all of them at once (CHANGE-LOG-004). */
   follow(listener: (accepted: readonly Accepted[]) => void): () => void;
-  readonly assets: AssetStore;
+  readonly assets: BackendAssets;
   /** For a backend without engines of its own: a copy gives engines' content at `revision`, to
    * fold the changes up to it into them (CHANGE-LOG-006). The book is the content of `book`. A
    * backend that folds by itself leaves it out. */

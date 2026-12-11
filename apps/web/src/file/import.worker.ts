@@ -1,8 +1,8 @@
 import {
+  load,
   CoreError,
   importDocxSnapshotWithAssets,
   importXlsxWithAssets,
-  loadIo,
 } from '@usual-office/core/io';
 import { leftOutNote } from './docxNote.ts';
 
@@ -35,7 +35,7 @@ const send = (message: ImportMessage, transfer: Transferable[] = []) =>
 
 self.addEventListener('message', async ({ data: file }: MessageEvent<File>) => {
   try {
-    const [bytes] = await Promise.all([file.arrayBuffer(), loadIo()]);
+    const [bytes] = await Promise.all([file.arrayBuffer(), load({ engines: ['io'] })]);
     if (file.name.toLowerCase().endsWith('.xlsx')) {
       send({ stage: 'Opening Excel workbook…' });
       const { content, leftOut, assets } = importXlsxWithAssets(

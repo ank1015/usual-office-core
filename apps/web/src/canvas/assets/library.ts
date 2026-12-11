@@ -152,7 +152,11 @@ export async function updateEverywhere(
           const part = (o: Op[]) => ({ kind: 'canvas' as const, tab: consumer.tab, ops: o });
           wb.record(
             { ...envelope, parts: [part(ops)] },
-            { ...envelope, id: `${envelope.id}:undo`, parts: [part(loggedOps(applied.reverse))] },
+            {
+              ...envelope,
+              id: `${envelope.id}:undo`,
+              parts: [part(loggedOps(applied.reverse, wb.assets))],
+            },
             wb.grids?.lastChange(),
           );
           return { updates, applied };

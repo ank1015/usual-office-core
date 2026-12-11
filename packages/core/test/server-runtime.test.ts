@@ -1,14 +1,9 @@
-import { beforeAll, describe, expect, test } from 'vitest';
-import { Document, isIoLoaded } from '../src/index.ts';
+import { describe, expect, test } from 'vitest';
+import { Document, isLoaded } from '../src/index.ts';
 import { Canvas } from '../src/canvas.ts';
-import { loadServerNode } from '../src/node.ts';
 import { Sheets } from '../src/sheets.ts';
 import { Deck } from '../src/slides.ts';
 import { WorkbookRuntime, type CheckpointDelta } from '../src/server.ts';
-
-beforeAll(() => {
-  loadServerNode();
-});
 
 const BOOK_JSON = JSON.stringify({
   id: 'w-do-1',
@@ -227,7 +222,7 @@ describe('WorkbookRuntime (usual-wasm-server) + chunked binary checkpoints', () 
   });
 
   test('browser engines (usual-wasm) binary checkpoints + lazy Office I/O (usual-wasm-io) handoff', () => {
-    expect(isIoLoaded()).toBe(true);
+    expect(isLoaded('io')).toBe(true);
 
     // Document checkpoint + .docx handoff.
     {

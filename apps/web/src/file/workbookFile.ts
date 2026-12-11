@@ -1,34 +1,23 @@
 // The workbook file (DOCS-BOOK-010): Download a copy writes the whole workbook as one `.uoffice`
-// file, Export some of its tabs, and opening one makes a new workbook with the same tabs.
+// file, Export some of its tabs, and opening one makes a new workbook with the same tabs. The
+// format is `@usual-office/core/io`'s; this is the app's glue to its storage.
 
-import { Canvas, loadCanvas } from '@usual-office/core/canvas';
-import { loadBook } from '@usual-office/core/book';
-import { loadSheets } from '@usual-office/core/sheets';
+import { load } from '@usual-office/core';
+import { Canvas } from '@usual-office/core/canvas';
+import {
+  chooseWorkbookTabs,
+  readWorkbookFile,
+  WORKBOOK_FILE_EXTENSION,
+  writeWorkbookFile,
+  type WorkbookFile,
+} from '@usual-office/core/io';
 
 import { fileName, saveBlob } from '../editor/ribbon/download.ts';
-import { namedAssets } from '@usual-office/core';
-
-import { openWorkbookFile, type WorkbookFile, workbookFile } from '../storage.ts';
+import { openWorkbookFile, workbookFile } from '../storage.ts';
 import { chosenSheetsJson } from './exportSheets.ts';
 
-export const WORKBOOK_EXTENSION = 'uoffice';
+export const WORKBOOK_EXTENSION = WORKBOOK_FILE_EXTENSION;
 const REFUSED = "This file isn't a Usual Office workbook.";
-
-/** Only these tabs of a workbook file, under this name; their sheets keep what they read. */
-function chosen(file: WorkbookFile, ids: ReadonlySet<string>, name: string): WorkbookFile {
-  const tabs = file.tabs.filter((t) => ids.has(t.id));
-  const keep = new Set(tabs.flatMap((t) => (t.sheet ? [t.sheet] : [])));
-  const sheets = keep.size && file.sheets !== null ? chosenSheetsJson(file.sheets, keep) : null;
-  // Only the pictures the chosen tabs name.
-  const named = new Set(
-    namedAssets([...tabs.map((t) => t.content ?? ''), sheets ?? ''].join('\n')),
-  );
-  const assets = Object.fromEntries(
-    Object.entries(file.assets ?? {}).filter(([asset]) => named.has(asset)),
-  );
-  const { assets: _all, ...rest } = file;
-  return { ...rest, name, tabs, sheets, ...(Object.keys(assets).length && { assets }) };
-}
 
 /**
  * Downloads the workbook, its open edits saved first: every tab, or only the tabs chosen, the
@@ -39,18 +28,21 @@ export async function downloadWorkbook(
   flush?: () => Promise<void>,
   only?: { ids: ReadonlySet<string>; name: string },
 ) {
-  await Promise.all([loadBook(), flush?.()]);
+  await Promise.all([load({ engines: ['book'] }), flush?.()]);
   const whole = await workbookFile(book);
   if (
     only &&
     whole.sheets !== null &&
-    whole.tabs.some((t) => only.ids.has(t.id) && t.sheet !== undefined)
+    whole.tabs.some((t) => only.ids.has(t.id) && t.part !== undefined)
   ) {
-    await loadSheets();
+    await load({ engines: ['sheets'] });
   }
-  const file = only ? chosen(whole, only.ids, only.name) : whole;
+  // The chosen sheets keep what they read (DOCS-BOOK-009).
+  const file = only
+    ? chooseWorkbookTabs(whole, only.ids, { name: only.name, keepSheets: chosenSheetsJson })
+    : whole;
   saveBlob(
-    new Blob([JSON.stringify(file)], { type: 'application/json' }),
+    new Blob([writeWorkbookFile(file)], { type: 'application/json' }),
     fileName(file.name, WORKBOOK_EXTENSION),
   );
 }
@@ -70,54 +62,19 @@ function validCanvas(json: string): boolean {
   }
 }
 
-function valid(file: unknown): file is WorkbookFile {
-  if (file === null || typeof file !== 'object') return false;
-  const f = file as Partial<WorkbookFile>;
-  return (
-    f.format === 'usual-office-workbook' &&
-    f.version === 1 &&
-    typeof f.id === 'string' &&
-    typeof f.name === 'string' &&
-    Array.isArray(f.tabs) &&
-    f.tabs.length > 0 &&
-    (f.sheets === null || typeof f.sheets === 'string') &&
-    (f.assets === undefined ||
-      (typeof f.assets === 'object' &&
-        f.assets !== null &&
-        Object.values(f.assets).every((bytes) => typeof bytes === 'string'))) &&
-    f.tabs.every(
-      (t) =>
-        typeof t.id === 'string' &&
-        typeof t.name === 'string' &&
-        ((t.kind === 'document' && typeof t.content === 'string') ||
-          (t.kind === 'sheet' && typeof t.sheet === 'string' && typeof f.sheets === 'string') ||
-          ((t.kind === 'canvas' || t.kind === 'html') &&
-            typeof t.canvas === 'string' &&
-            validCanvas(t.canvas)) ||
-          (t.kind === 'slides' && typeof t.slides === 'string')),
-    )
-  );
-}
-
 /** Opens a workbook file as a new workbook, or refuses it. */
 export async function openWorkbook(file: File) {
-  const [text] = await Promise.all([file.text(), loadBook()]);
-  let parsed: unknown;
+  const [text] = await Promise.all([file.text(), load({ engines: ['book'] })]);
+  let read: WorkbookFile;
   try {
-    parsed = JSON.parse(text);
+    read = readWorkbookFile(text);
   } catch {
     throw new Error(REFUSED);
   }
-  if (
-    parsed !== null &&
-    typeof parsed === 'object' &&
-    Array.isArray((parsed as { tabs?: unknown }).tabs) &&
-    (parsed as { tabs: { kind?: unknown }[] }).tabs.some(
-      (t) => t?.kind === 'canvas' || t?.kind === 'html',
-    )
-  ) {
-    await loadCanvas();
+  const canvases = read.tabs.flatMap((t) => (t.canvas === undefined ? [] : [t.canvas]));
+  if (canvases.length) {
+    await load({ engines: ['canvas'] });
+    if (!canvases.every(validCanvas)) throw new Error(REFUSED);
   }
-  if (!valid(parsed)) throw new Error(REFUSED);
-  return openWorkbookFile(parsed);
+  return openWorkbookFile(read);
 }

@@ -24,7 +24,7 @@ export function loadSheetChunk(): Promise<SheetModule> {
   if (sheetMod) return Promise.resolve(sheetMod);
   sheetPromise ??= Promise.all([
     import('../sheet/SheetChunk.tsx'),
-    import('@usual-office/core/sheets').then((m) => m.loadSheets()),
+    import('@usual-office/core').then((m) => m.load({ engines: ['sheets'] })),
   ]).then(([m]) => {
     sheetMod = m;
     return m;
@@ -39,7 +39,7 @@ export function loadCanvasChunk(): Promise<CanvasModule> {
   if (canvasMod) return Promise.resolve(canvasMod);
   canvasPromise ??= Promise.all([
     import('../canvas/shell/CanvasChunk.tsx'),
-    import('@usual-office/core/canvas').then((m) => m.loadCanvas()),
+    import('@usual-office/core').then((m) => m.load({ engines: ['canvas'] })),
   ]).then(([m]) => {
     canvasMod = m;
     return m;
@@ -54,7 +54,7 @@ export function loadDocChunk(): Promise<DocModule> {
   if (docMod) return Promise.resolve(docMod);
   docPromise ??= Promise.all([
     import('../doc/DocChunk.tsx'),
-    import('@usual-office/core').then((m) => m.loadDocs()),
+    import('@usual-office/core').then((m) => m.load({ engines: ['docs'] })),
   ]).then(([m]) => {
     docMod = m;
     return m;
@@ -69,7 +69,7 @@ export function loadSlidesChunk(): Promise<SlidesModule> {
   if (slidesMod) return Promise.resolve(slidesMod);
   slidesPromise ??= Promise.all([
     import('../slides/SlidesChunk.tsx'),
-    import('@usual-office/core/slides').then((m) => m.loadSlides()),
+    import('@usual-office/core').then((m) => m.load({ engines: ['slides'] })),
   ]).then(([m]) => {
     slidesMod = m;
     return m;

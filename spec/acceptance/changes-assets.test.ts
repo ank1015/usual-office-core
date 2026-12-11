@@ -4,8 +4,7 @@
 import { expect, test } from 'vitest';
 
 import {
-  addAsset,
-  assetBytes,
+  AssetStore,
   docFromDocx,
   Document as LocalDocument,
   namedAssets,
@@ -25,8 +24,11 @@ function freshPng() {
   return bytes;
 }
 
+/** The bytes of the workbook these tests' pictures are in, which its tabs share. */
+const assets = new AssetStore();
+
 const memo = () => {
-  const book = LocalDocument.create();
+  const book = LocalDocument.create({ assets });
   book.apply({ type: 'setDoc', paragraphs: [{ id: 'p1', style: 'Normal', runs: [] }] });
   return book;
 };
@@ -49,7 +51,7 @@ test('[CHANGE-ASSET-001] a document names its picture by the SHA-256 of the byte
   expect(file).not.toContain(GIF);
   expect(book.assetIds()).toEqual([GIF_ID]);
   expect(namedAssets(file)).toEqual([GIF_ID]);
-  expect(assetBytes(GIF_ID)).toEqual(bytesOf(GIF));
+  expect(book.assetStore.get(GIF_ID)).toEqual(bytesOf(GIF));
 
   // Written with its bytes, the file holds each once, under `assets`.
   const carried = JSON.parse(book.toJsonWithAssets()) as { assets: Record<string, string> };
@@ -82,7 +84,7 @@ test('[CHANGE-ASSET-001] a file written with top-level assets loads its pictures
   expect(book.toJson()).toContain(`"asset":"${GIF_ID}"`);
   expect(book.toJson()).not.toContain('"bytes"');
   // Its Word file still has the picture.
-  const read = docFromDocx(book.docx('Carried'));
+  const read = docFromDocx(book.docx('Carried'), assets);
   expect(namedAssets(JSON.stringify(read.doc))).toEqual([GIF_ID]);
 
   // Legacy inline base64 `bytes` on a picture is refused.
@@ -106,15 +108,15 @@ test('[CHANGE-ASSET-001] an operation that inserts a picture carries only the as
     } as never),
   ).toThrow();
   // Bytes are checked against the format they are added for.
-  expect(() => addAsset(png, 'gif')).toThrow();
-  const asset = addAsset(png, 'png');
-  expect(assetBytes(asset)).toEqual(png);
+  expect(() => assets.put(png, 'gif')).toThrow();
+  const asset = assets.put(png, 'png');
+  expect(assets.get(asset)).toEqual(png);
   book.apply(insert(asset, 'png'));
   expect(book.assetIds()).toEqual([asset]);
 });
 
 test('[CHANGE-ASSET-001] a workbook names its pictures too, and carries them in top-level assets', () => {
-  using book = Sheets.create();
+  using book = Sheets.create({ assets });
   const sheet = book.sheets()[0]?.id ?? '';
   const drawing = (asset: string) =>
     ({
@@ -146,10 +148,10 @@ test('[CHANGE-ASSET-001] a workbook names its pictures too, and carries them in 
 test('[CHANGE-ASSET-002] Word and Excel export read the bytes, and import adds them', () => {
   using book = memo();
   book.apply(insert(book.addAsset(bytesOf(GIF), 'gif')));
-  const read = docFromDocx(book.docx('Pictured'));
+  const read = docFromDocx(book.docx('Pictured'), assets);
   expect(namedAssets(JSON.stringify(read.doc))).toEqual([GIF_ID]);
 
-  using grid = Sheets.create();
+  using grid = Sheets.create({ assets });
   const sheet = grid.sheets()[0]?.id ?? '';
   const png = freshPng();
   const asset = grid.addAsset(png, 'png');
@@ -167,10 +169,12 @@ test('[CHANGE-ASSET-002] Word and Excel export read the bytes, and import adds t
       content: { type: 'picture', format: 'png', asset },
     },
   });
-  const { content } = Sheets.readXlsx(grid.toXlsx().bytes);
-  using back = Sheets.fromJson(content);
+  // Read into a workbook of its own, the import adds the bytes to that workbook's store.
+  const into = new AssetStore();
+  const { content } = Sheets.readXlsx(grid.toXlsx().bytes, '', into);
+  using back = Sheets.fromJson(content, { assets: into });
   expect(back.assetIds()).toEqual([asset]);
-  expect(assetBytes(asset)).toEqual(png);
+  expect(into.get(asset)).toEqual(png);
 });
 
 /** A canvas asset whose bytes a change names by their asset ID (CHANGE-ASSET-003). */
@@ -184,7 +188,7 @@ const named = (asset: string) =>
   }) as const;
 
 test('[CHANGE-ASSET-003] a canvas change names an asset’s bytes by their ID, added first', () => {
-  using canvas = Canvas.create();
+  using canvas = Canvas.create({ assets });
   const context = { author: { id: 'p', kind: 'person', name: 'P' }, at: 1 } as const;
   const png = freshPng();
   // Bytes this page was never given: refused, nothing changed.
@@ -193,14 +197,14 @@ test('[CHANGE-ASSET-003] a canvas change names an asset’s bytes by their ID, a
   // Not an asset ID: refused.
   expect(() => canvas.apply(named('A'.repeat(64)), context)).toThrow();
   // Added first, the canvas holds the bytes themselves.
-  const id = addAsset(png);
+  const id = assets.put(png);
   canvas.apply(named(id), context);
   expect(canvas.assets().map((a) => a.id)).toEqual(['a1']);
   expect(canvas.assetBytes('a1')).toEqual(png);
   // Its content is written without them; it is read back with them by its own asset IDs.
   using again = Canvas.fromJson(
     canvas.toJson({ assetData: false }),
-    new Map([['a1', assetBytes(id) ?? new Uint8Array()]]),
+    new Map([['a1', assets.get(id) ?? new Uint8Array()]]),
   );
   expect(again.assetBytes('a1')).toEqual(png);
 });

@@ -1,4 +1,4 @@
-import { addAsset, type DocObject } from '@usual-office/core';
+import type { AssetStore, DocObject } from '@usual-office/core';
 
 import { dataUrlForImage, IMAGE_MIME } from '../../image.ts';
 
@@ -38,8 +38,9 @@ export function embeddedPicture(src: string): File | undefined {
   }
 }
 
-/** Decode as an image, including for SVG, so image scripts and external resources stay inert. */
-export async function readPicture(file: File): Promise<Picture> {
+/** Decode as an image, including for SVG, so image scripts and external resources stay inert.
+ * The picture's bytes are kept in `assets`, the document's store. */
+export async function readPicture(file: File, assets: AssetStore): Promise<Picture> {
   const format = formatOf(file);
   if (format === undefined || file.size > MAX_BYTES) {
     throw new Error(
@@ -58,7 +59,7 @@ export async function readPicture(file: File): Promise<Picture> {
     return {
       kind: 'picture',
       format,
-      asset: addAsset(new Uint8Array(await file.arrayBuffer()), format),
+      asset: assets.put(new Uint8Array(await file.arrayBuffer()), format),
       width: (naturalWidth * 72) / 96,
       height: (naturalHeight * 72) / 96,
     };
@@ -85,9 +86,11 @@ export function choosePicture(onFile: (file: File) => void) {
 
 export type Crop = { left: number; top: number; right: number; bottom: number };
 
+/** The picture cropped, rotated or flipped; its new bytes are kept in `assets`. */
 export async function transformPicture(
   picture: Picture,
   transform: Crop | number | 'flipHorizontal' | 'flipVertical' | 'rotateRight',
+  assets: AssetStore,
 ): Promise<Picture> {
   const image = new Image();
   image.src = dataUrlForImage(picture);
@@ -132,7 +135,7 @@ export async function transformPicture(
   return {
     ...picture,
     format: made,
-    asset: addAsset(new Uint8Array(await blob.arrayBuffer()), made),
+    asset: assets.put(new Uint8Array(await blob.arrayBuffer()), made),
     original: picture.original ?? {
       format: picture.format,
       asset: picture.asset,

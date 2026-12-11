@@ -35,8 +35,14 @@ export type PictureTools = {
 };
 export function pictureCommands(
   { picture, begin, limits }: PictureTools,
-  { setError, focusEditor }: Pick<ReturnType<typeof useEditorCommands>, 'setError' | 'focusEditor'>,
+  {
+    setError,
+    focusEditor,
+    model,
+  }: Pick<ReturnType<typeof useEditorCommands>, 'setError' | 'focusEditor' | 'model'>,
 ) {
+  // A new or changed picture's bytes are kept in the document's store.
+  const assets = model.assetStore;
   function dialog(render: (commit: ReturnType<typeof begin>, close: () => void) => ReactNode) {
     const commit = begin();
     openDialog((close) =>
@@ -139,7 +145,7 @@ export function pictureCommands(
       (file) =>
         void replace(
           commit,
-          readPicture(file).then((next) => {
+          readPicture(file, assets).then((next) => {
             const { original: _original, ...base } = picture;
             return { ...base, ...next, width: picture.width, height: picture.height };
           }),
@@ -147,7 +153,7 @@ export function pictureCommands(
     );
   };
   const rotate = (transform: Parameters<typeof transformPicture>[1]) =>
-    void replace(begin(), transformPicture(picture, transform));
+    void replace(begin(), transformPicture(picture, transform, assets));
   const alt = () =>
     dialog((commit, close) => (
       <AltText
@@ -177,7 +183,7 @@ export function pictureCommands(
           if (rotation)
             void replace(
               commit,
-              transformPicture(picture, rotation).then((result) => ({
+              transformPicture(picture, rotation, assets).then((result) => ({
                 ...result,
                 alt: description,
                 decorative,
@@ -192,7 +198,7 @@ export function pictureCommands(
       <CropDialog
         picture={picture}
         close={close}
-        apply={(value) => void replace(commit, transformPicture(picture, value))}
+        apply={(value) => void replace(commit, transformPicture(picture, value, assets))}
       />
     ));
   const reset = () => {

@@ -21,7 +21,7 @@ let bookPrefetched = false;
 function prefetchBook() {
   if (bookPrefetched) return;
   bookPrefetched = true;
-  void import('@usual-office/core/book').then((m) => m.loadBook());
+  void import('@usual-office/core').then((m) => m.load({ engines: ['book'] }));
 }
 
 const prefetchedEngines = new Set<string>();
@@ -31,16 +31,16 @@ function prefetchEngine(kind: 'doc' | 'sheet' | 'canvas' | 'slides') {
   prefetchedEngines.add(kind);
   switch (kind) {
     case 'doc':
-      void import('@usual-office/core').then((m) => m.loadDocs());
+      void import('@usual-office/core').then((m) => m.load({ engines: ['docs'] }));
       break;
     case 'sheet':
-      void import('@usual-office/core/sheets').then((m) => m.loadSheets());
+      void import('@usual-office/core').then((m) => m.load({ engines: ['sheets'] }));
       break;
     case 'canvas':
-      void import('@usual-office/core/canvas').then((m) => m.loadCanvas());
+      void import('@usual-office/core').then((m) => m.load({ engines: ['canvas'] }));
       break;
     case 'slides':
-      void import('@usual-office/core/slides').then((m) => m.loadSlides());
+      void import('@usual-office/core').then((m) => m.load({ engines: ['slides'] }));
       break;
   }
 }
@@ -60,15 +60,12 @@ function prefetchWorkbook(file: DocumentRow) {
 async function create(source?: File, progress?: (stage: string) => void) {
   let file: FileRecord;
   if (source) {
-    await import('@usual-office/core/book').then((m) => m.loadBook());
+    await import('@usual-office/core').then((m) => m.load({ engines: ['book'] }));
     const { importFromDevice } = await import('../file/readOfficeFile.ts');
     file = await importFromDevice(source, undefined, progress);
   } else {
-    const [{ loadBook }, { Document: LocalDocument, loadDocs }] = await Promise.all([
-      import('@usual-office/core/book'),
-      import('@usual-office/core'),
-    ]);
-    await Promise.all([loadBook(), loadDocs()]);
+    const { Document: LocalDocument, load } = await import('@usual-office/core');
+    await load({ engines: ['book', 'docs'] });
     using blank = LocalDocument.create();
     file = await createWorkbook(blank.toJson());
   }

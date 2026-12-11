@@ -1,17 +1,11 @@
-import { beforeAll, describe, expect, test } from 'vitest';
-import { addAsset, assetBytes, clearPageAssets, Document, evictPageAssets } from '../src/index.ts';
+import { describe, expect, test } from 'vitest';
+import { AssetStore, Document } from '../src/index.ts';
 import { Canvas } from '../src/canvas.ts';
 import { unpackCheckpoint, unpackCheckpointBatch } from '../src/checkpoint.ts';
 import { docToDocx, importDocxSnapshotWithAssets, importXlsxWithAssets } from '../src/io.ts';
-import { loadCoreNode, loadServerNode } from '../src/node.ts';
 import { formatNumber, Sheets, type NumberFormat } from '../src/sheets.ts';
 import { Deck, type Font, type Measured } from '../src/slides.ts';
 import { WorkbookRuntime } from '../src/server.ts';
-
-beforeAll(() => {
-  loadCoreNode();
-  loadServerNode();
-});
 
 const AUTHOR = { id: 'u1', kind: 'person' as const, name: 'Ada' };
 const CLOCK = { unixMs: 1_700_000_000_000, utcOffsetMinutes: 0 };
@@ -364,8 +358,7 @@ describe('Phase 3 Step 1 — Canvas, Docs, Shared Assets & Standalone I/O', () =
     expect(docxBytes[0]).toBe(0x50);
     expect(docxBytes[1]).toBe(0x4b);
 
-    // Standalone direct-asset-returning import helpers work without touching page asset store.
-    clearPageAssets();
+    // Standalone direct-asset-returning import helpers keep their assets apart from any store.
     const importedDocx = importDocxSnapshotWithAssets(docxBytes);
     expect(importedDocx.content).toContain('Hello binary snapshot');
     expect(typeof importedDocx.assets).toBe('object');
@@ -377,14 +370,15 @@ describe('Phase 3 Step 1 — Canvas, Docs, Shared Assets & Standalone I/O', () =
     expect(importedXlsx.content).toContain('777');
     expect(typeof importedXlsx.assets).toBe('object');
 
-    // Page asset eviction & clearPageAssets.
-    const a1 = addAsset(new Uint8Array([1, 2, 3, 4]));
-    const a2 = addAsset(new Uint8Array([5, 6, 7, 8]));
-    expect(assetBytes(a1)).toEqual(new Uint8Array([1, 2, 3, 4]));
-    expect(evictPageAssets([a1])).toBe(1);
-    expect(assetBytes(a1)).toEqual(new Uint8Array([1, 2, 3, 4]));
-    expect(assetBytes(a2)).toBeUndefined();
-    expect(clearPageAssets()).toBe(1);
-    expect(assetBytes(a1)).toBeUndefined();
+    // An asset store's retain and clear.
+    const store = new AssetStore();
+    const a1 = store.put(new Uint8Array([1, 2, 3, 4]));
+    const a2 = store.put(new Uint8Array([5, 6, 7, 8]));
+    expect(store.get(a1)).toEqual(new Uint8Array([1, 2, 3, 4]));
+    expect(store.retain([a1])).toBe(1);
+    expect(store.get(a1)).toEqual(new Uint8Array([1, 2, 3, 4]));
+    expect(store.get(a2)).toBeUndefined();
+    expect(store.clear()).toBe(1);
+    expect(store.get(a1)).toBeUndefined();
   });
 });

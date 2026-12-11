@@ -65,7 +65,7 @@ export function dragEdit(
   if (!removed) return;
   const dest = moveSelection(index, caretAt(target), removed);
   using draft = removed.length
-    ? LocalDocument.fromCheckpointPacked(book.checkpointPacked())
+    ? LocalDocument.fromCheckpointPacked(book.checkpointPacked(), { assets: book.assetStore })
     : undefined;
   let after = index;
   if (draft) {

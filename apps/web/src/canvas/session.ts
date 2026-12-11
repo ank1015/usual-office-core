@@ -165,7 +165,7 @@ export class CanvasSession {
   cameraLock: ((camera: Camera) => Camera) | undefined;
 
   constructor(canvas: Canvas, options: SessionOptions) {
-    this.page = canvas.kind === 'html';
+    this.page = canvas.pageKind === 'html';
     this.#canvas = canvas;
     this.mirror = new CanvasMirror(canvas);
     this.#attachCanvas(canvas);

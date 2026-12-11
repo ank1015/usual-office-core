@@ -1,6 +1,6 @@
 import {
+  load as loadEngines,
   Document,
-  loadDocs,
   type DocRange,
   type LinkReference,
   type LinkState,
@@ -12,9 +12,10 @@ import {
 import { DocIndex, lengthOf, samePlace } from '../doc/model.ts';
 import { allParagraphs } from '../doc/parts/indexes.ts';
 import { documentHeadings } from '../doc/headings.ts';
-import { Canvas, loadCanvas } from '@usual-office/core/canvas';
-import { loadSheets, Sheets } from '@usual-office/core/sheets';
+import { Canvas } from '@usual-office/core/canvas';
+import { Sheets } from '@usual-office/core/sheets';
 import { readCanvasAssets, readFile, sheetsId } from '../storage.ts';
+import { workbookAssets } from '../store/assets.ts';
 import { openLatestCanvas, openLatestDocument, openLatestGrids } from '../store/local.ts';
 import { resolveSheet, sheetPlaces, type SheetTab } from './sheetSources.ts';
 
@@ -113,7 +114,10 @@ function sourceFromModel(model: Document, meta: { name: string; book: string }) 
   return { model, locations, dependencies, name: meta.name, book: meta.book };
 }
 function source(file: NonNullable<Awaited<ReturnType<typeof readFile>>>) {
-  return sourceFromModel(Document.fromJson(file.content), file);
+  return sourceFromModel(
+    Document.fromJson(file.content, { assets: workbookAssets(file.book) }),
+    file,
+  );
 }
 /** A sheet tab's record as the tab, with the workbook's sheets read from storage. */
 async function storedSheet(
@@ -126,9 +130,15 @@ async function storedSheet(
     const workbook = await openLatestGrids(record.book);
     return workbook ? { tab, workbook } : undefined;
   }
-  const [sheets] = await Promise.all([read(sheetsId(record.book)), loadSheets()]);
+  const [sheets] = await Promise.all([
+    read(sheetsId(record.book)),
+    loadEngines({ engines: ['sheets'] }),
+  ]);
   if (!sheets) return undefined;
-  return { tab, workbook: Sheets.fromJson(sheets.content) };
+  return {
+    tab,
+    workbook: Sheets.fromJson(sheets.content, { assets: workbookAssets(record.book) }),
+  };
 }
 /**
  * A canvas's anchors (CANVAS-LINK-008): named ones, then hidden ones (`_Ref1`), each in page,
@@ -168,7 +178,10 @@ type StoredRecord = NonNullable<Awaited<ReturnType<typeof readFile>>>;
 
 /** A canvas tab's file from storage, its pictures' bytes included (for a picture's value). */
 async function storedCanvas(record: StoredRecord) {
-  const [, assets] = await Promise.all([loadCanvas(), readCanvasAssets(record)]);
+  const [, assets] = await Promise.all([
+    loadEngines({ engines: ['canvas'] }),
+    readCanvasAssets(record),
+  ]);
   return Canvas.fromJson(record.content, assets);
 }
 
@@ -222,7 +235,7 @@ export function resolveCanvas(canvas: Canvas, name: string, anchor: string): Res
  * gives) read again from the file with them.
  */
 async function resolveStoredCanvas(record: StoredRecord, anchor: string): Promise<Resolution> {
-  await loadCanvas();
+  await loadEngines({ engines: ['canvas'] });
   const canvas = textCanvas(record);
   if (!canvas.anchors().some((a) => a.id === anchor)) return { error: 'missingAddress' };
   try {
@@ -257,7 +270,7 @@ export async function listPlaces(book: string, file: string) {
   const record = await readFile(file);
   if (record?.book !== book || record.kind === 'sheets') return [];
   if (record.kind === 'canvas' || record.kind === 'html') {
-    await loadCanvas();
+    await loadEngines({ engines: ['canvas'] });
     return canvasPlaces(textCanvas(record));
   }
   // A slide or object as a link's target comes with SLIDES-TAB-006.
@@ -271,7 +284,7 @@ export async function listPlaces(book: string, file: string) {
       sheet.workbook.free();
     }
   }
-  await loadDocs();
+  await loadEngines({ engines: ['docs'] });
   const s = source(record);
   try {
     return s.locations;
@@ -299,8 +312,8 @@ export async function resolveBatch(queries: Query[], read = readFile): Promise<R
     if (!p) {
       p = useDirectBinary
         ? openLatestGrids(book)
-        : Promise.all([read(sheetsId(book)), loadSheets()]).then(([f]) =>
-            f ? Sheets.fromJson(f.content) : undefined,
+        : Promise.all([read(sheetsId(book)), loadEngines({ engines: ['sheets'] })]).then(([f]) =>
+            f ? Sheets.fromJson(f.content, { assets: workbookAssets(book) }) : undefined,
           );
       books.set(book, p);
     }
@@ -315,7 +328,7 @@ export async function resolveBatch(queries: Query[], read = readFile): Promise<R
           )
         : record(file).then(async (f) => {
             if (!f || (f.kind && f.kind !== 'doc')) return undefined;
-            await loadDocs();
+            await loadEngines({ engines: ['docs'] });
             return source(f);
           });
       cache.set(file, p);

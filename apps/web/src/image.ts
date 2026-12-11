@@ -1,4 +1,6 @@
-import { assetBytes, type ImageFormat } from '@usual-office/core';
+import type { ImageFormat } from '@usual-office/core';
+
+import { openAssetBytes } from './store/assets.ts';
 
 export const IMAGE_MIME: Record<ImageFormat, string> = {
   png: 'image/png',
@@ -26,7 +28,8 @@ function canCreateObjectUrl(): boolean {
 }
 
 /**
- * A revocable `blob:` URL for any page-cached asset by MIME type and asset ID, cached and
+ * A revocable `blob:` URL for an asset of a workbook this page has open, by MIME type and asset
+ * ID, cached and
  * bounded so repeated renders never re-encode base64 on the main thread.
  */
 export function blobUrlForAsset(mime: string, asset: string): string {
@@ -38,7 +41,7 @@ export function blobUrlForAsset(mime: string, asset: string): string {
     objectUrls.set(key, known);
     return known.url;
   }
-  const bytes = assetBytes(asset);
+  const bytes = openAssetBytes(asset);
   if (bytes === undefined) return `data:${mime};base64,`;
   let url: string;
   let blob = false;
@@ -76,8 +79,8 @@ export function revokeImageUrls(keepAssetIds?: ReadonlySet<string>): number {
 
 /**
  * A picture as a cached revocable `blob:` URL, from the bytes of the asset it names
- * (CHANGE-ASSET-001), which the page was given when its document or workbook was opened or the
- * picture added. Without them, an empty image, which fails to load as a broken one does.
+ * (CHANGE-ASSET-001), which its workbook's asset store was given when the workbook was opened or
+ * the picture added. Without them, an empty image, which fails to load as a broken one does.
  */
 export function dataUrlForImage({ format, asset }: { format: ImageFormat; asset: string }) {
   return blobUrlForAsset(IMAGE_MIME[format], asset);
@@ -86,7 +89,7 @@ export function dataUrlForImage({ format, asset }: { format: ImageFormat; asset:
 /** Inline `data:` URL for external clipboard HTML where `blob:` URLs cannot be read cross-app. */
 export function inlineDataUrlForImage({ format, asset }: { format: ImageFormat; asset: string }) {
   const mime = IMAGE_MIME[format];
-  const bytes = assetBytes(asset);
+  const bytes = openAssetBytes(asset);
   if (bytes === undefined) return `data:${mime};base64,`;
   return `data:${mime};base64,${base64(bytes)}`;
 }

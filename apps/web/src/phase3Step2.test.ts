@@ -1,5 +1,4 @@
 import { readFileSync } from 'node:fs';
-import { addAsset, clearPageAssets } from '@usual-office/core';
 import { Canvas } from '@usual-office/core/canvas';
 import { Sheets } from '@usual-office/core/sheets';
 import { Deck, type Op as SlidesOp } from '@usual-office/core/slides';
@@ -7,6 +6,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { CanvasMirror } from './canvas/mirror.ts';
 import { blobUrlForAsset, dataUrlForImage, revokeImageUrls } from './image.ts';
+import { retainWorkbookAssets, workbookAssets } from './store/assets.ts';
 import { EditStore } from './sheet/formula/editStore.ts';
 import { cachedDefinedNames, formulaTables, refContext } from './sheet/formula/formulaTables.ts';
 import { withConditionalNumber } from './sheet/ribbon/CellDecorations.tsx';
@@ -15,7 +15,7 @@ import { coalesceSlidesUndoOps } from './slides/slidesBook.ts';
 describe('Phase 3 Step 2 — Boundary & Worker Optimizations', () => {
   afterEach(() => {
     revokeImageUrls();
-    clearPageAssets();
+    retainWorkbookAssets([]);
     vi.restoreAllMocks();
   });
 
@@ -209,8 +209,9 @@ describe('Phase 3 Step 2 — Boundary & Worker Optimizations', () => {
       revoked.push(url);
     });
 
-    const a1 = addAsset(new Uint8Array([137, 80, 78, 71, 1, 2, 3, 4]));
-    const a2 = addAsset(new Uint8Array([137, 80, 78, 71, 5, 6, 7, 8]));
+    const assets = workbookAssets('book-1');
+    const a1 = assets.put(new Uint8Array([137, 80, 78, 71, 1, 2, 3, 4]));
+    const a2 = assets.put(new Uint8Array([137, 80, 78, 71, 5, 6, 7, 8]));
 
     const u1a = dataUrlForImage({ format: 'png', asset: a1 });
     const u1b = dataUrlForImage({ format: 'png', asset: a1 });
@@ -245,7 +246,7 @@ describe('Phase 3 Step 2 — Boundary & Worker Optimizations', () => {
     expect(mirror.loadingAssets.has('vid-1')).toBe(false);
   });
 
-  test('import.worker.ts and export.worker.ts load only @usual-office/core/io (zero loadCore / usual-wasm)', () => {
+  test('import.worker.ts and export.worker.ts load only @usual-office/core/io (only the io engine)', () => {
     const importWorkerSrc = readFileSync(
       new URL('./file/import.worker.ts', import.meta.url),
       'utf8',
@@ -255,12 +256,14 @@ describe('Phase 3 Step 2 — Boundary & Worker Optimizations', () => {
       'utf8',
     );
     expect(importWorkerSrc).toContain("from '@usual-office/core/io'");
-    expect(importWorkerSrc).not.toContain('loadCore');
+    expect(importWorkerSrc).toContain("load({ engines: ['io'] })");
+    expect(importWorkerSrc).not.toMatch(/'(book|docs|sheets|canvas|slides)'/);
     expect(importWorkerSrc).not.toContain("from '@usual-office/core'");
     expect(importWorkerSrc).not.toContain("from '@usual-office/core/sheets'");
 
     expect(exportWorkerSrc).toContain("from '@usual-office/core/io'");
-    expect(exportWorkerSrc).not.toContain('loadCore');
+    expect(exportWorkerSrc).toContain("load({ engines: ['io'] })");
+    expect(exportWorkerSrc).not.toMatch(/'(book|docs|sheets|canvas|slides)'/);
     // Only type-only imports from `@usual-office/core` are allowed (erased at build time).
     expect(exportWorkerSrc).not.toMatch(
       /import\s+(?!type\b)[^;]+from\s+['"]@usual-office\/core['"]/,

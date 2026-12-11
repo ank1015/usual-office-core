@@ -32,7 +32,7 @@ function copy(file: string) {
 
 /** The element ids of frame F, in tree order, as the file has them. */
 function ids(canvas: Canvas): number[] {
-  const file = JSON.parse(canvas.toJson()) as {
+  const file = JSON.parse(canvas.toJsonWithAssets()) as {
     frames: { id: string; elementIds: [number, number][] }[];
   };
   const frame = file.frames.find((f) => f.id === 'F');
@@ -56,7 +56,7 @@ test('[CHANGE-ID-001] the element ids a change creates are worked out from it', 
     ],
     { author: ana, at: 1 },
   );
-  const file = base.toJson();
+  const file = base.toJsonWithAssets();
   const before = ids(base);
   const made = (canvas: Canvas) => ids(canvas).filter((id) => !before.includes(id));
 
@@ -80,7 +80,7 @@ test('[CHANGE-ID-001] the element ids a change creates are worked out from it', 
   const three = copy(file);
   applyChange(x, three.holder);
   const reverse = applyChange(y, three.holder);
-  expect(three.canvas.toJson()).toBe(one.canvas.toJson());
+  expect(three.canvas.toJsonWithAssets()).toBe(one.canvas.toJsonWithAssets());
   expect(made(three.canvas)).toEqual(expect.arrayContaining([...fromX, ...fromY]));
 
   // The reverse takes the elements out; its own reverse gives them their ids back.

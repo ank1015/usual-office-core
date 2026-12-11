@@ -117,7 +117,7 @@ function EditablePicture({
   const selected = cursor === 'selected';
   const cropping = useDocView((v) => selected && v.cropping);
 
-  const { setError } = useEditorCommands();
+  const { setError, model } = useEditorCommands();
   const [trim, setTrim] = useState<Crop>();
   const [angle, setAngle] = useState<number>();
   const gesture = useRef<
@@ -170,7 +170,7 @@ function EditablePicture({
     setAngle(undefined);
     setTrim(undefined);
     if (!apply || !commit || !value) return;
-    void transformPicture(picture, value)
+    void transformPicture(picture, value, model.assetStore)
       .then((replacement) => commit({ replacement }))
       .catch(() =>
         setError({ operation: 'formatText', message: 'This picture could not be transformed.' }),

@@ -682,7 +682,7 @@ export function useEditorState(
         : [{ type: 'setWorksheetView', sheet: id, view: { zoom: level, gridlines } }];
     });
     if (!ops.length) return book.toXlsx();
-    using copy = Sheets.fromCheckpointPacked(book.checkpointPacked());
+    using copy = Sheets.fromCheckpointPacked(book.checkpointPacked(), { assets: book.assetStore });
     copy.apply(ops);
     return copy.toXlsx();
   }

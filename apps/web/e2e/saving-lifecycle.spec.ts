@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { docFromDocx, loadCoreNode } from '../../../packages/core/src/node.ts';
+import { docFromDocx, load } from '../../../packages/core/src/node.ts';
 import { newDocument, paragraphs } from '../../../spec/acceptance/doc-fixtures.ts';
 import { readStoredTab } from '../../../spec/acceptance/idb-v2.ts';
 import type { StoredDocument } from '../src/storage.ts';
@@ -166,7 +166,7 @@ test('Download as Word has edits made since the last save', async ({ page }) => 
   const downloading = page.waitForEvent('download');
   await page.getByRole('menuitem', { name: 'Download as Word Document (.docx)' }).click();
   const download = await downloading;
-  loadCoreNode();
+  await load();
   const read = docFromDocx(readFileSync(await download.path()));
   const first = read.doc.blocks[0];
   expect(first?.kind === 'paragraph' && first.runs?.map((r) => r.text).join('')).toBe(
