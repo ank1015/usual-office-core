@@ -6,7 +6,7 @@ import { columnValues } from '../filter/filterValues.ts';
 import { openMessage } from '../ribbon/data/message.tsx';
 import { newFilterRange, sheetFilter } from '../filter/sheetFilter.ts';
 import { visibleBands } from '../filter/visibleRows.ts';
-import { openFormatCells } from '../ribbon/home/FormatCellsPane.tsx';
+import { openFormatCells } from '../ribbon/home/formatCells.ts';
 import { shortcutText } from '../../editor/ribbon/menu.tsx';
 import type { MenuEntry } from './entries.ts';
 

@@ -29,7 +29,6 @@ import { showToast } from '../editor/toast.tsx';
 import { type Editor, useEditorState } from './editor.tsx';
 import { SheetBook } from './SheetBook.ts';
 import { sheetCsv } from './csv.ts';
-import { openVersionHistory } from './versions/VersionHistory.tsx';
 import { openPanel } from './panels.ts';
 import { useSheetDataLinks } from './links/dataLinks.ts';
 
@@ -189,7 +188,8 @@ export const SheetSession = memo(function SheetSession({
           .flush()
           .then(() => showToast('Saved'))
           .catch(report),
-      versionHistory: () => openVersionHistory(session),
+      versionHistory: () =>
+        void import('./versions/VersionHistory.tsx').then((m) => m.openVersionHistory(session)),
       sheetExport: {
         excel: () => {
           void loadIo()

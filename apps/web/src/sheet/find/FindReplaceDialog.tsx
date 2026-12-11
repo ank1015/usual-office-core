@@ -19,6 +19,7 @@ import {
   sheetMatches,
   step,
 } from './search.ts';
+import './find.css';
 
 type Tab = 'find' | 'replace';
 type Scope = 'sheet' | 'workbook' | 'range';

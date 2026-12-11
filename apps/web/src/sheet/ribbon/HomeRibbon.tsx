@@ -69,7 +69,7 @@ import {
   pasteEntries,
   sortFilterEntries,
 } from './home/menus.tsx';
-import { openFormatCells } from './home/FormatCellsPane.tsx';
+import { openFormatCells } from './home/formatCells.ts';
 
 const DEFAULT_PEN: Border = { style: 'solid', color: '#000000' };
 /** What Borders' main part draws until another is chosen: Excel's Bottom Border. */

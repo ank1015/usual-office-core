@@ -23,6 +23,7 @@ import { useFileInfo } from '../../editor/fileInfo.ts';
 import { closePanel } from '../panels.ts';
 import { Icon, type IconRef } from '../../editor/ribbon/Icon.tsx';
 import { Dropdown, type MenuEntry, MenuEntries, useDropdown } from '../../editor/ribbon/menu.tsx';
+import './print.css';
 import { marginInches, paperRules, plannedPages } from './pages.ts';
 import { setViewOptions } from '../viewOptions.ts';
 import { PrintPage } from './PrintPage.tsx';

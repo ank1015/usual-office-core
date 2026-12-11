@@ -1,5 +1,5 @@
 import type { ConditionalEffect, ConditionalRule, Range } from '@usual-office/core/sheets';
-import { useRef, useState } from 'react';
+import { lazy, Suspense, useRef, useState } from 'react';
 
 import { type Editor, useEditor } from '../../editor.tsx';
 import { intersect } from '../../sheetData.ts';
@@ -10,7 +10,6 @@ import type { MenuEntry } from '../../../editor/ribbon/menu.tsx';
 import { Select } from '../Select.tsx';
 import {
   cellValue,
-  ConditionalRuleEditor,
   highlightEffect,
   OPERATORS,
   PERIODS,
@@ -19,7 +18,11 @@ import {
   type RuleDraft,
   type RuleTab,
   startEffect,
-} from './ConditionalRuleEditor.tsx';
+} from './conditionalPresets.ts';
+
+const LazyConditionalRuleEditor = lazy(() =>
+  import('./ConditionalRuleEditor.tsx').then((m) => ({ default: m.ConditionalRuleEditor })),
+);
 import {
   BARS,
   BAR_FILLS,
@@ -189,16 +192,18 @@ function RulesOnSheet({
 
   if (draft)
     return (
-      <ConditionalRuleEditor
-        draft={draft}
-        registerClose={registerClose}
-        onCancel={() => setDraft(undefined)}
-        onFinish={(tab, ranges) => {
-          lastTab = tab;
-          if (!intersects(ranges, editor.ranges)) setScope('sheet');
-          setDraft(undefined);
-        }}
-      />
+      <Suspense fallback={null}>
+        <LazyConditionalRuleEditor
+          draft={draft}
+          registerClose={registerClose}
+          onCancel={() => setDraft(undefined)}
+          onFinish={(tab, ranges) => {
+            lastTab = tab;
+            if (!intersects(ranges, editor.ranges)) setScope('sheet');
+            setDraft(undefined);
+          }}
+        />
+      </Suspense>
     );
 
   return (

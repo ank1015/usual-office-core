@@ -81,7 +81,7 @@ import { ValidationAlert } from './validation/ValidationAlert.tsx';
 import { ValidationListPopup } from './validation/ValidationListPopup.tsx';
 import { mayFit, rowRuns, sameAxisRuns } from './rowFit.ts';
 import { GridScrollbars } from './GridScrollbars.tsx';
-import { absoluteRef } from './ribbon/formulas/NameManager.tsx';
+import { absoluteRef } from './ribbon/formulas/nameManager.ts';
 import { resolveNameBox } from './ribbon/NameBoxReference.ts';
 import { runShortcut } from './shortcuts.ts';
 import { useViewOptions } from './viewOptions.ts';

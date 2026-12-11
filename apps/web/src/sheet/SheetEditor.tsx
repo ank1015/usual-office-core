@@ -1,8 +1,8 @@
 import type { CellRef } from '@usual-office/core/sheets';
 import { useViewOptions } from './viewOptions.ts';
-import { VersionGrid, VersionBar, VersionContext } from './versions/VersionHistory.tsx';
+import { VersionContext } from './versions/context.ts';
 import type { SheetVersion } from '../storage.ts';
-import { memo, useState, useEffect, useMemo, useRef } from 'react';
+import { lazy, memo, Suspense, useState, useEffect, useMemo, useRef } from 'react';
 import { useRoute } from '../route.ts';
 import { goToRange } from './ribbon/home/menus.tsx';
 import { Grid } from './Grid.tsx';
@@ -14,8 +14,17 @@ import { LinkLayer } from './links/LinkLayer.tsx';
 import { TablePopups } from './table/TablePopups.tsx';
 import { WorkbookRibbon } from './ribbon/WorkbookRibbon.tsx';
 import { closeChanges, useChangesRequest } from './history/request.ts';
-import { ChangesPane } from './history/ChangesPane.tsx';
 import { useEditor } from './editor.tsx';
+
+const LazyVersionBar = lazy(() =>
+  import('./versions/VersionHistory.tsx').then((m) => ({ default: m.VersionBar })),
+);
+const LazyVersionGrid = lazy(() =>
+  import('./versions/VersionHistory.tsx').then((m) => ({ default: m.VersionGrid })),
+);
+const LazyChangesPane = lazy(() =>
+  import('./history/ChangesPane.tsx').then((m) => ({ default: m.ChangesPane })),
+);
 import { parseSelection } from './gridSelection.ts';
 import { useFileInfo } from '../editor/fileInfo.ts';
 import { FullScreenExit } from './FullScreen.tsx';
@@ -96,13 +105,15 @@ export const SheetEditor = memo(function SheetEditor({ pending }: { pending: boo
         id: 'sheet-changes',
         title: 'Changes',
         render: () => (
-          <ChangesPane
-            key={changes.n}
-            initial={changes.filter}
-            setTarget={(target) => {
-              changeTarget.current = target;
-            }}
-          />
+          <Suspense fallback={null}>
+            <LazyChangesPane
+              key={changes.n}
+              initial={changes.filter}
+              setTarget={(target) => {
+                changeTarget.current = target;
+              }}
+            />
+          </Suspense>
         ),
       });
   }, [changes]);
@@ -131,8 +142,8 @@ export const SheetEditor = memo(function SheetEditor({ pending }: { pending: boo
           {ribbon}
         </div>
         {viewing ? (
-          <>
-            <VersionBar
+          <Suspense fallback={null}>
+            <LazyVersionBar
               version={viewing}
               name={info?.bookName ?? 'Workbook'}
               back={() => view(undefined)}
@@ -141,8 +152,8 @@ export const SheetEditor = memo(function SheetEditor({ pending }: { pending: boo
                   view(undefined);
               }}
             />
-            <VersionGrid key={viewing.id} version={viewing} sheet={editor.sheet} />
-          </>
+            <LazyVersionGrid key={viewing.id} version={viewing} sheet={editor.sheet} />
+          </Suspense>
         ) : (
           grid
         )}

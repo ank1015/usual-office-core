@@ -142,7 +142,7 @@ export const DocumentSession = memo(function DocumentSession({
 
   const [previous] = useState(() => {
     const kept = undo.get(file.id);
-    return kept?.content === model.toJson() ? kept.history : undefined;
+    return kept !== undefined && kept.revision === book.contentRevision ? kept.history : undefined;
   });
   // A link's update in Viewing is shown and not saved (LINK-RESOLVE-003).
   const changing = useEditorState(model, file.id, previous, (action, at, ops, reverse) =>
@@ -159,11 +159,13 @@ export const DocumentSession = memo(function DocumentSession({
   useLayoutEffect(() => book.showIn({ refresh, forget }), [book, refresh, forget]);
   useLayoutEffect(
     () => () => {
-      if (steps.current.undos.length || steps.current.redos.length)
-        undo.set(file.id, { content: model.toJson(), history: steps.current });
-      else undo.delete(file.id);
+      if (steps.current.undos.length || steps.current.redos.length) {
+        const entry = { revision: book.contentRevision, history: steps.current };
+        undo.set(file.id, entry);
+        book.trackUndo(entry);
+      } else undo.delete(file.id);
     },
-    [file.id, model, undo, steps],
+    [file.id, book, undo, steps],
   );
   const { keyboard } = changing;
   const focusEditor = useCallback(() => keyboard.current?.(), [keyboard]);

@@ -2,6 +2,8 @@
 // into a book whose gestures are committed to it, follows other pages' changes, folds the deck
 // into the tab's record, and gives the workbook screen what its top bar and status bar show.
 import {
+  lazy,
+  Suspense,
   type RefObject,
   useCallback,
   useEffect,
@@ -22,8 +24,36 @@ import { SlidesBook, type SaveStatus } from './slidesBook.ts';
 
 const noSubscription = () => () => undefined;
 import { slidesExports } from './export/exports.tsx';
-import { SlidesBody } from './versions/VersionHistory.tsx';
+import { SlidesEditor } from './SlidesEditor.tsx';
+import { useHistoryShown } from './versions/history.ts';
 import { SlidesView } from './view.ts';
+import { SlidesSkeleton } from '../ui/Skeleton.tsx';
+
+const LazySlidesVersionHistory = lazy(() =>
+  import('./versions/VersionHistory.tsx').then((m) => ({ default: m.VersionHistory })),
+);
+
+function SlidesBody({
+  book,
+  view,
+  file,
+  focusRef,
+}: {
+  book: SlidesBook;
+  view: SlidesView;
+  file: { id: string; book: string; name: string; updatedAt: number };
+  focusRef: RefObject<() => void>;
+}) {
+  const history = useHistoryShown(book);
+  if (history) {
+    return (
+      <Suspense fallback={null}>
+        <LazySlidesVersionHistory book={book} file={file} close={() => book.setHistory(false)} />
+      </Suspense>
+    );
+  }
+  return <SlidesEditor book={book} view={view} focusRef={focusRef} />;
+}
 
 /** What the workbook screen shows of the slides tab. */
 export type SlidesFrame = {
@@ -195,6 +225,11 @@ export function SlidesTab({
         {error}
       </p>
     );
-  if (!book) return <div className="sl-editor" aria-busy="true" />;
+  if (!book)
+    return (
+      <div className="sl-editor" aria-busy="true">
+        <SlidesSkeleton />
+      </div>
+    );
   return <SlidesBody book={book} view={view} file={file} focusRef={focusEditor} />;
 }

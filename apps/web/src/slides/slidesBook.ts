@@ -8,11 +8,11 @@ import type { Deck, Op } from '@usual-office/core/slides';
 
 import { showToast } from '../editor/toast.tsx';
 import { canUndoAdded, undoAdded } from '../store/addedTab.ts';
-import { readStoredFile, type SheetVersion } from '../storage.ts';
+import type { SheetVersion } from '../storage.ts';
 import { loadDeckFonts } from './deckFonts.ts';
 import { changeStarts } from './perf.ts';
-import { GONE, slidesContent, type OpenWorkbook, type OpenedTab } from '../store/workbook.ts';
-import { addedAssets, slidesEngine } from '../store/local.ts';
+import { GONE, slidesAssets, type OpenWorkbook, type OpenedTab } from '../store/workbook.ts';
+import { addedAssets, slidesEngine, VERSION_MS } from '../store/local.ts';
 
 export type SaveStatus = 'saved' | 'saving' | 'failed';
 
@@ -57,6 +57,7 @@ export class SlidesBook {
   #cancel: (() => void) | undefined;
   #folding: Promise<void> | undefined;
   #unfolded = false;
+  #needsFull = false;
   #closed: Promise<void> | undefined;
   #stop: () => void;
 
@@ -100,7 +101,8 @@ export class SlidesBook {
       }
       book.#opened = opened;
       if (book.#deck) loadDeckFonts(book.#deck);
-      book.versions = (await readStoredFile(tab))?.versions ?? [];
+      // Versions were read in the same IDB transaction as the checkpoint (no extra read!).
+      book.versions = opened.versions;
       for (const { id, asset } of opened.assets) book.#known.set(id, asset);
       if (opened.applied) {
         book.#unfolded = true;
@@ -270,16 +272,27 @@ export class SlidesBook {
     if (!deck || !this.#unfolded || !this.workbook.copy.saved) return;
     this.#unfolded = false;
     const revision = this.workbook.copy.revision;
-    this.#folding = slidesContent(this.workbook.session, deck, this.#known)
-      .then(({ json, assets }) =>
-        this.workbook.session.foldTab(revision, this.tab, json, { assets, versions: true }),
+    const full = this.#needsFull;
+    const delta = full ? deck.checkpointFull() : deck.checkpointDirty();
+    this.#needsFull = false;
+    const needVersion = Date.now() - (this.versions[0]?.at ?? -Infinity) >= VERSION_MS;
+    const versionContent = needVersion ? deck.toJson({ assetData: false }) : undefined;
+    this.#folding = slidesAssets(this.workbook.session, deck, this.#known)
+      .then((assets) =>
+        this.workbook.session.foldTabCheckpoint(revision, this.tab, 'slides', delta, {
+          assets,
+          ...(versionContent !== undefined && {
+            versionSnapshot: { content: versionContent, assets },
+          }),
+        }),
       )
       .then(
         (folded) => {
-          if (folded) this.versions = folded.versions;
+          if (folded.versions) this.versions = folded.versions;
         },
         (error: unknown) => {
           this.#unfolded = true;
+          this.#needsFull = true;
           throw error;
         },
       )

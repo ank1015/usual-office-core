@@ -1,12 +1,13 @@
 import { lazy, Suspense, useSyncExternalStore } from 'react';
 
-import { FilePage } from './file/FilePage.tsx';
 import { useRoute } from './route.ts';
-import { isUpgradeBlocked, subscribeToUpgrade } from './storage.ts';
+import { isUpgradeBlocked, subscribeToUpgrade } from './store/db.ts';
+import { EditorShellSkeleton, HomeShellSkeleton } from './ui/Skeleton.tsx';
 
 const Workspace = lazy(() =>
   import('./workspace/Workspace.tsx').then((m) => ({ default: m.Workspace })),
 );
+const FilePage = lazy(() => import('./file/FilePage.tsx').then((m) => ({ default: m.FilePage })));
 
 export function App() {
   const route = useRoute();
@@ -20,12 +21,14 @@ export function App() {
         </p>
       )}
       {route.page === 'workspace' ? (
-        <Suspense fallback={null}>
+        <Suspense fallback={<HomeShellSkeleton />}>
           <Workspace blocked={blocked} />
         </Suspense>
       ) : (
-        // Keyed, so that a workbook owns the undo stacks for its open session.
-        <FilePage key={route.book} book={route.book} id={route.id} />
+        <Suspense fallback={<EditorShellSkeleton />}>
+          {/* Keyed, so that a workbook owns the undo stacks for its open session. */}
+          <FilePage key={route.book} book={route.book} id={route.id} />
+        </Suspense>
       )}
     </>
   );

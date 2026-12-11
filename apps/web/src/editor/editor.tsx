@@ -18,7 +18,8 @@ type Step = {
   selection?: TravelSelection | undefined;
 };
 type UndoHistory = { undos: Step[]; redos: Step[] };
-export type WorkbookUndo = Map<string, { content: string; history: UndoHistory }>;
+export type UndoEntry = { revision: number; history: UndoHistory };
+export type WorkbookUndo = Map<string, UndoEntry>;
 export type ApplyOptions = {
   automatic?: boolean;
   selection?: TravelSelection | undefined;

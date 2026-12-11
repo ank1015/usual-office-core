@@ -1,4 +1,4 @@
-import { isBundledFont, installedFonts } from '../editor/fonts.ts';
+import { isBundledFont, isFontInstalled } from '../editor/fonts.ts';
 
 export const googleFontCategories = [
   'Serif',
@@ -305,7 +305,7 @@ export function requestGoogleFonts(families: Iterable<string>, retry = false) {
     (fonts) => {
       for (const name of names) {
         const font = fonts.get(name);
-        if (font && !installedFonts().includes(font.family)) {
+        if (font && !isFontInstalled(font.family)) {
           loadGoogleFont(font, retry);
         }
       }

@@ -1,16 +1,21 @@
 // Shows the open panel: Find and Replace, the print view, or an editor tool.
 
-import { useEffect } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 
-import { ChartEditor } from './chart/ChartEditor.tsx';
 import { useEditor } from './editor.tsx';
-import { FindReplaceDialog } from './find/FindReplaceDialog.tsx';
 import { useFindNavigation } from './find/navigation.ts';
 import { closePanel, openPanel, panelOfKeys, usePanel } from './panels.ts';
-import { PrintView } from './print/PrintView.tsx';
 import { FunctionPicker } from './ribbon/FormulasRibbon.tsx';
-import './find/find.css';
-import './print/print.css';
+
+const LazyFindReplaceDialog = lazy(() =>
+  import('./find/FindReplaceDialog.tsx').then((m) => ({ default: m.FindReplaceDialog })),
+);
+const LazyPrintView = lazy(() =>
+  import('./print/PrintView.tsx').then((m) => ({ default: m.PrintView })),
+);
+const LazyChartEditor = lazy(() =>
+  import('./chart/ChartEditor.tsx').then((m) => ({ default: m.ChartEditor })),
+);
 
 export function SheetPanels() {
   const { panel, opened } = usePanel();
@@ -37,9 +42,23 @@ export function SheetPanels() {
   }, [cellInput]);
 
   if (panel === 'find' || panel === 'replace' || panel === 'find-all')
-    return <FindReplaceDialog panel={panel} opened={opened} />;
-  if (panel === 'print') return <PrintView />;
-  if (panel === 'chart') return <ChartEditor />;
+    return (
+      <Suspense fallback={null}>
+        <LazyFindReplaceDialog panel={panel} opened={opened} />
+      </Suspense>
+    );
+  if (panel === 'print')
+    return (
+      <Suspense fallback={null}>
+        <LazyPrintView />
+      </Suspense>
+    );
+  if (panel === 'chart')
+    return (
+      <Suspense fallback={null}>
+        <LazyChartEditor />
+      </Suspense>
+    );
   if (panel === 'function') return <FunctionPicker close={closePanel} />;
   return null;
 }

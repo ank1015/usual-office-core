@@ -51,6 +51,8 @@ export class SheetBook {
   private folding: Promise<void> | undefined;
   /** Whether own changes were accepted that the grids' record does not have yet. */
   private unfolded = false;
+  /** Whether the next fold must emit a full binary checkpoint (e.g. after a failed fold). */
+  private needsFull = false;
   /** Each own change not yet accepted: its grids' reverse, as the editor's undo keeps it. */
   private reverses = new Map<string, string>();
   undo: GridsUndo | undefined;
@@ -59,11 +61,11 @@ export class SheetBook {
   constructor(workbook: OpenWorkbook, loaded: LoadedGrids) {
     this.workbook = workbook;
     this.model = loaded.model;
-    this.id = loaded.record.id;
-    // Until one is made, the content's time is guessed from its size (about 4 ms a megabyte).
-    this.snapshotMs = loaded.record.content.length / 250_000;
+    this.id = loaded.id;
+    this.snapshotMs = 0;
+    this.needsFull = !loaded.fromBinary;
     this.ids = new Set(this.model.sheets().map((s) => s.id));
-    this.versions = loaded.record.versions ?? [];
+    this.versions = loaded.versions;
     this.history = loaded.history;
     this.stop = workbook.subscribe({
       changed: (applied) => this.followed(applied),
@@ -254,13 +256,20 @@ export class SheetBook {
     this.folding = (async () => {
       const revision = this.workbook.copy.revision;
       const started = performance.now();
-      const content = this.model.toJson();
+      const delta = this.needsFull ? this.model.checkpointFull() : this.model.checkpointDirty();
+      const assetIds = this.model.assetIds();
+      this.needsFull = false;
       this.snapshotMs = performance.now() - started;
       try {
-        const folded = await this.workbook.session.foldGrids(revision, content);
-        if (folded) this.versions = folded.versions;
+        const folded = await this.workbook.session.foldGridsCheckpoint(revision, delta, {
+          assetIds,
+          lastVersionAt: this.versions[0]?.at,
+          versionJson: () => this.model.toJson(),
+        });
+        if (folded?.versions) this.versions = folded.versions;
       } catch (error) {
         this.unfolded = true;
+        this.needsFull = true;
         throw error;
       }
     })().finally(() => {
@@ -277,7 +286,7 @@ export class SheetBook {
   keepVersion = async () => {
     this.unfolded = true;
     await this.flush();
-    const result = await saveSheetVersion(this.id);
+    const result = await saveSheetVersion(this.id, this.workbook.id, this.model.toJson());
     this.versions = result.versions;
     this.notify();
     return result.kept;

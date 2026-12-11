@@ -41,7 +41,7 @@ import {
 } from './pivot/model.ts';
 import { labelFilterEntries, labelSelection } from './pivot/LabelFilters.tsx';
 import { showDetails } from './pivot/ShowDetails.ts';
-import { openPivotFields, PIVOT_PANE } from './pivot/PivotFieldsPane.tsx';
+import { openPivotFields, PIVOT_PANE } from './pivot/pivotFields.ts';
 import { closePane, openDialog, usePaneId } from '../hosts.tsx';
 import { RibbonDialog } from '../RibbonDialog.tsx';
 

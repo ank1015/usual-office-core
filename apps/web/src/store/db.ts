@@ -1,9 +1,23 @@
-// The device's database: one object store of records by ID (storage.ts keeps what they are).
-// The local document database is versioned independently of native document files.
+// The device's database (IndexedDB v2): separated, indexed object stores so Home, tab switches,
+// metadata updates, active chunked binary checkpoints, logs, versions, and assets never scan
+// or rewrite unrelated data.
 
 const DB_NAME = 'usual-office-documents';
-const DB_VERSION = 1;
-export const FILES = 'documents';
+export const DB_VERSION = 2;
+
+export const WORKBOOKS = 'workbooks';
+export const TABS = 'tabs';
+export const CHECKPOINTS = 'checkpoints';
+export const CHUNKS = 'chunks';
+export const LOGS = 'logs';
+export const VERSIONS = 'versions';
+export const ASSETS = 'assets';
+
+export const BY_BOOK = 'by_book';
+export const BY_OWNER = 'by_owner';
+
+export const ALL_STORES = [WORKBOOKS, TABS, CHECKPOINTS, CHUNKS, LOGS, VERSIONS, ASSETS] as const;
+
 // The open connection, so a page being closed can start its last write before it returns.
 let connected: IDBDatabase | undefined;
 
@@ -30,9 +44,52 @@ function setUpgradeBlocked(blocked: boolean) {
   for (const listener of upgradeListeners) listener();
 }
 
-function upgrade(db: IDBDatabase, from: number) {
-  if (from === 0) db.createObjectStore(FILES, { keyPath: 'id' });
+/** Closes any cached connection handle so unit tests can run against a fresh IndexedDB instance. */
+export function resetDbForTests(): void {
+  connected?.close();
+  connected = undefined;
+  opening = undefined;
+  upgradeBlocked = false;
 }
+
+function upgrade(db: IDBDatabase, from: number) {
+  if (from < 2) {
+    // Clean break from v1's monolithic `documents` store to indexed v2 stores.
+    if (db.objectStoreNames.contains('documents')) {
+      db.deleteObjectStore('documents');
+    }
+    if (!db.objectStoreNames.contains(WORKBOOKS)) {
+      db.createObjectStore(WORKBOOKS, { keyPath: 'id' });
+    }
+    if (!db.objectStoreNames.contains(TABS)) {
+      const tabs = db.createObjectStore(TABS, { keyPath: 'id' });
+      tabs.createIndex(BY_BOOK, 'book', { unique: false });
+    }
+    if (!db.objectStoreNames.contains(CHECKPOINTS)) {
+      const checkpoints = db.createObjectStore(CHECKPOINTS, { keyPath: 'id' });
+      checkpoints.createIndex(BY_BOOK, 'book', { unique: false });
+    }
+    if (!db.objectStoreNames.contains(CHUNKS)) {
+      const chunks = db.createObjectStore(CHUNKS, { keyPath: 'id' });
+      chunks.createIndex(BY_OWNER, 'owner', { unique: false });
+      chunks.createIndex(BY_BOOK, 'book', { unique: false });
+    }
+    if (!db.objectStoreNames.contains(LOGS)) {
+      const logs = db.createObjectStore(LOGS, { keyPath: 'id' });
+      logs.createIndex(BY_BOOK, 'book', { unique: false });
+    }
+    if (!db.objectStoreNames.contains(VERSIONS)) {
+      const versions = db.createObjectStore(VERSIONS, { keyPath: 'id' });
+      versions.createIndex(BY_OWNER, 'owner', { unique: false });
+      versions.createIndex(BY_BOOK, 'book', { unique: false });
+    }
+    if (!db.objectStoreNames.contains(ASSETS)) {
+      const assets = db.createObjectStore(ASSETS, { keyPath: 'id' });
+      assets.createIndex(BY_BOOK, 'book', { unique: false });
+    }
+  }
+}
+
 function open(): Promise<IDBDatabase> {
   opening ??= new Promise((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, DB_VERSION);
@@ -62,12 +119,13 @@ function open(): Promise<IDBDatabase> {
 export function run<T>(
   mode: IDBTransactionMode,
   fn: (tx: IDBTransaction) => () => T,
-  stores = [FILES],
+  stores: readonly string[],
   options?: IDBTransactionOptions,
 ) {
+  const storeList = [...stores];
   const start = (db: IDBDatabase) =>
     new Promise<T>((resolve, reject) => {
-      const tx = db.transaction(stores, mode, options);
+      const tx = db.transaction(storeList, mode, options);
       const result = fn(tx);
       tx.addEventListener('complete', () => resolve(result()));
       tx.addEventListener('abort', () => reject(tx.error ?? new Error('File transaction aborted')));
@@ -75,10 +133,23 @@ export function run<T>(
   return connected ? start(connected) : open().then(start);
 }
 
-// A workbook's log beside its records (store/local.ts): `<book>/book` keeps its book model and
-// revisions, `<book>/log/<revision>` each accepted change.
-export const bookKey = (book: string) => `${book}/book`;
+/** Deletes all records in `store` whose index `indexName` equals `key`, inside the open tx. */
+export function deleteByIndex(store: IDBObjectStore, indexName: string, key: string): void {
+  const req = store.index(indexName).openKeyCursor(IDBKeyRange.only(key));
+  req.onsuccess = () => {
+    const cursor = req.result;
+    if (!cursor) return;
+    store.delete(cursor.primaryKey);
+    cursor.continue();
+  };
+}
+
+/** Workbook key in `WORKBOOKS`. */
+export const bookKey = (book: string) => book;
+/** Log record key in `LOGS`, ordered lexicographically by revision. */
 export const logKey = (book: string, revision: number) =>
   `${book}/log/${String(revision).padStart(12, '0')}`;
 /** Every log record of a workbook. */
-export const logRange = (book: string) => IDBKeyRange.bound(`${book}/log/`, `${book}/log/￿`);
+export const logRange = (book: string) => IDBKeyRange.bound(`${book}/log/`, `${book}/log/\uffff`);
+/** Chunk record key in `CHUNKS`. */
+export const chunkKey = (owner: string, key: string) => `${owner}/${key}`;

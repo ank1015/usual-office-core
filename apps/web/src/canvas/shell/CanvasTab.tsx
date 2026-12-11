@@ -22,8 +22,7 @@ import { deleteWorkbook, renameWorkbook, type FileRecord } from '../../storage.t
 import { acquire, release } from '../../store/workbook.ts';
 import { useCanvasWorkbook } from '../assets/workbook.ts';
 import { frameHost } from '../frames/host.ts';
-import { openExport } from '../io/register.tsx';
-import { printPage } from '../io/PrintPreview.tsx';
+import { openExport, openPrintPage } from '../io/register.tsx';
 import { registerParts } from '../register.ts';
 import { setIoContext } from '../io/context.ts';
 import type { CanvasSession } from '../session.ts';
@@ -31,6 +30,7 @@ import { PendingMenubar } from './Menubar.tsx';
 import { CanvasEditor } from './CanvasEditor.tsx';
 import { CanvasErrorBoundary } from './CanvasErrorBoundary.tsx';
 import { CanvasBook, type SaveStatus } from './canvasBook.ts';
+import { CanvasSkeleton } from '../../ui/Skeleton.tsx';
 
 /** What the workbook screen shows of the canvas tab: the top bar's and status bar's parts. */
 export type CanvasFrame = {
@@ -263,7 +263,7 @@ export const CanvasTab = memo(function CanvasTab({
             editName: () => titleRef.current?.focus(),
             canvasExport: {
               open: (format) => openExport(session, format),
-              print: () => printPage(session),
+              print: () => openPrintPage(session),
             },
             // A video still loading has no bytes to write: the file is then written without them.
             current: () => {
@@ -304,7 +304,7 @@ export const CanvasTab = memo(function CanvasTab({
       ) : !session ? (
         <div className="cv-editor" aria-busy="true">
           <PendingMenubar page={file.kind === 'html'} />
-          <div className="cv-body" />
+          <CanvasSkeleton />
         </div>
       ) : (
         <CanvasErrorBoundary>

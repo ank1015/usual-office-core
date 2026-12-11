@@ -1,6 +1,8 @@
 import { Workbook } from '@usual-office/core/sheets';
-import { createContext, useContext, useEffect, useState, useSyncExternalStore } from 'react';
+import { useContext, useEffect, useState, useSyncExternalStore } from 'react';
 import type { SheetVersion } from '../../storage.ts';
+import { VersionContext } from './context.ts';
+export { VersionContext };
 import { fileName, saveBlob } from '../../editor/ribbon/download.ts';
 import { useFileInfo } from '../../editor/fileInfo.ts';
 import { type Editor, EditorContext, useEditorState } from '../editor.tsx';
@@ -11,10 +13,6 @@ import './versions.css';
 import { openPane } from '../ribbon/hosts.tsx';
 import { showToast } from '../toast.tsx';
 
-export const VersionContext = createContext<{
-  viewing: SheetVersion | undefined;
-  view: (v: SheetVersion | undefined) => void;
-}>({ viewing: undefined, view: () => {} });
 export function openVersionHistory(book: SheetBook) {
   openPane({
     id: 'version-history',

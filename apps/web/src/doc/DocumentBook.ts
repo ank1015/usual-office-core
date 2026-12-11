@@ -32,12 +32,17 @@ export class DocumentBook {
   readonly workbook: OpenWorkbook;
   /** Show Changes' entries, oldest first. */
   history: HistoryEntry[];
+  /** Latest accepted revision that touched this document (for revision-keyed undo stash). */
+  contentRevision: number;
   private undo: DocumentUndo | undefined;
+  private stashedUndo: { revision: number } | undefined;
+  private pendingOwn = false;
   private listeners = new Set<() => void>();
   private stamp = 0;
   private cancel: (() => void) | undefined;
   private folding: Promise<void> | undefined;
   private unfolded = false;
+  private needsFull = false;
   private closed: Promise<void> | undefined;
   /** Each own change not yet accepted: its reverse, as the editor's undo keeps it. */
   private reverses = new Map<string, string>();
@@ -59,6 +64,7 @@ export class DocumentBook {
     this.opened = opened;
     this.model = opened.engine;
     this.shown = shown;
+    this.contentRevision = opened.contentRevision;
     this.history = opened.entries.reduce(withEdit, opened.history);
     this.stop = workbook.subscribe({
       changed: (applied) => this.followed(applied),
@@ -80,6 +86,11 @@ export class DocumentBook {
       },
       saved: (saved) => {
         if (saved) {
+          if (this.pendingOwn) {
+            this.pendingOwn = false;
+            this.contentRevision = this.workbook.copy.revision;
+            if (this.stashedUndo) this.stashedUndo.revision = this.contentRevision;
+          }
           this.reverses.clear();
           this.quiet.clear();
           this.schedule();
@@ -149,12 +160,19 @@ export class DocumentBook {
     for (const fn of this.listeners) fn();
   }
 
+  /** Keeps a stashed undo entry's revision aligned if an unmount occurred while a commit flushed. */
+  trackUndo(entry: { revision: number }): void {
+    this.stashedUndo = entry;
+    entry.revision = this.contentRevision;
+  }
+
   /** Others' changes were applied: those to this document are shown, with their history. */
   private followed(applied: Accepted[]) {
     let mine = false;
     for (const a of applied) {
       if (!a.change.parts.some((p) => p.kind === 'document' && p.tab === this.id)) continue;
       mine = true;
+      this.contentRevision = a.revision;
       for (const h of a.history ?? [])
         if (h.tab === this.id)
           this.history = (h.entries as HistoryEntry[]).reduce(withEdit, this.history);
@@ -213,6 +231,7 @@ export class DocumentBook {
     this.reverses.set(envelope.id, JSON.stringify(reverse));
     if (entry) this.history = withEdit(this.history, entry);
     else this.quiet.add(envelope.id);
+    this.pendingOwn = true;
     this.unfolded = true;
     this.notify();
   }
@@ -244,14 +263,23 @@ export class DocumentBook {
     if (!this.unfolded || !this.workbook.copy.saved) return;
     this.unfolded = false;
     const revision = this.workbook.copy.revision;
-    // Without what is only shown: the record never has it.
-    const json = this.shown.without(() => this.model.toJson());
+    // Without what is only shown: the checkpoint never has it.
+    const full = this.needsFull;
+    const { delta, assetIds } = this.shown.without(() => ({
+      delta: full ? this.model.checkpointFull() : this.model.checkpointDirty(),
+      assetIds: this.model.assetIds(),
+    }));
+    this.needsFull = false;
     this.folding = this.workbook.session
-      .foldTab(revision, this.id, json, { history: this.history })
+      .foldTabCheckpoint(revision, this.id, 'document', delta, {
+        history: this.history,
+        assetIds,
+      })
       .then(
         () => undefined,
         (error: unknown) => {
           this.unfolded = true;
+          this.needsFull = true;
           throw error;
         },
       )

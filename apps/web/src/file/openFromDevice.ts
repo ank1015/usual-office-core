@@ -17,8 +17,9 @@ export function openFromDevice(book?: string) {
     const chosen = input.files?.[0];
     input.remove();
     if (chosen === undefined) return;
+    showToast('Reading file…');
     void import('./readOfficeFile.ts')
-      .then(({ importFromDevice }) => importFromDevice(chosen, book))
+      .then(({ importFromDevice }) => importFromDevice(chosen, book, (stage) => showToast(stage)))
       .then((file) => navigate({ page: 'doc', book: file.book, id: file.id }))
       .catch((error: unknown) => showToast(error instanceof Error ? error.message : String(error)));
   });

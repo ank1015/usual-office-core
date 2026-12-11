@@ -11,7 +11,7 @@ import type { Change, Part } from '@usual-office/core/book';
 import { currentAuthor } from '../../editor/comments/author.ts';
 import { showToast } from '../../editor/toast.tsx';
 import {
-  canvasContent,
+  canvasAssets,
   GONE,
   loggedOps,
   type Envelope,
@@ -52,6 +52,7 @@ export class CanvasBook {
   #cancel: (() => void) | undefined;
   #folding: Promise<void> | undefined;
   #unfolded = false;
+  #needsFull = false;
   #closed: Promise<void> | undefined;
   #stop: () => void;
   #unwatch: (() => void) | undefined;
@@ -276,16 +277,22 @@ export class CanvasBook {
     if (!session || !this.#unfolded || !this.workbook.copy.saved) return;
     this.#unfolded = false;
     const revision = this.workbook.copy.revision;
-    // Read without what is only shown: the record never has it.
-    this.#folding = this.#shown
-      .without(() => canvasContent(this.workbook.session, session.canvas, this.#known))
-      .then(({ json, assets }) =>
-        this.workbook.session.foldTab(revision, this.tab, json, { assets }),
+    const full = this.#needsFull;
+    // Read without what is only shown: the checkpoint never has it.
+    const { delta, assetsPromise } = this.#shown.without(() => ({
+      delta: full ? session.canvas.checkpointFull() : session.canvas.checkpointDirty(),
+      assetsPromise: canvasAssets(this.workbook.session, session.canvas, this.#known),
+    }));
+    this.#needsFull = false;
+    this.#folding = assetsPromise
+      .then((assets) =>
+        this.workbook.session.foldTabCheckpoint(revision, this.tab, 'canvas', delta, { assets }),
       )
       .then(
         () => undefined,
         (error: unknown) => {
           this.#unfolded = true;
+          this.#needsFull = true;
           throw error;
         },
       )

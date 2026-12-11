@@ -22,7 +22,17 @@ function selectName(input: HTMLInputElement | null) {
   input?.select();
 }
 
-function FileEntry({ file, date, actions }: { file: DocumentRow; date: string; actions: Actions }) {
+function FileEntry({
+  file,
+  date,
+  actions,
+  onPrefetch,
+}: {
+  file: DocumentRow;
+  date: string;
+  actions: Actions;
+  onPrefetch?: () => void;
+}) {
   const [renaming, setRenaming] = useState(false);
   const refocus = useRef(false);
   const route = { page: 'doc', book: file.id } as const;
@@ -47,6 +57,8 @@ function FileEntry({ file, date, actions }: { file: DocumentRow; date: string; a
   ) : (
     <a
       href={hrefOf(route)}
+      onPointerEnter={onPrefetch}
+      onFocus={onPrefetch}
       ref={(link) => {
         if (link !== null && refocus.current) {
           refocus.current = false;
@@ -91,7 +103,15 @@ function FileEntry({ file, date, actions }: { file: DocumentRow; date: string; a
   );
 }
 
-export function FileList({ files, actions }: { files: DocumentRow[]; actions: Actions }) {
+export function FileList({
+  files,
+  actions,
+  onPrefetch,
+}: {
+  files: DocumentRow[];
+  actions: Actions;
+  onPrefetch?: () => void;
+}) {
   const today = useSyncExternalStore(subscribeToLocalDay, localDay);
   const format = openDates(new Date(today), navigator.languages);
   return (
@@ -110,7 +130,13 @@ export function FileList({ files, actions }: { files: DocumentRow[]; actions: Ac
       </thead>
       <tbody>
         {files.map((file) => (
-          <FileEntry key={file.id} file={file} date={format(file.opened)} actions={actions} />
+          <FileEntry
+            key={file.id}
+            file={file}
+            date={format(file.opened)}
+            actions={actions}
+            {...(onPrefetch && { onPrefetch })}
+          />
         ))}
       </tbody>
     </table>

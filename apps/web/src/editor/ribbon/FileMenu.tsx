@@ -27,13 +27,13 @@ import {
   createSheetWorkbook,
   copyWorkbook,
   recentWorkbooks,
-  workbookDocuments,
   watchSaves,
   type FileRecord,
   lastOpened,
+  listBookFiles,
   listFiles,
-  readFile,
   sheetsId,
+  workbookByteSize,
 } from '../../storage.ts';
 import { currentAuthor, setAuthor } from '../comments/author.ts';
 import { type Editor, EditorContext } from '../editor.tsx';
@@ -159,19 +159,22 @@ function sizeText(bytes: number) {
 }
 
 function InfoCard({ file }: { file: FileInfo }) {
-  const [sheetBytes, setSheetBytes] = useState(0);
-  const [sheetModified, setSheetModified] = useState(0);
+  const [storedBytes, setStoredBytes] = useState(0);
+  const [storedModified, setStoredModified] = useState(0);
   const [docs, setDocs] = useState(file.docs);
   useEffect(() => {
     let live = true;
     const refresh = () =>
-      void Promise.all([listFiles(), readFile(sheetsId(file.book))]).then(([files, grids]) => {
-        if (live) {
-          setDocs(workbookDocuments(files, file.book));
-          setSheetModified(grids?.updatedAt ?? 0);
-          setSheetBytes(new Blob([grids?.content ?? '']).size);
-        }
-      }, report);
+      void Promise.all([listBookFiles(file.book), workbookByteSize(file.book)]).then(
+        ([files, stats]) => {
+          if (live) {
+            setDocs(files);
+            setStoredModified(stats.updatedAt);
+            setStoredBytes(stats.bytes);
+          }
+        },
+        report,
+      );
     refresh();
     const stop = watchSaves((notice) => {
       if (
@@ -193,15 +196,9 @@ function InfoCard({ file }: { file: FileInfo }) {
       ? [['Sheets', String(docs.filter((d) => d.sheet).length)] as [string, string]]
       : []),
     ['Location', 'This device'],
-    [
-      'Size',
-      sizeText(
-        new Blob(docs.map((d) => (d.id === file.id && !d.sheet ? file.current() : d.content)))
-          .size + sheetBytes,
-      ),
-    ],
+    ['Size', sizeText(storedBytes)],
     ['Created', when(Math.min(...docs.map((d) => d.createdAt)))],
-    ['Modified', when(Math.max(file.updatedAt, sheetModified, ...docs.map((d) => d.updatedAt)))],
+    ['Modified', when(Math.max(file.updatedAt, storedModified, ...docs.map((d) => d.updatedAt)))],
   ];
   return (
     <dl className="x-file-info" aria-label="File info">

@@ -38,15 +38,17 @@ import {
   loadPictureAssets,
   readCanvasAssets,
   type HistoryEntry,
-  type StoredDocument,
+  type SheetVersion,
 } from '../storage.ts';
 import { awaitPluginsReady, plugins } from '../plugins.ts';
 import {
   addedAssets,
   applySheets,
   collectAcceptedAssets,
+  hydrateCanvas,
   LocalSession,
   slidesEngine,
+  type StoredCheckpoint,
 } from './local.ts';
 
 const offsetFormatters = new Map<string, Intl.DateTimeFormat>();
@@ -346,36 +348,44 @@ function withPictures(
   };
 }
 
-export type LoadedGrids = { model: Workbook; record: StoredDocument; history: HistoryEntry[] };
+export type LoadedGrids = {
+  model: Workbook;
+  id: string;
+  versions: SheetVersion[];
+  history: HistoryEntry[];
+  fromBinary: boolean;
+};
 
-/** A document, canvas or HTML tab's engine the copy keeps, from its content brought to the
- * copy's revision (CHANGE-LOG-004). */
+/** A document, canvas, HTML, or slides tab's engine the copy keeps, brought to the copy's revision. */
 export type OpenedTab<E> = {
   engine: E;
-  /** The tab's history as its record keeps it. */
+  /** The tab's history as its checkpoint keeps it. */
   history: HistoryEntry[];
-  /** How many changes were applied after the content: when any, the content is behind. */
+  /** Historical versions (slides tabs), newest first. */
+  versions: SheetVersion[];
+  /** Whether hydrated from a binary checkpoint (clean dirty flags). */
+  fromBinary: boolean;
+  /** Latest log revision that touched this tab's content (for revision-keyed undo stash). */
+  contentRevision: number;
+  /** How many changes were applied after the checkpoint: when any, the checkpoint is behind. */
   applied: number;
-  /** The history entries of the changes applied after the content, oldest first. */
+  /** The history entries of the changes applied after the checkpoint, oldest first. */
   entries: HistoryEntry[];
-  /** A canvas or HTML tab's assets and their bytes' IDs in the asset store (CHANGE-ASSET-003). */
+  /** A canvas, HTML, or slides tab's assets and their bytes' IDs in the asset store. */
   assets: CanvasAsset[];
   /** Lets go of the engine: the copy applies no more changes to it. */
   close(): void;
 };
 
 /**
- * A canvas's content as it is now, written without its assets' bytes, and each asset with its
- * bytes' ID in the asset store (CHANGE-ASSET-003): `known` gives those already put; the others'
- * bytes are put.
+ * Ensures every asset of a canvas has its bytes in `session.assets`, returning the `{ id, asset }`
+ * mapping without serializing the canvas to JSON.
  */
-export async function canvasContent(
+export async function canvasAssets(
   session: WorkbookSession,
   canvas: Canvas,
   known: Map<string, string>,
-): Promise<{ json: string; assets: CanvasAsset[] }> {
-  // Read at once, as the canvas is now: it may change while the bytes are put.
-  const json = canvas.toJson({ assetData: false });
+): Promise<CanvasAsset[]> {
   const read = canvas.assets().map(({ id }) => {
     const asset = known.get(id);
     return asset ? { id, asset } : { id, bytes: canvas.assetBytes(id) };
@@ -386,19 +396,18 @@ export async function canvasContent(
     known.set(entry.id, asset);
     assets.push({ id: entry.id, asset });
   }
-  return { json, assets };
+  return assets;
 }
 
 /**
- * A deck's content as it is now, without its assets' bytes, and each asset with its bytes' ID
- * in the asset store (CHANGE-ASSET-003), as for a canvas (`canvasContent`).
+ * Ensures every asset of a slides deck has its bytes in `session.assets`, returning the
+ * `{ id, asset }` mapping without serializing the deck to JSON.
  */
-export async function slidesContent(
+export async function slidesAssets(
   session: WorkbookSession,
   deck: Deck,
   known: Map<string, string>,
-): Promise<{ json: string; assets: CanvasAsset[] }> {
-  const json = deck.toJson({ assetData: false });
+): Promise<CanvasAsset[]> {
   const read = deck.assets().map(({ id }) => {
     const asset = known.get(id);
     return asset ? { id, asset } : { id, bytes: deck.assetBytes(id) };
@@ -414,6 +423,32 @@ export async function slidesContent(
     known.set(entry.id, asset);
     assets.push({ id: entry.id, asset });
   }
+  return assets;
+}
+
+/**
+ * A canvas's content as JSON without asset bytes, plus its asset mappings.
+ */
+export async function canvasContent(
+  session: WorkbookSession,
+  canvas: Canvas,
+  known: Map<string, string>,
+): Promise<{ json: string; assets: CanvasAsset[] }> {
+  const json = canvas.toJson({ assetData: false });
+  const assets = await canvasAssets(session, canvas, known);
+  return { json, assets };
+}
+
+/**
+ * A deck's content as JSON without asset bytes, plus its asset mappings.
+ */
+export async function slidesContent(
+  session: WorkbookSession,
+  deck: Deck,
+  known: Map<string, string>,
+): Promise<{ json: string; assets: CanvasAsset[] }> {
+  const json = deck.toJson({ assetData: false });
+  const assets = await slidesAssets(session, deck, known);
   return { json, assets };
 }
 
@@ -658,26 +693,27 @@ export class OpenWorkbook {
   }
 
   /**
-   * Opens a tab's engine from its content and applies the parts for it of the changes after,
-   * up to this copy's revision; then, with nothing between the last check and it, `register`
-   * has the copy apply every later change to it.
+   * Opens a tab's engine from its binary checkpoint (or JSON fallback) and applies any log changes
+   * after it up to this copy's revision; then registers it with the copy.
    */
   async #open<E>(
     tab: string,
-    make: (content: { json: string; assets: CanvasAsset[] }) => E | Promise<E>,
+    make: (cp: StoredCheckpoint) => E | Promise<E>,
     holder: (engine: E) => Pick<ChangeHolder, 'document' | 'canvas' | 'slides'>,
     free: (engine: E) => void,
     register: (engine: E, opened: Omit<OpenedTab<E>, 'close' | 'engine'>) => void,
+    options: { versions?: boolean } = {},
   ): Promise<boolean> {
-    const content = await this.session.content(tab);
-    if (!content) return false;
-    const assets = [...(content.assets ?? [])];
-    const engine = await make({ json: content.json, assets });
+    const cp = await this.session.checkpoint(tab, options);
+    if (!cp) return false;
+    const assets = [...(cp.assets ?? [])];
+    const engine = await make(cp);
     const entries: HistoryEntry[] = [];
     let applied = 0;
+    let contentRevision = cp.revision;
     const only = { only: (e: string) => e === tab, accepted: true };
     const scratch: ChangeHolder = { book: this.book, sheets: () => undefined, ...holder(engine) };
-    let at = content.revision;
+    let at = cp.revision;
     try {
       for (;;) {
         if (at >= this.copy.revision) break;
@@ -685,17 +721,17 @@ export class OpenWorkbook {
         if (!after) throw new Error('The workbook changed too much to follow: open it again.');
         const upTo = after.filter((a) => a.revision <= this.copy.revision);
         if (!upTo.length) break;
-        for (const { change, history } of upTo) {
+        for (const { revision: rev, change, history } of upTo) {
           if (!change.parts.some((p) => partOf(p) === tab)) continue;
           applyChange(change, scratch, only);
           applied++;
+          contentRevision = rev;
           for (const h of history ?? [])
             if (h.tab === tab) entries.push(...(h.entries as HistoryEntry[]));
           for (const part of change.parts) assets.push(...partAssets(part, tab));
         }
         at = upTo.at(-1)?.revision ?? at;
       }
-      // Own changes not yet accepted are applied on top, as the copy has them (CHANGE-LOG-003).
       for (const change of this.copy.pending) {
         if (!change.parts.some((p) => partOf(p) === tab)) continue;
         applyChange(change, scratch, { only: (e) => e === tab });
@@ -705,9 +741,11 @@ export class OpenWorkbook {
       free(engine);
       throw error;
     }
-    // No wait since the last check: no change comes between.
     register(engine, {
-      history: (content.history ?? []) as HistoryEntry[],
+      history: cp.history,
+      versions: cp.versions ?? [],
+      fromBinary: Boolean(cp.manifest),
+      contentRevision,
       entries,
       assets,
       applied,
@@ -716,21 +754,23 @@ export class OpenWorkbook {
   }
 
   /**
-   * A document tab's engine at this copy's revision, which the copy then applies others'
-   * changes to (CHANGE-LOG-004): `attach` gives what it applies them to, the model by default.
-   * Undefined when the tab has no content.
+   * A document tab's engine at this copy's revision, hydrated directly from binary checkpoint
+   * when available (or JSON fallback).
    */
   async openDocument(
     tab: string,
     attach: (model: Document) => DocumentEngine = (model) => model,
   ): Promise<OpenedTab<Document> | undefined> {
     let opened: OpenedTab<Document> | undefined;
-    let initialJson = '';
+    let initialJson: string | undefined;
     await this.#open(
       tab,
-      // The bytes of its pictures, which another page may have added since this one loaded.
-      // Open without EditorView tracking while replaying log changes, then start the view once.
-      async ({ json }) => {
+      async (cp) => {
+        if (cp.manifest) {
+          if (cp.assetIds?.length) await loadPictureAssetIds(this.id, cp.assetIds);
+          return Document.fromCheckpoint(cp.manifest, cp.chunks ?? new Map());
+        }
+        const json = cp.json ?? '';
         initialJson = json;
         await loadPictureAssets(this.id, json);
         return Document.fromJson(json);
@@ -739,7 +779,9 @@ export class OpenWorkbook {
       (model) => model.free(),
       (engine, read) => {
         const hasPending = this.copy.pending.some((c) => c.parts.some((p) => partOf(p) === tab));
-        engine.openEditorView(read.applied === 0 && !hasPending ? initialJson : undefined);
+        engine.openEditorView(
+          read.applied === 0 && !hasPending && initialJson !== undefined ? initialJson : undefined,
+        );
         const applied = attach(engine);
         this.#documents.set(tab, applied);
         opened = {
@@ -755,9 +797,8 @@ export class OpenWorkbook {
   }
 
   /**
-   * As `openDocument`, for a canvas or HTML tab; its assets' bytes are read from the store.
-   * With `loading`, a video whose bytes the device does not have yet is opened loading
-   * (CANVAS-MODEL-002): the opener gives them with `fillAsset` once they come.
+   * As `openDocument`, for a canvas or HTML tab; hydrated directly from binary checkpoint when
+   * available, with asset bytes restored from `ASSETS`.
    */
   async openCanvas(
     tab: string,
@@ -767,13 +808,7 @@ export class OpenWorkbook {
     let opened: OpenedTab<Canvas> | undefined;
     await this.#open(
       tab,
-      async ({ json, assets }) => {
-        const later = loading ? videoAssets(json) : undefined;
-        const bytes = await readCanvasAssets({ id: tab, book: this.id, assets }, undefined, {
-          later,
-        });
-        return Canvas.fromJson(json, bytes, { loading });
-      },
+      (cp) => hydrateCanvas(this.id, tab, cp, { loading }),
       (canvas) => ({ document: () => undefined, canvas: (t) => (t === tab ? canvas : undefined) }),
       (canvas) => canvas.free(),
       (engine, read) => {
@@ -791,7 +826,7 @@ export class OpenWorkbook {
     return opened;
   }
 
-  /** As `openDocument`, for a slides tab; its assets' bytes are read from the store. */
+  /** As `openDocument`, for a slides tab; reads versions in the same IDB transaction. */
   async openSlides(
     tab: string,
     attach: (deck: Deck) => SlidesEngine = slidesEngine,
@@ -799,8 +834,21 @@ export class OpenWorkbook {
     let opened: OpenedTab<Deck> | undefined;
     await this.#open(
       tab,
-      async ({ json, assets }) =>
-        Deck.fromJson(json, await readCanvasAssets({ id: tab, book: this.id, assets })),
+      async (cp) => {
+        if (cp.manifest) {
+          if (cp.assets?.length) {
+            await loadPictureAssetIds(
+              this.id,
+              cp.assets.map((a) => a.asset),
+            );
+          }
+          return Deck.fromCheckpoint(cp.manifest, cp.chunks ?? new Map());
+        }
+        return Deck.fromJson(
+          cp.json ?? '',
+          await readCanvasAssets({ id: tab, book: this.id, assets: cp.assets ?? [] }),
+        );
+      },
       (deck) => ({
         document: () => undefined,
         canvas: () => undefined,
@@ -818,6 +866,7 @@ export class OpenWorkbook {
           },
         };
       },
+      { versions: true },
     );
     return opened;
   }
@@ -858,17 +907,23 @@ export class OpenWorkbook {
           if (!this.copy.saved) return;
           const revision = this.copy.revision;
           if (engine instanceof Canvas) {
-            const { json, assets } = await canvasContent(this.session, engine, known);
-            await this.session.foldTab(revision, tab, json, { assets });
+            const delta = engine.checkpointDirty();
+            const assets = await canvasAssets(this.session, engine, known);
+            await this.session.foldTabCheckpoint(revision, tab, 'canvas', delta, { assets });
           } else if (engine instanceof Deck) {
-            const { json, assets } = await slidesContent(this.session, engine, known);
-            await this.session.foldTab(revision, tab, json, { assets });
+            const delta = engine.checkpointDirty();
+            const assets = await slidesAssets(this.session, engine, known);
+            await this.session.foldTabCheckpoint(revision, tab, 'slides', delta, { assets });
           } else {
             const history = [...opened.entries, ...(entries.get(tab) ?? [])].reduce(
               withEdit,
               opened.history,
             );
-            await this.session.foldTab(revision, tab, engine.toJson(), { history });
+            const delta = engine.checkpointDirty();
+            await this.session.foldTabCheckpoint(revision, tab, 'document', delta, {
+              history,
+              assetIds: engine.assetIds(),
+            });
           }
         }
       } finally {
@@ -923,11 +978,19 @@ export class OpenWorkbook {
   }
 
   async #load(): Promise<LoadedGrids | undefined> {
-    const read = await this.session.grids();
-    if (!read) return undefined;
-    const model = Workbook.fromJson(read.record.content);
+    const cp = await this.session.checkpoint('sheets', { versions: true });
+    if (!cp) return undefined;
+    let model: Workbook;
+    if (cp.manifest) {
+      if (cp.assetIds?.length) await loadPictureAssetIds(this.id, cp.assetIds);
+      model = Workbook.fromCheckpoint(cp.manifest, cp.chunks ?? new Map());
+    } else {
+      const json = cp.json ?? '';
+      await loadPictureAssets(this.id, json);
+      model = Workbook.fromJson(json);
+    }
     const history: HistoryEntry[] = [];
-    let at = read.revision;
+    let at = cp.revision;
     try {
       while (at < this.copy.revision) {
         const after = await this.session.changesAfter(at);
@@ -951,8 +1014,10 @@ export class OpenWorkbook {
     this.#heal(model);
     return {
       model,
-      record: read.record,
-      history: [...history.toReversed(), ...(read.record.history ?? [])].slice(0, 100),
+      id: cp.id,
+      versions: cp.versions ?? [],
+      history: [...history.toReversed(), ...cp.history].slice(0, 100),
+      fromBinary: Boolean(cp.manifest),
     };
   }
 
@@ -1102,15 +1167,5 @@ export async function withWorkbook<T>(
     return await use(workbook);
   } finally {
     void release(book).catch(() => undefined);
-  }
-}
-
-/** The ids of a canvas file's video assets. */
-function videoAssets(json: string): Set<string> {
-  try {
-    const { assets } = JSON.parse(json) as { assets?: { id: string; mime: string }[] };
-    return new Set((assets ?? []).filter((a) => a.mime.startsWith('video/')).map((a) => a.id));
-  } catch {
-    return new Set();
   }
 }

@@ -4,7 +4,7 @@
 import { type Op, type Value, Workbook } from '@usual-office/core/sheets';
 
 import { readSheetZoom } from '../sheet/bottom/zoom.ts';
-import { valueInput } from '../sheet/clipboard.ts';
+import { valueInput } from '../sheet/valueInput.ts';
 import { readViewOptions } from '../sheet/viewOptions.ts';
 
 type Place = { sheet: string; row: number; col: number; value: Value };

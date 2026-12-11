@@ -1,5 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
-import { flushSync } from 'react-dom';
+import { startTransition, useEffect, useRef, useState } from 'react';
 
 import type { DocumentBook } from '../doc/DocumentBook.ts';
 import { setFocusView } from '../doc/focusView.ts';
@@ -16,15 +15,20 @@ import type { SheetBook } from '../sheet/SheetBook.ts';
 import {
   canvasKind,
   listBookFiles,
-  listFiles,
   openFile,
   recentWorkbooks,
   watchSaves,
-  workbookDocuments,
   type FileRecord,
+  type SaveNotice,
   type StoredDocument,
 } from '../storage.ts';
 import { acquire, type OpenWorkbook, release } from '../store/workbook.ts';
+import { EditorShellSkeleton } from '../ui/Skeleton.tsx';
+
+/** Content folds never change a workbook's tab list or metadata, so FilePage ignores them. */
+export function shouldReloadOnSaveNotice(book: string, notice: SaveNotice): boolean {
+  return notice.book === book && notice.content !== true;
+}
 
 type Address = { book: string; id?: string | undefined };
 type OpenDocument = { file: StoredDocument; book: DocumentBook };
@@ -107,11 +111,7 @@ export function FilePage({ book, id }: Address) {
         if (live && token === refreshId) navigate({ page: 'workspace' });
         return;
       }
-      const tabIds = wb.book.value.tabs.map((t) => t.id);
-      const files =
-        initial && (!id || tabIds.includes(id))
-          ? await listBookFiles(book, tabIds)
-          : workbookDocuments(await listFiles(), book);
+      const files = await listBookFiles(book);
       if (!live || token !== refreshId) return;
       const file = files.find((d) => d.id === id && !d.hidden);
       if (!file) {
@@ -124,16 +124,17 @@ export function FilePage({ book, id }: Address) {
         return;
       }
       const hasSheets = files.some((d) => d.sheet);
+      const isSheet = !!file.sheet;
       const isCanvas = canvasKind(file.kind);
       const isSlides = file.kind === 'slides';
-      const isDoc = !file.sheet && !isCanvas && !isSlides;
+      const isDoc = !isSheet && !isCanvas && !isSlides;
       const screenReady = loadDocumentScreen();
-      // Load the needed editor chunk in parallel with opening grids/doc models.
-      const sheetReady = hasSheets ? loadSheetChunk() : undefined;
+      // Only load SheetChunk + wb.loadGrids() when the active tab is a sheet; other tab kinds
+      // hydrate sheets lazily on demand.
+      const sheetReady = isSheet ? loadSheetChunk() : undefined;
       const canvasReady = isCanvas ? loadCanvasChunk() : isSlides ? loadSlidesChunk() : undefined;
       const docReady = isDoc ? loadDocChunk() : undefined;
-      // The grids follow the log by themselves; they are opened once, when there are sheets.
-      if (hasSheets && !grids.current) {
+      if (isSheet && !grids.current) {
         const [loaded, sheetChunk] = await Promise.all([wb.loadGrids(), sheetReady]);
         if (!live) return;
         if (loaded && sheetChunk && !grids.current) {
@@ -150,8 +151,7 @@ export function FilePage({ book, id }: Address) {
         await wb.recover().catch(() => undefined);
         if (!live || token !== refreshId) return;
       }
-      const openedFile = initial ? await openFile(book, file.id) : file;
-      if (!live || token !== refreshId || !openedFile) return;
+      const openedFile: StoredDocument = initial ? { ...file, lastOpenedAt: Date.now() } : file;
       const previous = active.current;
       const replace = isDoc && previous?.file.id !== file.id;
       const docChunk = docReady ? await docReady : undefined;
@@ -173,22 +173,29 @@ export function FilePage({ book, id }: Address) {
         focus instanceof HTMLElement && focus !== openingFocus && focus.closest('.doc-tabs')
           ? focus
           : undefined;
-      flushSync(() => {
-        if (model && docChunk) {
-          docChunk.resetDocView(!!previous);
-          docChunk.resetFind();
-          docChunk.resetDocumentHosts(!!previous);
-          active.current = { file: openedFile, book: model };
-        } else if (initial && previous?.file.id === file.id)
-          active.current = { ...previous, file: openedFile };
+      if (model && docChunk) {
+        docChunk.resetDocView(!!previous);
+        docChunk.resetFind();
+        docChunk.resetDocumentHosts(!!previous);
+        active.current = { file: openedFile, book: model };
+      } else if (initial && previous?.file.id === file.id) {
+        active.current = { ...previous, file: openedFile };
+      }
+      showingSheet.current = isSheet;
+      startTransition(() => {
         setHandles({
           document: active.current,
           grids: hasSheets ? grids.current : undefined,
         });
-        showingSheet.current = !!file.sheet;
         setOpened(openedFile);
         setDocs(files);
       });
+      // Defer lightweight `lastOpenedAt` metadata bump non-blocking after paint.
+      if (initial) {
+        const bump = () => void openFile(book, file.id).catch(() => undefined);
+        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(bump);
+        else setTimeout(bump, 0);
+      }
       if (replace && tabFocus?.isConnected) tabFocus.focus({ preventScroll: true });
       if (replace) void previous?.book.close().catch(() => undefined);
       if (!hasSheets && grids.current) {
@@ -203,7 +210,7 @@ export function FilePage({ book, id }: Address) {
     };
     void reload(true).catch(fail);
     const stop = watchSaves((n) => {
-      if (n.book === book && live) void reload(false).catch(fail);
+      if (shouldReloadOnSaveNotice(book, n) && live) void reload(false).catch(fail);
     });
     return () => {
       live = false;
@@ -217,7 +224,7 @@ export function FilePage({ book, id }: Address) {
         <a href="#/">Back to the workspace</a>
       </main>
     );
-  if (!opened || !screenMod) return null;
+  if (!opened || !screenMod) return <EditorShellSkeleton />;
   const Screen = screenMod;
   const immediate =
     handles.grids &&

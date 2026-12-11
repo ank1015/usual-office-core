@@ -16,10 +16,21 @@ export default defineConfig({
       registerType: 'autoUpdate',
       workbox: {
         globPatterns: ['**/*.{js,css,html,wasm,svg,png,woff,woff2,webmanifest}'],
-        globIgnores: ['harness/**'],
+        globIgnores: ['harness/**', '**/usual_wasm_io_bg*.wasm', '**/spelling-*.js'],
         // The browser suite runs offline against the dev engine, including its function names.
         maximumFileSizeToCacheInBytes: 32 * 1024 * 1024,
         navigateFallback: 'index.html',
+        runtimeCaching: [
+          {
+            urlPattern: /\/assets\/(?:usual_wasm_io_bg.*\.wasm|spelling-.*\.js)$/,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'usual-office-on-demand',
+              expiration: { maxEntries: 16 },
+              cacheableResponse: { statuses: [0, 200] },
+            },
+          },
+        ],
       },
       manifest: {
         name: 'Usual Office',

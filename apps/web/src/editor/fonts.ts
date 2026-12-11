@@ -24,10 +24,10 @@ export function fontStack(family: string) {
 }
 
 export function documentFontRequests(families: Iterable<string>) {
-  const local = new Set(installedFonts().map((f) => f.toLowerCase()));
+  scheduleFontProbe();
   return Array.from(families, (family) => {
     const key = family.toLowerCase();
-    return local.has(key) ? family : (substitutes[key]?.[0] ?? family);
+    return isFontInstalled(family) ? family : (substitutes[key]?.[0] ?? family);
   });
 }
 
@@ -36,6 +36,7 @@ export function wordFontWeight(family: string, bold?: boolean) {
 }
 
 const BUNDLED_FONTS = ['Calibri', 'Carlito', 'Inter', 'Segoe UI', 'Selawik'];
+const BUNDLED_LOWER = new Set(BUNDLED_FONTS.map((f) => f.toLowerCase()));
 const COMMON_FONTS = [
   'American Typewriter',
   'Andale Mono',
@@ -101,29 +102,66 @@ const COMMON_FONTS = [
   'Verdana',
 ];
 
+const SAMPLE = 'Wmwii0123569@%&';
+const FALLBACKS = ['monospace', 'serif', 'sans-serif'] as const;
+
+let probeCtx: CanvasRenderingContext2D | null | undefined;
+let baseWidths: number[] | undefined;
+const probed = new Map<string, boolean>();
 let available: string[] | undefined;
+let probeScheduled = false;
+
+function measureWidth(family: string): number {
+  if (probeCtx === undefined) {
+    probeCtx =
+      typeof document !== 'undefined' ? document.createElement('canvas').getContext('2d') : null;
+  }
+  if (!probeCtx) return 0;
+  probeCtx.font = `48px ${family}`;
+  return probeCtx.measureText(SAMPLE).width;
+}
+
+function fallbackBaseWidths(): number[] {
+  return (baseWidths ??= FALLBACKS.map(measureWidth));
+}
+
+/** Fast, cached single-family availability check (avoids probing all 68 fonts on document open). */
+export function isFontInstalled(family: string): boolean {
+  const key = family.toLowerCase();
+  if (BUNDLED_LOWER.has(key)) return true;
+  const cached = probed.get(key);
+  if (cached !== undefined) return cached;
+  if (typeof document === 'undefined') return false;
+  const name = JSON.stringify(family);
+  const base = fallbackBaseWidths();
+  const present =
+    document.fonts.check(`48px ${name}`, SAMPLE) &&
+    FALLBACKS.some((fallback, i) => measureWidth(`${name}, ${fallback}`) !== base[i]);
+  probed.set(key, present);
+  return present;
+}
+
+function warmInstalledFonts(): void {
+  void installedFonts();
+}
+
+/** Schedules the full 68-family font scan during browser idle so initial document open never stalls. */
+export function scheduleFontProbe(): void {
+  if (available || probeScheduled || typeof window === 'undefined') return;
+  probeScheduled = true;
+  if (typeof requestIdleCallback === 'function') {
+    requestIdleCallback(warmInstalledFonts, { timeout: 2000 });
+  } else {
+    setTimeout(warmInstalledFonts, 200);
+  }
+}
+
 export function installedFonts(): string[] {
   if (available) return available;
-  const canvas = document.createElement('canvas').getContext('2d');
-  const sample = 'Wmwii0123569@%&';
-  const widths = (family: string) => {
-    if (!canvas) return 0;
-    canvas.font = `48px ${family}`;
-    return canvas.measureText(sample).width;
-  };
-  const fallbacks = ['monospace', 'serif', 'sans-serif'];
-  const base = fallbacks.map(widths);
-  const local = COMMON_FONTS.filter((font) => {
-    const name = JSON.stringify(font);
-    // check() can also be true for a missing font. Test whether it changes fallback metrics.
-    return (
-      document.fonts.check(`48px ${name}`, sample) &&
-      fallbacks.some((fallback, i) => widths(`${name}, ${fallback}`) !== base[i])
-    );
-  });
+  const local = COMMON_FONTS.filter((font) => isFontInstalled(font));
   return (available = [...BUNDLED_FONTS, ...local].toSorted((a, b) => a.localeCompare(b)));
 }
 
 export function isBundledFont(family: string) {
-  return family === 'calibri light' || BUNDLED_FONTS.some((name) => name.toLowerCase() === family);
+  return family === 'calibri light' || BUNDLED_LOWER.has(family);
 }
