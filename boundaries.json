@@ -21,7 +21,7 @@
     },
     "usual-docs": {
       "workspace": ["usual-base", "usual-ooxml"],
-      "external": ["serde", "serde_json", "tsify", "wasm-bindgen"]
+      "external": ["serde", "serde_json", "tsify", "wasm-bindgen", "schemars"]
     },
     "usual-wasm": {
       "workspace": [
@@ -44,7 +44,7 @@
     },
     "usual-canvas": {
       "workspace": ["usual-base"],
-      "external": ["serde", "serde_json", "tsify", "wasm-bindgen"]
+      "external": ["serde", "serde_json", "tsify", "wasm-bindgen", "schemars"]
     },
     "usual-book": {
       "workspace": ["usual-base", "usual-docs", "usual-sheets", "usual-canvas", "usual-slides"],

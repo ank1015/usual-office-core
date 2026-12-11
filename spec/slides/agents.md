@@ -115,8 +115,8 @@ with `invalid_value` and the position of the fault.
 
 ### SLIDES-AGENT-008: The operation schema
 
-`packages/core/schema/slides-op.schema.json` is a JSON schema of every operation, generated from
-the engine's types, as `sheet-op.schema.json` is. Each operation has a description and an
+`contracts/ops/slides.op.schema.json` is a JSON schema of every operation, generated from the
+engine's types, as `contracts/ops/sheets.op.schema.json` is. Each operation has a description and an
 example. A test checks that every example applies to a new deck, or to the fixture it names.
 
 **Acceptance:**

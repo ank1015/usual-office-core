@@ -12,6 +12,7 @@ use super::error::Issue;
 /// An element named by id (`e12`), or, within a batch, the element the batch created `n`-th.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(untagged)]
 pub enum ElementRef {
     Id(String),
@@ -81,6 +82,7 @@ impl From<String> for ElementRef {
 /// Where a place is, relative to its element.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum PlaceKind {
     Before,
@@ -92,6 +94,7 @@ pub enum PlaceKind {
 /// `{ element, place }`: a sibling place (`before`, `after`) or a child place (`first`, `last`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Place {
     pub element: ElementRef,
     pub place: PlaceKind,
@@ -100,6 +103,7 @@ pub struct Place {
 /// How new elements' HTML `id` attributes are treated (CANVAS-EL-029).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum RenameIds {
     None,
@@ -110,6 +114,7 @@ pub enum RenameIds {
 /// `reorderElements`' moves (CANVAS-EL-023).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum Restack {
     Forward,
@@ -121,6 +126,7 @@ pub enum Restack {
 /// The three forms of a frame's HTML (CANVAS-EL-008 to -010).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum Form {
     #[default]
@@ -140,6 +146,21 @@ impl<V: Serialize> Serialize for OrderedMap<V> {
             map.serialize_entry(k, v)?;
         }
         map.end()
+    }
+}
+
+#[cfg(feature = "schema")]
+impl<V: schemars::JsonSchema> schemars::JsonSchema for OrderedMap<V> {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        format!("OrderedMap_{}", V::schema_name()).into()
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        <std::collections::BTreeMap<String, V>>::json_schema(generator)
     }
 }
 
@@ -167,6 +188,7 @@ impl<'de, V: Deserialize<'de>> Deserialize<'de> for OrderedMap<V> {
 /// source as it is when the edit applies) become `text`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct SourceEdit {
     pub offset: usize,
     pub length: usize,
@@ -177,6 +199,7 @@ pub struct SourceEdit {
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(test, derive(PartialEq))]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "type", rename_all = "camelCase")]
 #[allow(clippy::option_option)]
 pub enum ElementOp {
@@ -505,6 +528,7 @@ impl<'de> Deserialize<'de> for ElementOp {
 /// Where a region of a frame's source starts: at an edge of an element's tags.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum Edge {
     /// The start of its start tag.
@@ -521,6 +545,7 @@ pub enum Edge {
 /// inside its tags, else its parent; absent for the document).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Boundary {
     pub element: String,
     pub edge: Edge,
@@ -536,6 +561,7 @@ pub struct Boundary {
 /// ordered by where the parser made the elements.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct RegionGuard {
     pub at: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -556,6 +582,7 @@ pub struct RegionGuard {
 /// one to restore; `null` for absent).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct TagRestore {
     pub element: String,
     pub now: String,
@@ -566,6 +593,7 @@ pub struct TagRestore {
 /// An attribute of a [`TagRestore`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct AttrRestore {
     pub name: String,
     pub now: Option<String>,

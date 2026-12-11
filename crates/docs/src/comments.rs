@@ -8,6 +8,7 @@ use crate::{Comment, Document, Error};
 /// A comment thread on a text range. Its ID is its first message's.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CommentThread {
     pub id: String,

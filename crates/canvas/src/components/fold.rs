@@ -99,6 +99,7 @@ pub fn fold_main(
 /// Which parts a reset clears: all of the instance's state, or the named parts.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(untagged)]
 pub enum Reset {
     All(bool),

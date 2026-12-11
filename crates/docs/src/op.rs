@@ -3,6 +3,7 @@ use serde::{Deserialize, Deserializer, Serialize, de};
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -76,6 +77,7 @@ pub enum Op {
         #[serde(rename = "in", default, skip_serializing_if = "Option::is_none")]
         container: Option<String>,
         #[cfg_attr(feature = "tsify", tsify(type = "(DocBlock | Paragraph)[]"))]
+        #[cfg_attr(feature = "schema", schemars(with = "Vec<crate::schema::BlockInput>"))]
         paragraphs: Vec<crate::DocBlock>,
     },
     /// Takes paragraphs out of a document, which keeps at least one.
@@ -101,6 +103,7 @@ pub enum Op {
             feature = "tsify",
             tsify(type = "DocTable | Extract<DocBlock, { kind: 'table' }>")
         )]
+        #[cfg_attr(feature = "schema", schemars(with = "crate::schema::TableInput"))]
         table: Box<crate::DocTable>,
     },
     /// Inserts a band of rows at a zero-based row boundary.
@@ -221,6 +224,7 @@ pub enum Op {
     SetToc {
         #[serde(default, skip_serializing_if = "crate::Change::is_keep")]
         #[cfg_attr(feature = "tsify", tsify(optional, type = "TocOptions | null"))]
+        #[cfg_attr(feature = "schema", schemars(default))]
         options: crate::Change<Box<crate::TocOptions>>,
         toc: String,
         levels: u8,

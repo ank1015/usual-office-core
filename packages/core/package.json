@@ -16,8 +16,6 @@
     "./book": "./src/book.ts",
     "./backend": "./src/backend.ts",
     "./copy": "./src/copy.ts",
-    "./memoryBackend": "./src/memoryBackend.ts",
-    "./sheets/op.schema.json": "./schema/sheet-op.schema.json",
-    "./slides/op.schema.json": "./schema/slides-op.schema.json"
+    "./memoryBackend": "./src/memoryBackend.ts"
   }
 }

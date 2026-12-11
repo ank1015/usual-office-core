@@ -1,13 +1,13 @@
-//! The JSON Schemas of a spreadsheet operation, generated from the Rust types, are the
-//! ones `packages/core/schema/` keeps: they cannot drift. `UPDATE_SCHEMA=1 cargo test -p
-//! usual-sheets --test schema` writes them again after a change to the types (then `pnpm fix`
-//! formats them: they are compared as JSON, not as text).
+//! The JSON Schema of a spreadsheet operation, generated from the Rust types, is the one
+//! `contracts/ops/` keeps: it cannot drift. `UPDATE_SCHEMA=1 cargo test -p usual-sheets --test
+//! schema` writes it again after a change to the types (then `pnpm fix` formats it: it is
+//! compared as JSON, not as text).
 
 use std::path::PathBuf;
 
 fn kept(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../packages/core/schema")
+        .join("../../contracts/ops")
         .join(name)
 }
 
@@ -30,8 +30,8 @@ fn same(name: &str, schema: &schemars::Schema) {
 }
 
 #[test]
-fn the_kept_schemas_are_the_types() {
-    same("sheet-op.schema.json", &usual_sheets::schema::op());
+fn the_kept_schema_is_the_types() {
+    same("sheets.op.schema.json", &usual_sheets::schema::op());
 }
 
 #[test]

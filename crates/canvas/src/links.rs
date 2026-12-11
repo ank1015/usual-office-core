@@ -16,6 +16,7 @@ use crate::util::{check_id, check_name, same_name};
 /// A link an element shows (CANVAS-LINK-001), as a document's link object with `reference`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Link {
     pub id: String,
     pub reference: LinkReference,
@@ -44,6 +45,7 @@ impl Link {
 /// A named place on one element (CANVAS-LINK-006).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Anchor {
     pub id: String,
     pub name: String,

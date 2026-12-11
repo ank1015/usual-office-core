@@ -47,6 +47,33 @@ impl Serialize for LinkedBlock {
     }
 }
 
+#[cfg(feature = "schema")]
+impl schemars::JsonSchema for LinkedBlock {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "LinkedBlock".into()
+    }
+
+    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        // The wire form the `Deserialize` below reads.
+        #[derive(schemars::JsonSchema)]
+        #[allow(dead_code)]
+        struct LinkedBlock {
+            id: String,
+            link: LinkReference,
+            #[serde(default)]
+            cached: Option<LinkValue>,
+            checked: f64,
+            #[serde(default)]
+            error: Option<LinkError>,
+            #[serde(default)]
+            style: Option<String>,
+            #[serde(default)]
+            look: Option<u16>,
+        }
+        LinkedBlock::json_schema(generator)
+    }
+}
+
 impl<'de> Deserialize<'de> for LinkedBlock {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         #[derive(Deserialize)]
@@ -79,6 +106,7 @@ impl<'de> Deserialize<'de> for LinkedBlock {
 }
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(untagged)]
 pub enum LinkTarget {
     Object { object: crate::DocPlace },

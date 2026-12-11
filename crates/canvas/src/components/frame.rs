@@ -195,6 +195,7 @@ pub fn insert_instance(
 
 /// One change of `changeInstances` (CANVAS-COMP-021).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct InstanceChange {
     pub instance: String,

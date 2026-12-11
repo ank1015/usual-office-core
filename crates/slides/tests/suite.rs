@@ -1210,50 +1210,6 @@ fn agents_read_a_summary_an_outline_a_description_selections_and_the_design() {
     );
 }
 
-/// SLIDES-AGENT-008: `packages/core/schema/slides-op.schema.json` is the schema the types give
-/// (`UPDATE_SCHEMA=1 cargo test -p usual-slides --test suite schema` writes it again), every
-/// operation is in it, and every example applies.
-#[test]
-fn the_operation_schema_is_the_types_and_every_example_applies() {
-    let generated = usual_slides::schema::op();
-    let schema = serde_json::to_value(&generated).unwrap();
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../packages/core/schema/slides-op.schema.json");
-    if std::env::var_os("UPDATE_SCHEMA").is_some() {
-        std::fs::write(
-            &path,
-            serde_json::to_string_pretty(&generated).unwrap() + "\n",
-        )
-        .unwrap();
-    }
-    let kept: serde_json::Value = std::fs::read_to_string(&path)
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or_default();
-    assert!(
-        kept == schema,
-        "{} is not the schema the types give: run UPDATE_SCHEMA=1",
-        path.display()
-    );
-    let fixture = usual_slides::schema::fixture();
-    let mut failures = Vec::new();
-    for (kind, example) in usual_slides::schema::op_examples() {
-        let op: Result<usual_slides::ops::Op, _> = serde_json::from_value(example.clone());
-        match op {
-            Err(e) => failures.push(format!("{kind}: {e}")),
-            Ok(op) => {
-                if let Err(e) = fixture
-                    .clone()
-                    .apply(&[op], &usual_slides::ops::Context::default())
-                {
-                    failures.push(format!("{kind}: {e}"));
-                }
-            }
-        }
-    }
-    assert!(failures.is_empty(), "{}", failures.join("\n"));
-}
-
 #[test]
 fn the_editor_reads_a_slide_its_layouts_assets_and_adjust_handles() {
     use usual_slides::template::NewSize;
