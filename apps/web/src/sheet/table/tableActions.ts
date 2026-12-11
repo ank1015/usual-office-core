@@ -11,7 +11,7 @@ import {
   type TableView,
   toA1,
   translateFormula,
-  type Workbook,
+  type Sheets,
 } from '@usual-office/core/sheets';
 import { useMemo } from 'react';
 
@@ -34,7 +34,7 @@ import { anchorOf, openTablePopup } from './tableStore.ts';
 const EMPTY_TABLES: TableView[] = [];
 let tablesCache:
   | {
-      workbook: Workbook;
+      workbook: Sheets;
       sheet: string;
       tablesVersion: number;
       cellsVersion: number;
@@ -74,7 +74,7 @@ function tableHeaderTotalRanges(sheet: string, tables: readonly TableView[]) {
 }
 
 function cachedTables(
-  workbook: Workbook,
+  workbook: Sheets,
   sheet: string,
   tablesVersion: number,
   cellsVersion: number,
@@ -336,7 +336,7 @@ export const tableShortcuts: Shortcut[] = [
  * The ops of a change, with the growth of a table typed next to: what `apply` applies. Reads
  * the workbook only when a cell is typed next to a table.
  */
-export function growTables(workbook: Workbook, ops: Op[]): Op[] {
+export function growTables(workbook: Sheets, ops: Op[]): Op[] {
   const added = new Set(ops.flatMap((op) => (op.type === 'addSheet' ? [op.id] : [])));
   const tables = new Map<string, TableView[]>();
   const cells = new Map<string, Map<string, CellView>>();
@@ -382,7 +382,7 @@ export type TableExpansion = {
 
 /** Formulas that share one relative pattern can continue into an expanded data row. */
 export function continuingFormulas(
-  workbook: Workbook,
+  workbook: Sheets,
   sheet: string,
   row: number,
   except: number,
@@ -416,7 +416,7 @@ export function continuingFormulas(
 }
 
 /** Excel fills an empty data column after a formula is typed. The fill has its own undo step. */
-export function calculatedColumn(workbook: Workbook, entry: CellEntry): CellEntry[] {
+export function calculatedColumn(workbook: Sheets, entry: CellEntry): CellEntry[] {
   const { sheet, row, col, input } = entry;
   if (!input.startsWith('=')) return [];
   const table = tableAt(workbook.tables(sheet), row, col);

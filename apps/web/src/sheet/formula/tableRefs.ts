@@ -1,5 +1,5 @@
 // Table references as a formula being typed has them, read as the engine reads them
-// (`crates/core/src/formula/structured.rs`): `Table1` (its data), `Table1[Column]`,
+// (`crates/sheets/src/formula/structured.rs`): `Table1` (its data), `Table1[Column]`,
 // `Table1[[Col1]:[Col2]]`, `Table1[#All]`, `Table1[#Headers]`, `Table1[[#Headers],[Column]]`,
 // `Table1[@Column]` (the formula's own row) and `[@Column]` (in the formula's own table). Here
 // only to outline the cells they name and to suggest tables and columns; what they give is the

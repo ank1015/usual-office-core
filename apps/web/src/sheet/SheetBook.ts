@@ -1,6 +1,6 @@
 import type { Accepted } from '@usual-office/core/backend';
 import type { BookOp, Change, Part } from '@usual-office/core/book';
-import type { Op, Summary, Workbook } from '@usual-office/core/sheets';
+import type { Op, Summary, Sheets } from '@usual-office/core/sheets';
 import { saveSheetVersion, type HistoryEntry, type SheetVersion } from '../storage.ts';
 import { VERSION_MS } from '../store/local.ts';
 import {
@@ -38,7 +38,7 @@ export type GridsUndo = {
 
 /** The page's grids: every sheet tab's, kept by the workbook's log (spec/changes "The log"). */
 export class SheetBook {
-  readonly model: Workbook;
+  readonly model: Sheets;
   readonly id: string;
   readonly workbook: OpenWorkbook;
   private listeners = new Set<() => void>();

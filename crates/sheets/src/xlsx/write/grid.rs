@@ -1,6 +1,6 @@
 use super::{Catalog, Package, Relations, Xml, bit, drawing, objects, print, rules, styles::argb};
 use crate::{
-    CellRef, Error, Range, SheetLayout, Value, Workbook,
+    CellRef, Error, Range, SheetLayout, Sheets, Value,
     cell_store::CellVal,
     formula::Place,
     objects::value_text,
@@ -11,7 +11,7 @@ use crate::{
 use std::collections::{BTreeMap, BTreeSet};
 use usual_ooxml::xml::{REL, Writer};
 
-fn cell_style_index(book: &Workbook, sheet: &Sheet, at: CellRef, catalog: &mut Catalog) -> usize {
+fn cell_style_index(book: &Sheets, sheet: &Sheet, at: CellRef, catalog: &mut Catalog) -> usize {
     let style_id = sheet.formats.get(at).copied();
     if sheet.horizontal.is_empty() && sheet.vertical.is_empty() {
         return catalog.index_unbordered(style_id, &book.styles);
@@ -70,7 +70,7 @@ fn write_usize_buf(mut n: usize, buf: &mut [u8; 20]) -> &str {
 }
 
 pub(super) fn sheet(
-    book: &Workbook,
+    book: &Sheets,
     index: usize,
     package: &mut Package,
     rels: &mut Relations,
@@ -125,7 +125,7 @@ fn include_blank(extra: &mut BTreeSet<CellRef>, sheet: &Sheet, r: Range, omitted
 }
 fn cell(
     xml: &mut Writer,
-    book: &Workbook,
+    book: &Sheets,
     index: usize,
     at: CellRef,
     val: Option<CellVal>,
@@ -238,7 +238,7 @@ fn settings(xml: &mut Writer, sheet: &Sheet) {
 
 fn rows(
     xml: &mut Writer,
-    book: &Workbook,
+    book: &Sheets,
     index: usize,
     catalog: &mut Catalog,
     extra_cells: BTreeSet<CellRef>,
@@ -442,7 +442,7 @@ fn worksheet_dimensions(xml: &mut Writer, layout: &mut SheetLayout, digit: f64) 
 
 fn sheet_data(
     xml: &mut Writer,
-    book: &Workbook,
+    book: &Sheets,
     index: usize,
     catalog: &mut Catalog,
     omitted: &mut Omissions,

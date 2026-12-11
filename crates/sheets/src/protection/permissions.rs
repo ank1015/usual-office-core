@@ -1,5 +1,5 @@
 use super::AllowedAction as Action;
-use crate::{ClearMode, Error, MAX_COLS, MAX_ROWS, Op, PasteMode, Range, Workbook, sheet::Sheet};
+use crate::{ClearMode, Error, MAX_COLS, MAX_ROWS, Op, PasteMode, Range, Sheets, sheet::Sheet};
 
 fn cell(row: u32, col: u32) -> Range {
     Range {
@@ -10,7 +10,7 @@ fn cell(row: u32, col: u32) -> Range {
     }
 }
 
-impl Workbook {
+impl Sheets {
     /// Checks permissions only. Bounds, object identity and other edit invariants are
     /// validated when the operation is applied.
     /// # Errors

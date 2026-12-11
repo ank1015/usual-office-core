@@ -1,4 +1,4 @@
-//! Unified engine trait implemented by all Usual Office content engines (`Document`, `Workbook`,
+//! Unified engine trait implemented by all Usual Office content engines (`Document`, `Sheets`,
 //! `Canvas`, `Deck`).
 
 use std::collections::BTreeSet;

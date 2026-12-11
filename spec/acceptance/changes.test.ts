@@ -10,7 +10,7 @@ import {
   type Part,
 } from '../../packages/core/src/book.ts';
 import { CoreError, Document } from '../../packages/core/src/index.ts';
-import { Workbook } from '../../packages/core/src/sheets.ts';
+import { Sheets } from '../../packages/core/src/sheets.ts';
 
 const ana = { id: 'u1', kind: 'person', name: 'Ana' } as const;
 const time = { unixMs: 1_765_190_400_000, utcOffsetMinutes: 60 };
@@ -38,7 +38,7 @@ function workbook() {
     ],
   });
   const doc = Document.create();
-  const grids = Workbook.create();
+  const grids = Sheets.create();
   const holder: ChangeHolder = {
     book,
     document: (tab) => (tab === 'd1' ? doc : undefined),

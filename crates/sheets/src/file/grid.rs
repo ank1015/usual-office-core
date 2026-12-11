@@ -3,7 +3,7 @@ use crate::format::normalize_color;
 use crate::layout::AxisEdit;
 use crate::range::{Region, Regions};
 use crate::{
-    Border, BorderPatch, CellFormat, Change, Error, FormatPatch, Op, Range, SheetLayout, Workbook,
+    Border, BorderPatch, CellFormat, Change, Error, FormatPatch, Op, Range, SheetLayout, Sheets,
 };
 
 pub(super) struct Grid {
@@ -23,7 +23,7 @@ pub(super) struct Grid {
 /// `CellStore`, `StyleTable`, `Regions`, `merges`, and `Axis` structures without per-entry
 /// `apply_checked` + `as_written` rebuild overhead.
 pub(super) fn read_sheet(
-    workbook: &mut Workbook,
+    workbook: &mut Sheets,
     data: Grid,
     hidden: &mut Vec<String>,
 ) -> Result<(), Error> {
@@ -152,7 +152,7 @@ fn is_sorted_disjoint<T>(regions: &[Region<T>]) -> bool {
 }
 
 fn read_formats(
-    workbook: &mut Workbook,
+    workbook: &mut Sheets,
     index: usize,
     bounds: Range,
     formats: Vec<Region<CellFormat>>,
@@ -196,7 +196,7 @@ fn read_formats(
 }
 
 fn read_border_regions(
-    workbook: &mut Workbook,
+    workbook: &mut Sheets,
     index: usize,
     id: &str,
     bounds: Range,
@@ -308,7 +308,7 @@ fn read_layout(sheet: &mut crate::sheet::Sheet, layout: SheetLayout) -> Result<(
 }
 
 fn read_lines(
-    workbook: &mut Workbook,
+    workbook: &mut Sheets,
     id: &str,
     region: Region<Border>,
     vertical: bool,

@@ -28,7 +28,7 @@ pub enum Part {
     Document {
         tab: String,
         #[cfg_attr(feature = "tsify", tsify(type = "Op[]"))]
-        ops: Vec<usual_core::Op>,
+        ops: Vec<usual_docs::Op>,
     },
     Sheets {
         #[cfg_attr(feature = "tsify", tsify(type = "SheetOp[]"))]
@@ -79,7 +79,7 @@ impl Part {
                 obj,
                 Self,
                 deny("kind"),
-                { req "tab" => tab: String, req "ops" => ops: Vec<usual_core::Op> },
+                { req "tab" => tab: String, req "ops" => ops: Vec<usual_docs::Op> },
                 Self::Document { tab, ops }
             ),
             "sheets" => usual_base::de_map!(

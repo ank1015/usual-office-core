@@ -5,7 +5,7 @@ mod sha512;
 
 use crate::insert::base64;
 use crate::sheet::Sheet;
-use crate::{Error, Range, Workbook};
+use crate::{Error, Range, Sheets};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -182,7 +182,7 @@ impl Protection {
 /// What the person or agent applying changes has unlocked: the workbook's structure, and
 /// protected sheets and ranges, each by its password (CHANGE-SAME-003). It belongs to them, not
 /// to the workbook: whoever holds a workbook keeps one for each author and gives it with their
-/// changes ([`Workbook::swap_access`]). A workbook's file never carries it. Each unlock keeps the
+/// changes ([`Sheets::swap_access`]). A workbook's file never carries it. Each unlock keeps the
 /// protection it was given under, so it lapses when anyone changes that protection. It holds
 /// nothing else: a reverse is checked by what it puts back (CHANGE-ENV-003), so every copy
 /// accepts or refuses it alike.
@@ -224,7 +224,7 @@ impl Access {
     }
 }
 
-impl Workbook {
+impl Sheets {
     /// Gives the workbook the access of whoever applies the next changes, and gives back the
     /// one it had (CHANGE-SAME-003). A new workbook, and one read from a file, has an empty one.
     pub fn swap_access(&mut self, access: Access) -> Access {

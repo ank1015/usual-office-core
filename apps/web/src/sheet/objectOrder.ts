@@ -1,4 +1,4 @@
-// A sheet's one stack of floating objects, as the engine keeps it (`Workbook::object_order`,
+// A sheet's one stack of floating objects, as the engine keeps it (`Sheets::object_order`,
 // SHEETS-OBJECTS-005): charts and drawings by their `z`, charts under drawings where `z` is the
 // same (a workbook from before the shared order), each in its list's order. The grid draws
 // them so: each frame's z-index is its `z`, the charts before the drawings and each kind in its

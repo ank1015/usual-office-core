@@ -2,7 +2,7 @@
 // reference to it, read from a workbook's engine, the page's own or one read from storage.
 
 import type { LinkReference } from '@usual-office/core';
-import { fromA1, toA1, type Range, type Workbook } from '@usual-office/core/sheets';
+import { fromA1, toA1, type Range, type Sheets } from '@usual-office/core/sheets';
 import type { Place, Resolution } from './sources.ts';
 
 /** A sheet tab of the workbook: its record's ID (a reference's `part`), name and sheet ID. */
@@ -48,7 +48,7 @@ export function parseSheetAddress(text: string) {
 }
 
 /** The Sheet Tables and visible names of a sheet a document can link to, in order. */
-export function sheetPlaces(workbook: Workbook, tab: SheetTab): Place[] {
+export function sheetPlaces(workbook: Sheets, tab: SheetTab): Place[] {
   return workbook
     .linkSources(tab.sheet)
     .map((s) => ({ id: s.id, name: s.name, kind: s.kind === 'Table' ? 'Table' : 'Name' }));
@@ -59,7 +59,7 @@ export function sheetPlaces(workbook: Workbook, tab: SheetTab): Place[] {
  * for a Sheet Table or a visible name, and for a hidden `_Link` name or an address the cells,
  * `Summary!B4:D20`.
  */
-function sheetShown(workbook: Workbook, tab: SheetTab, at: LinkReference['at']) {
+function sheetShown(workbook: Sheets, tab: SheetTab, at: LinkReference['at']) {
   if ('range' in at) return partName(tab.name) + '!' + at.range;
   const named = workbook.linkSources(tab.sheet).find((s) => s.id === at.anchor);
   if (named) return partName(tab.name) + '#' + named.name;
@@ -68,7 +68,7 @@ function sheetShown(workbook: Workbook, tab: SheetTab, at: LinkReference['at']) 
 }
 
 /** A reference into a sheet, resolved against a workbook (LINK-VALUE-003). */
-export function resolveSheet(workbook: Workbook, tab: SheetTab, ref: LinkReference): Resolution {
+export function resolveSheet(workbook: Sheets, tab: SheetTab, ref: LinkReference): Resolution {
   try {
     const value = workbook.linkValue(tab.sheet, ref.at);
     const shown = sheetShown(workbook, tab, ref.at);

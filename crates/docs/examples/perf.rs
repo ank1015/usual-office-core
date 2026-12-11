@@ -8,7 +8,7 @@ use std::{
     path::PathBuf,
     time::{Duration, Instant},
 };
-use usual_core::{DocPlace, DocRange, Document, Op, Suggestion, doc_from_docx};
+use usual_docs::{DocPlace, DocRange, Document, Op, Suggestion, doc_from_docx};
 
 fn median<T>(name: &str, mut f: impl FnMut() -> T) {
     let mut times = Vec::new();

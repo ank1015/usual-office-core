@@ -4,7 +4,7 @@ import type {
   PrintPage as Plan,
   Range,
   SheetLayout,
-  Workbook,
+  Sheets,
 } from '@usual-office/core/sheets';
 // What is printed, cut into pages: the cells to print, at what scale, which rows and columns
 // fall on each page. Sizes are CSS pixels (96 to the inch), as the grid's.
@@ -78,7 +78,7 @@ export type Page = {
 
 export const placeKey = (row: number, col: number) => `${row}:${col}`;
 
-export function readSheet(workbook: Workbook, id: string, name: string): SheetData {
+export function readSheet(workbook: Sheets, id: string, name: string): SheetData {
   return {
     name,
     layout: workbook.layout(id),
@@ -263,7 +263,7 @@ export type PlannedPage = {
 
 /** The engine's planned pages with the cells each draws, a sheet read once (`names` names it). */
 export function plannedPages(
-  workbook: Workbook,
+  workbook: Sheets,
   planned: readonly Plan[],
   names: (sheet: string) => string,
 ): PlannedPage[] {

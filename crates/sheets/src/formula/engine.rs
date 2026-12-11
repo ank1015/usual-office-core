@@ -3113,7 +3113,7 @@ impl Formulas {
     }
 
     /// Previews the value of a proposed single-cell edit at `place` and any downstream
-    /// dependent formulas without cloning `Workbook`.
+    /// dependent formulas without cloning `Sheets`.
     pub(crate) fn preview_cell_overrides(
         &self,
         sheets: &[Sheet],
@@ -3748,11 +3748,11 @@ impl Formula {
 
 #[cfg(test)]
 mod tests {
-    use crate::{Op, Value, Workbook};
+    use crate::{Op, Sheets, Value};
 
     #[test]
     fn template_pool_deduplicates_dragged_formulas_and_early_cutoff_diamond() {
-        let mut book = Workbook::new();
+        let mut book = Sheets::new();
         let mut ops = Vec::new();
         ops.push(Op::SetCell {
             sheet: "sheet-1".into(),

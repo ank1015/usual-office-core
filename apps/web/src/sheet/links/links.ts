@@ -1,6 +1,6 @@
 // The open sheet's links, and opening one. Insert › Link's dialog (`InsertLink.tsx`) makes them.
 
-import { type Op, type Range, type Workbook } from '@usual-office/core/sheets';
+import { type Op, type Range, type Sheets } from '@usual-office/core/sheets';
 import { cellKey, type Editor, useEditor } from '../editor.tsx';
 import { contains, type Selection, sameRange } from '../gridSelection.ts';
 import { hrefOf, resolvePlace, typedLink } from './linkUrl.ts';
@@ -10,7 +10,7 @@ type Cell = { sheet: string; row: number; col: number };
 const EMPTY_LINKS = new Map<string, string>();
 // The links of one sheet as of one change, kept for the panes that draw it.
 let cache:
-  { workbook: Workbook; sheet: string; version: number; links: Map<string, string> } | undefined;
+  { workbook: Sheets; sheet: string; version: number; links: Map<string, string> } | undefined;
 
 /** A sheet's links, by `row:col`. */
 export function linksOf(

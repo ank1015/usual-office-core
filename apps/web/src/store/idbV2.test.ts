@@ -1,7 +1,7 @@
 import { addAsset, assetBytes, bodyParagraphs, Document } from '@usual-office/core';
 import type { Accepted, CommitResult } from '@usual-office/core/backend';
 import { Canvas } from '@usual-office/core/canvas';
-import { Workbook } from '@usual-office/core/sheets';
+import { Sheets } from '@usual-office/core/sheets';
 import { Deck } from '@usual-office/core/slides';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
@@ -520,7 +520,7 @@ describe('IndexedDB v2 chunked binary checkpoints & FilePage notice filtering', 
 
   test('Sheets folds incremental dirty binary checkpoints and separates versions into `versions` store', async () => {
     using doc = Document.create();
-    using grids = Workbook.create();
+    using grids = Sheets.create();
     const tab = await createSheetWorkbook(doc.toJson(), 'Budget', grids);
     const sheetId = tab.sheet;
     if (!sheetId) throw new Error('Expected sheetId');
@@ -631,7 +631,7 @@ describe('IndexedDB v2 chunked binary checkpoints & FilePage notice filtering', 
     srcDoc.apply({ type: 'insertText', paragraph: p0, at: 0, text: 'Binary DO snapshot' });
     const docDelta = srcDoc.checkpointFull();
 
-    using srcWb = Workbook.create();
+    using srcWb = Sheets.create();
     const s0 = srcWb.sheets()[0]?.id;
     if (!s0) throw new Error('expected first sheet');
     srcWb.apply({ type: 'setCell', sheet: s0, row: 0, col: 0, input: '777' });

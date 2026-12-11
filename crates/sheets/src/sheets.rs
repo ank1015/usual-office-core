@@ -16,9 +16,11 @@ use crate::{
     NumberFormat, NumberFormatKind, Op, Range, SheetLayout, Value, numfmt,
 };
 
-/// A workbook. It always has at least one visible sheet.
+/// The spreadsheet engine: every grid of a workbook, with one dependency graph for the
+/// formulas between them. It always has at least one visible sheet.
 #[derive(Debug, Clone)]
-pub struct Workbook {
+#[allow(clippy::struct_field_names)] // `sheets.sheets`: the engine and its grids.
+pub struct Sheets {
     pub(crate) sheets: Vec<Sheet>,
     pub(crate) styles: StyleTable,
     pub(crate) formulas: Formulas,
@@ -39,7 +41,7 @@ pub struct Workbook {
     pub(crate) manifest_dirty: bool,
 }
 
-impl PartialEq for Workbook {
+impl PartialEq for Sheets {
     fn eq(&self, other: &Self) -> bool {
         self.sheets.len() == other.sheets.len()
             && self
@@ -120,13 +122,13 @@ const MAX_CHANGE_ID_LEN: usize = 64;
 /// Excel's limit, so that every workbook can be saved as one.
 const MAX_SHEET_NAME_LEN: usize = 31;
 
-impl Default for Workbook {
+impl Default for Sheets {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl Workbook {
+impl Sheets {
     /// A new workbook, with one empty sheet.
     pub fn new() -> Self {
         Self {
@@ -177,7 +179,7 @@ impl Workbook {
     /// Applies an operation. Refused, it changes nothing.
     ///
     /// Applied so, without a change's ID, it moves the random numbers on for this copy alone:
-    /// apply changes another copy must agree with by [`Workbook::apply_change`].
+    /// apply changes another copy must agree with by [`Sheets::apply_change`].
     ///
     /// # Errors
     ///
@@ -186,7 +188,7 @@ impl Workbook {
         self.unnamed(|book| book.apply_checked(op))
     }
 
-    /// Applies an operation, as [`Workbook::apply`] does, as part of what is being applied: a
+    /// Applies an operation, as [`Sheets::apply`] does, as part of what is being applied: a
     /// file read, or an operation made of others. The random numbers start where they did.
     pub(crate) fn apply_checked(&mut self, op: Op) -> Result<(), Error> {
         #[cfg(feature = "verify-reverse")]
@@ -198,7 +200,7 @@ impl Workbook {
         Ok(())
     }
 
-    /// Applies an operation, as [`Workbook::apply`] does: what everything inside the engine
+    /// Applies an operation, as [`Sheets::apply`] does: what everything inside the engine
     /// calls.
     pub(crate) fn apply_op(&mut self, op: Op) -> Result<(), Error> {
         let layout_changed = matches!(
@@ -866,7 +868,7 @@ impl Workbook {
         })
     }
 
-    /// Applies an operation at a time: as [`Workbook::apply`], the formulas it works out seeing
+    /// Applies an operation at a time: as [`Sheets::apply`], the formulas it works out seeing
     /// this time in `TODAY` and `NOW`, and a date typed without a year taking its year.
     /// Refused, it changes nothing, the clock included.
     ///
@@ -920,8 +922,8 @@ impl Workbook {
         })
     }
 
-    /// Applies a change, as [`Workbook::apply_change`] does, and summarizes it, as
-    /// [`Workbook::apply_ops_summarized`] does.
+    /// Applies a change, as [`Sheets::apply_change`] does, and summarizes it, as
+    /// [`Sheets::apply_ops_summarized`] does.
     ///
     /// # Errors
     ///
@@ -937,7 +939,7 @@ impl Workbook {
         self.in_change(clock, id, |book| book.summarized(ops, undo))
     }
 
-    /// The ID of the latest change applied ([`Workbook::apply_change`]), which random numbers
+    /// The ID of the latest change applied ([`Sheets::apply_change`]), which random numbers
     /// start from. `None` for a workbook no change was applied to.
     pub fn last_change(&self) -> Option<&str> {
         self.formulas.last_change()
@@ -1050,7 +1052,7 @@ impl Workbook {
     /// has changed, the formulas that use `TODAY`, `NOW` and random numbers are worked out
     /// again, as Sheets does when a day begins. Otherwise nothing is worked out, so that it is
     /// cheap. Says whether the date changed, and so what the workbook shows may have (the
-    /// filters by date relative to today, too). As [`Workbook::set_clock`], it changes only
+    /// filters by date relative to today, too). As [`Sheets::set_clock`], it changes only
     /// what this copy shows: never the file, and never the random numbers.
     pub fn tick(&mut self, clock: Clock) -> bool {
         let changed = self.formulas.tick(&self.sheets, clock);
@@ -1138,7 +1140,7 @@ impl Workbook {
     }
 
     /// The formatted cells, as rectangles with the same format: formatting a whole column is
-    /// one. Read this rather than [`Workbook::formats`], which lists each cell.
+    /// one. Read this rather than [`Sheets::formats`], which lists each cell.
     ///
     /// # Errors
     ///
@@ -1156,7 +1158,7 @@ impl Workbook {
     }
 
     /// The border lines, as rectangles with the same line. Read this rather than
-    /// [`Workbook::borders`], which lists each edge.
+    /// [`Sheets::borders`], which lists each edge.
     ///
     /// # Errors
     ///
@@ -1350,7 +1352,7 @@ pub(crate) fn check_sheet_id(id: &str) -> Result<(), Error> {
     Ok(())
 }
 
-impl usual_base::Engine for Workbook {
+impl usual_base::Engine for Sheets {
     fn apply_raw_json(
         &mut self,
         ops_json: &str,
@@ -1379,6 +1381,6 @@ impl usual_base::Engine for Workbook {
     }
 
     fn asset_ids(&self) -> std::collections::BTreeSet<String> {
-        Workbook::asset_ids(self)
+        Sheets::asset_ids(self)
     }
 }

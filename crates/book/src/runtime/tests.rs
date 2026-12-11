@@ -70,8 +70,8 @@ fn minimal_deck() -> usual_slides::Deck {
 
 fn full_runtime() -> WorkbookRuntime {
     let mut rt = WorkbookRuntime::new(sample_book());
-    rt.mount_doc("d1", usual_core::Document::default());
-    rt.mount_sheets(usual_sheets::Workbook::new());
+    rt.mount_doc("d1", usual_docs::Document::default());
+    rt.mount_sheets(usual_sheets::Sheets::new());
     rt.mount_canvas("c1", usual_canvas::Canvas::new());
     rt.mount_slides("sl1", minimal_deck());
     rt
@@ -260,8 +260,8 @@ fn lazy_mount_unmount_evict_and_partial_replay() {
     assert_eq!(rt.book().tab("s1").unwrap().name, "Plan");
 
     // Mount and evict unlisted tabs.
-    rt.mount_doc("d1", usual_core::Document::default());
-    rt.mount_doc("stale-tab", usual_core::Document::default());
+    rt.mount_doc("d1", usual_docs::Document::default());
+    rt.mount_doc("stale-tab", usual_docs::Document::default());
     assert!(rt.is_mounted("d1"));
     assert!(rt.is_mounted("stale-tab"));
     assert_eq!(rt.evict_unlisted_tabs(), 1);
@@ -366,7 +366,7 @@ fn workbook_scoped_assets_and_eviction() {
             sheet: None,
         }],
     ));
-    rt.mount_doc("d1", usual_core::Document::default());
+    rt.mount_doc("d1", usual_docs::Document::default());
     let used_id = rt
         .add_validated_asset(PNG_1X1, Some("png"))
         .expect("valid png");

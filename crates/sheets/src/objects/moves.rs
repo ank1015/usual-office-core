@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use super::table::Table;
 use super::{Chart, DataRange, Objects, derive_id};
 use crate::structure::{Move, Shift};
-use crate::{CellRef, Error, MAX_COLS, MAX_ROWS, Range, Workbook};
+use crate::{CellRef, Error, MAX_COLS, MAX_ROWS, Range, Sheets};
 
 /// Where a range goes in a structural change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -282,7 +282,7 @@ fn moved_table(change: Move, table: &Table) -> Result<Option<Table>, Error> {
     Ok(Some(moved))
 }
 
-impl Workbook {
+impl Sheets {
     /// Moves the data ranges, in every sheet's charts, that are on the sheet `id`.
     pub(crate) fn move_chart_ranges(&mut self, id: &str, change: Move) {
         self.edit_chart_ranges(id, |range| moved_or_gone(change, range));
@@ -385,7 +385,7 @@ impl Workbook {
 }
 
 fn copy_table_name(
-    workbook: &Workbook,
+    workbook: &Sheets,
     source: &crate::sheet::Sheet,
     original: &str,
     names: &BTreeSet<String>,

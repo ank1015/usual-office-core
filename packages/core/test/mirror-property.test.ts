@@ -20,7 +20,7 @@ loadCoreNode();
 
 const fixture = (name: string) =>
   docFromDocx(
-    readFileSync(new URL(`../../../crates/core/tests/fixtures/${name}`, import.meta.url)),
+    readFileSync(new URL(`../../../crates/docs/tests/fixtures/${name}`, import.meta.url)),
   );
 
 /** The long workload, with captions, a cross-reference, an equation and a numbered style. */

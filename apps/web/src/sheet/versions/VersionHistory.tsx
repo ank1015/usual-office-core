@@ -1,4 +1,4 @@
-import { Workbook } from '@usual-office/core/sheets';
+import { Sheets } from '@usual-office/core/sheets';
 import { useContext, useEffect, useState, useSyncExternalStore } from 'react';
 import type { SheetVersion } from '../../storage.ts';
 import { VersionContext } from './context.ts';
@@ -153,13 +153,13 @@ export function VersionBar({
 }
 
 export function VersionGrid({ version, sheet }: { version: SheetVersion; sheet: string }) {
-  const [book, setBook] = useState<Workbook>();
+  const [book, setBook] = useState<Sheets>();
   useEffect(() => {
     let live = true;
-    let model: Workbook | undefined;
+    let model: Sheets | undefined;
     queueMicrotask(() => {
       if (!live) return;
-      model = Workbook.fromJson(version.content);
+      model = Sheets.fromJson(version.content);
       setBook(model);
     });
     return () => {
@@ -169,7 +169,7 @@ export function VersionGrid({ version, sheet }: { version: SheetVersion; sheet: 
   }, [version]);
   return book ? <ReadOnly workbook={book} sheet={sheet} /> : null;
 }
-function ReadOnly({ workbook, sheet }: { workbook: Workbook; sheet: string }) {
+function ReadOnly({ workbook, sheet }: { workbook: Sheets; sheet: string }) {
   const state = useEditorState(
     workbook,
     { onChange: () => {}, tabCommand: () => true, navigate: () => {} },

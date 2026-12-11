@@ -13,7 +13,7 @@ import {
   loadDocsNode,
   loadSheetsNode,
   loadSlidesNode,
-  Workbook,
+  Sheets,
 } from '../../packages/core/src/node.ts';
 import { Deck } from '../../packages/core/src/slides.ts';
 
@@ -53,7 +53,7 @@ export function decodeCheckpoint(cp: SerializedCheckpoint | undefined): string {
     return doc.toJson();
   }
   if (cp.engine === 'sheets') {
-    using wb = Workbook.fromCheckpoint(manifest, chunks);
+    using wb = Sheets.fromCheckpoint(manifest, chunks);
     return wb.toJson();
   }
   if (cp.engine === 'slides') {

@@ -1,12 +1,12 @@
 import { test, expect } from '@playwright/test';
 import { loadCoreNode } from '../../../packages/core/src/node.ts';
-import { Workbook } from '../../../packages/core/src/sheets.ts';
+import { Sheets } from '../../../packages/core/src/sheets.ts';
 
 test('SHEETS-XLSX-005 opens, uploads and downloads a multi-sheet Excel workbook', async ({
   page,
 }, info) => {
   await loadCoreNode();
-  using model = Workbook.create();
+  using model = Sheets.create();
   model.apply([
     { type: 'renameSheet', sheet: 'sheet-1', name: 'Prices' },
     { type: 'setCell', sheet: 'sheet-1', row: 0, col: 0, input: '7' },

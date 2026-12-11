@@ -6,7 +6,7 @@ use crate::header_codes::{Codes, HeaderFooterRuns};
 use crate::objects::moves::moved_pieces;
 use crate::sheet::Sheet;
 use crate::structure::Move;
-use crate::{DrawingPlacement, Error, Op, Range, Workbook};
+use crate::{DrawingPlacement, Error, Op, Range, Sheets};
 
 const DPI: f64 = 96.0;
 const MAX_PAGES: usize = 10_000;
@@ -484,7 +484,7 @@ pub struct PrintPage {
     pub footer_margin: f64,
 }
 
-impl Workbook {
+impl Sheets {
     /// The worksheet's saved print settings.
     ///
     /// # Errors

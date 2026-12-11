@@ -1,4 +1,4 @@
-import { type Op, type Range, Workbook } from '@usual-office/core/sheets';
+import { type Op, type Range, Sheets } from '@usual-office/core/sheets';
 import { describe, expect, test } from 'vitest';
 
 import { copyFromMenu, copyOf, fromTsv, literal, pasteKept, toTsv } from './clipboard.ts';
@@ -12,7 +12,7 @@ function range(startRow: number, startCol: number, endRow = startRow, endCol = s
 }
 
 /** What copying and pasting use of an editor, on a workbook; `applied` counts the operations. */
-function editorOf(workbook: Workbook) {
+function editorOf(workbook: Sheets) {
   const sheet = workbook.sheets()[0]?.id ?? '';
   const editor = {
     workbook,
@@ -59,7 +59,7 @@ function editorOf(workbook: Workbook) {
 
 /** A sheet with column A formatted and bordered, two inputs in it, and one beside it. */
 function sheetWithColumn() {
-  const workbook = Workbook.create();
+  const workbook = Sheets.create();
   const editor = editorOf(workbook);
   const { sheet } = editor;
   const column = range(0, 0, SHEET_ROWS - 1, 0);

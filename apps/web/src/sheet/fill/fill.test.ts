@@ -1,4 +1,4 @@
-import { type Op, type Range, Workbook } from '@usual-office/core/sheets';
+import { type Op, type Range, Sheets } from '@usual-office/core/sheets';
 import { describe, expect, test } from 'vitest';
 
 import { cellKey, type SheetView } from '../editor.tsx';
@@ -11,7 +11,7 @@ function range(startRow: number, startCol: number, endRow = startRow, endCol = s
   return { startRow, startCol, endRow, endCol };
 }
 
-function viewOf(workbook: Workbook, sheet: string): SheetView {
+function viewOf(workbook: Sheets, sheet: string): SheetView {
   const cells = workbook.cells(sheet);
   const regions = workbook.formatRegions(sheet);
   const merges = workbook.merges(sheet);
@@ -29,7 +29,7 @@ function viewOf(workbook: Workbook, sheet: string): SheetView {
 
 /** A workbook made by `setup`, then filled from `source` to `target`. */
 function filled(setup: (sheet: string) => Op[], source: Range, target: Range, toggle = false) {
-  const workbook = Workbook.create();
+  const workbook = Sheets.create();
   const sheet = workbook.sheets()[0]?.id ?? '';
   for (const op of setup(sheet)) workbook.apply(op);
   const links = new Map(workbook.links(sheet).map((l) => [cellKey(l.row, l.col), l.url]));
@@ -116,7 +116,7 @@ describe('the fill handle', () => {
   });
 
   test('double-clicked, fills down as far as the data beside, not over data', () => {
-    const workbook = Workbook.create();
+    const workbook = Sheets.create();
     const sheet = workbook.sheets()[0]?.id ?? '';
     for (let row = 0; row < 6; row++) workbook.apply(set(sheet, row, 0, String(row)));
     workbook.apply(set(sheet, 0, 1, 'x'));
@@ -169,7 +169,7 @@ describe('the fill handle', () => {
   });
 
   test('down a whole column (Ctrl+D on A:A), formats and borders go down it all, inputs to the used end', () => {
-    const workbook = Workbook.create();
+    const workbook = Sheets.create();
     const sheet = workbook.sheets()[0]?.id ?? '';
     for (const op of [
       set(sheet, 0, 0, '=B1*2'),
@@ -202,7 +202,7 @@ describe('the fill handle', () => {
   });
 
   test('across from a whole column, its formats go across, rows not walked', () => {
-    const workbook = Workbook.create();
+    const workbook = Sheets.create();
     const sheet = workbook.sheets()[0]?.id ?? '';
     const column = range(0, 0, SHEET_ROWS - 1, 0);
     workbook.apply({ type: 'setFormat', sheet, range: column, format: { italic: true } });

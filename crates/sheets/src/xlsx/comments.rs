@@ -1,5 +1,5 @@
 use super::{Omissions, SpreadsheetElement};
-use crate::{CellRef, Op, Workbook};
+use crate::{CellRef, Op, Sheets};
 use std::collections::BTreeMap;
 use usual_ooxml::xml::Element;
 
@@ -32,7 +32,7 @@ fn timestamp(text: &str) -> Option<f64> {
     )
 }
 pub(super) fn read(
-    book: &mut Workbook,
+    book: &mut Sheets,
     sheet: &str,
     root: &Element,
     authors: &BTreeMap<String, String>,

@@ -7,7 +7,7 @@ mod rules;
 mod styles;
 
 use super::{NS, package::PKG};
-use crate::{CalculationMode, Error, Workbook};
+use crate::{CalculationMode, Error, Sheets};
 use styles::Catalog;
 use usual_ooxml::{
     xml::{REL, Writer},
@@ -108,7 +108,7 @@ impl Package {
 /// # Errors
 /// Returns a file error when the model exceeds an Excel package limit.
 #[allow(clippy::too_many_lines)]
-pub fn write(book: &Workbook) -> Result<(Vec<u8>, Vec<String>), Error> {
+pub fn write(book: &Sheets) -> Result<(Vec<u8>, Vec<String>), Error> {
     let mut p = Package {
         zip: zip::Writer::default(),
         types: Writer::new(),
@@ -217,7 +217,7 @@ pub fn write(book: &Workbook) -> Result<(Vec<u8>, Vec<String>), Error> {
     Ok((p.zip.finish(), omitted.into_iter().collect()))
 }
 
-fn names(w: &mut Writer, book: &Workbook) -> Result<(), Error> {
+fn names(w: &mut Writer, book: &Sheets) -> Result<(), Error> {
     w.open("definedNames", &[]);
     for name in book.defined_names() {
         let hidden = crate::is_link_name(&name.name);

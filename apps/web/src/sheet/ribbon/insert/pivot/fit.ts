@@ -9,7 +9,7 @@ import {
   type PivotTable,
   type SheetLayout,
   type Value,
-  Workbook,
+  Sheets,
 } from '@usual-office/core/sheets';
 
 import { display } from '../../../clipboard.ts';
@@ -92,12 +92,12 @@ export function widenOps(sheet: string, layout: SheetLayout, col: number, widths
  * The change to a PivotTable, and the widening of the sheet's columns its report then needs:
  * worked out on a copy of the workbook, so that both are one change.
  */
-export function pivotOps(workbook: Workbook, sheet: string, pivot: PivotTable): Op[] {
+export function pivotOps(workbook: Sheets, sheet: string, pivot: PivotTable): Op[] {
   const change: Op = { type: 'setPivotTable', sheet, pivot };
   let after: ReportLayout;
   let layout: SheetLayout;
   try {
-    using copy = Workbook.fromCheckpointPacked(workbook.checkpointPacked());
+    using copy = Sheets.fromCheckpointPacked(workbook.checkpointPacked());
     copy.apply(change);
     after = reportLayout(pivot, copy.pivotData(sheet, pivot.id));
     layout = copy.layout(sheet);

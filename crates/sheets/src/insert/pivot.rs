@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use crate::objects::value_text;
-use crate::{CellRef, ChartAnchor, Error, Range, Value, Workbook};
+use crate::{CellRef, ChartAnchor, Error, Range, Sheets, Value};
 
 use super::drawing::check_anchor;
 use super::pivot_values::contextual_values;
@@ -556,7 +556,7 @@ impl Source {
     }
 }
 
-impl Workbook {
+impl Sheets {
     fn pivot_source(&self, source: &PivotSource) -> Result<Option<Source>, Error> {
         let (sheet, range, header, fields) = match source {
             PivotSource::Missing => return Ok(None),
@@ -1795,7 +1795,7 @@ pub(crate) fn reindex(pivot: &mut PivotTable, map: &impl Fn(u32) -> Option<u32>)
     pivot.label_filters.retain_mut(keep_filter);
 }
 
-impl Workbook {
+impl Sheets {
     pub(crate) fn refresh_pivot_sources(&mut self) {
         let bounds = self
             .sheets

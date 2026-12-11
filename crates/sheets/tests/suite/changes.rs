@@ -5,7 +5,7 @@
 use super::common;
 
 use common::{FIRST, clock, n};
-use usual_sheets::{Access, CellRef, Clock, Op, Range, SortKey, Value, Workbook, file};
+use usual_sheets::{Access, CellRef, Clock, Op, Range, Sheets, SortKey, Value, file};
 
 fn set_cell(address: &str, input: &str) -> Op {
     let CellRef { row, col } = CellRef::from_a1(address).unwrap();
@@ -17,7 +17,7 @@ fn set_cell(address: &str, input: &str) -> Op {
     }
 }
 
-fn values(book: &Workbook) -> Vec<(u32, u32, Value)> {
+fn values(book: &Sheets) -> Vec<(u32, u32, Value)> {
     book.cells(FIRST)
         .unwrap()
         .into_iter()
@@ -25,7 +25,7 @@ fn values(book: &Workbook) -> Vec<(u32, u32, Value)> {
         .collect()
 }
 
-fn shown(book: &Workbook, address: &str) -> Value {
+fn shown(book: &Sheets, address: &str) -> Value {
     let CellRef { row, col } = CellRef::from_a1(address).unwrap();
     book.cell(FIRST, row, col)
         .unwrap()
@@ -33,7 +33,7 @@ fn shown(book: &Workbook, address: &str) -> Value {
 }
 
 /// A copy of a workbook, as another device reads it from its file.
-fn copy(book: &Workbook) -> Workbook {
+fn copy(book: &Sheets) -> Sheets {
     file::from_json(&file::to_json(book)).unwrap()
 }
 
@@ -54,8 +54,8 @@ fn sort_rows(end_row: u32) -> Op {
     }
 }
 
-fn random_book(at: Clock) -> Workbook {
-    let mut book = Workbook::new();
+fn random_book(at: Clock) -> Sheets {
+    let mut book = Sheets::new();
     let mut ops: Vec<Op> = (1..=6)
         .map(|row| set_cell(&format!("A{row}"), "=RAND()"))
         .collect();
@@ -138,7 +138,7 @@ fn edits_without_a_change_id_still_move_random_numbers_on() {
 fn a_change_keeps_what_its_own_clock_gives() {
     // Rows sorted by a key that depends on the date: before 2025 the rows keep their order,
     // after it they turn round.
-    let mut first = Workbook::new();
+    let mut first = Sheets::new();
     let mut ops: Vec<Op> = (1..=3)
         .map(|row| set_cell(&format!("A{row}"), "=IF(TODAY()>45658, -ROW(), ROW())"))
         .collect();
@@ -224,7 +224,7 @@ fn a_refused_change_leaves_where_random_numbers_start() {
 
 #[test]
 fn an_old_file_has_no_latest_change_and_a_bad_one_is_refused() {
-    let saved = file::to_json(&Workbook::new());
+    let saved = file::to_json(&Sheets::new());
     assert!(!saved.contains("lastChange"));
     assert_eq!(file::from_json(&saved).unwrap().last_change(), None);
     let mut json: serde_json::Value = serde_json::from_str(&saved).unwrap();
@@ -241,7 +241,7 @@ fn each_author_applies_changes_with_their_own_access() {
     }))
     .unwrap();
     let at = clock(2026, 3, 4, 9, 0);
-    let mut book = Workbook::new();
+    let mut book = Sheets::new();
     book.apply_change(
         vec![
             set_cell("A1", "kept"),
@@ -309,7 +309,7 @@ fn each_author_applies_changes_with_their_own_access() {
 #[test]
 fn a_copy_opened_in_manual_calculation_shows_what_the_original_shows() {
     let at = clock(2026, 12, 8, 9, 0);
-    let mut book = Workbook::new();
+    let mut book = Sheets::new();
     book.apply_change(
         vec![
             set_cell("A1", "1"),
@@ -349,7 +349,7 @@ fn a_refused_change_reverses_its_sheets_parts_after_one_that_added_a_sheet() {
     }))
     .unwrap();
     let at = clock(2026, 3, 4, 9, 0);
-    let mut book = Workbook::new();
+    let mut book = Sheets::new();
     book.apply_change(
         vec![Op::SetSheetProtection {
             sheet: FIRST.into(),
@@ -390,7 +390,7 @@ fn a_reverse_on_a_protected_sheet_is_accepted_alike_on_every_copy() {
     }))
     .unwrap();
     let at = clock(2026, 3, 4, 9, 0);
-    let mut first = Workbook::new();
+    let mut first = Sheets::new();
     first
         .apply_change(
             vec![
@@ -422,13 +422,13 @@ fn a_reverse_on_a_protected_sheet_is_accepted_alike_on_every_copy() {
     let theirs = second.apply_change(rename, at, "rename").unwrap().reverse;
     assert_eq!(theirs, reverse);
     assert_eq!(file::to_json(&second), file::to_json(&first));
-    let formula = |book: &Workbook| book.cell(FIRST, 0, 0).unwrap().map(|cell| cell.input);
+    let formula = |book: &Sheets| book.cell(FIRST, 0, 0).unwrap().map(|cell| cell.input);
     assert_eq!(
         formula(&first).as_deref(),
         Some("=Other!A1+SUM(Other!A1:A3)")
     );
     // The file, but for the latest change the grids keep (CHANGE-SAME-002).
-    let saved = |book: &Workbook| {
+    let saved = |book: &Sheets| {
         let mut json: serde_json::Value = serde_json::from_str(&file::to_json(book)).unwrap();
         json.as_object_mut().unwrap().remove("lastChange");
         json

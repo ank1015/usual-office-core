@@ -8,7 +8,7 @@ mod support;
 use super::workloads;
 use serde_json::Value;
 use support::{Edits, Step};
-use usual_core::{Document, Op, Suggestion};
+use usual_docs::{Document, Op, Suggestion};
 
 fn ops(values: &[Value]) -> Option<Vec<Op>> {
     values

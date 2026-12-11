@@ -45,8 +45,8 @@ impl SheetAccess {
 /// A workbook, held in the module's memory. Call `free()` when done with it.
 #[wasm_bindgen]
 #[derive(Debug, Default)]
-pub struct Workbook {
-    inner: usual_sheets::Workbook,
+pub struct Sheets {
+    inner: usual_sheets::Sheets,
     /// The sheet an editor has open, whose cells it keeps in step (`openCells`).
     open: Option<OpenCells>,
 }
@@ -68,7 +68,7 @@ fn clock_of(unix_ms: f64, utc_offset_minutes: f64) -> Clock {
 }
 
 #[wasm_bindgen]
-impl Workbook {
+impl Sheets {
     /// A new workbook, with one empty sheet.
     #[wasm_bindgen(constructor)]
     pub fn new() -> Self {
@@ -84,7 +84,7 @@ impl Workbook {
     /// workbook keeps the bytes; so does one written with them. Bytes it names that the page
     /// was given are its own too (CHANGE-ASSET-001).
     #[wasm_bindgen(js_name = fromJson)]
-    pub fn from_json(json: &str) -> Result<Workbook, JsError> {
+    pub fn from_json(json: &str) -> Result<Sheets, JsError> {
         Ok(Self {
             inner: read_file(json)?,
             open: None,
@@ -184,8 +184,8 @@ impl Workbook {
     /// # Errors
     /// Returns `invalid_file` if the checkpoint is corrupt or unsupported.
     #[wasm_bindgen(js_name = fromCheckpointPacked)]
-    pub fn from_checkpoint_packed(bytes: &[u8]) -> Result<Workbook, JsError> {
-        let inner: usual_sheets::Workbook =
+    pub fn from_checkpoint_packed(bytes: &[u8]) -> Result<Sheets, JsError> {
+        let inner: usual_sheets::Sheets =
             usual_base::decode_checkpoint(bytes).map_err(crate::wire_error)?;
         Ok(Self { inner, open: None })
     }
@@ -216,10 +216,10 @@ impl Workbook {
         keys: Vec<String>,
         data: &[u8],
         lengths: Vec<u32>,
-    ) -> Result<Workbook, JsError> {
+    ) -> Result<Sheets, JsError> {
         use usual_base::ChunkedCheckpoint;
         let map = crate::checkpoint::chunk_slice_map(&keys, data, &lengths)?;
-        let inner = usual_sheets::Workbook::from_checkpoint(manifest, &|k| map.get(k).copied())
+        let inner = usual_sheets::Sheets::from_checkpoint(manifest, &|k| map.get(k).copied())
             .map_err(crate::wire_error)?;
         Ok(Self { inner, open: None })
     }
@@ -1525,7 +1525,7 @@ pub fn file_version() -> u32 {
     usual_sheets::file::VERSION
 }
 
-impl Workbook {
+impl Sheets {
     /// Notes what an applied change changed on the followed sheet.
     fn note(&mut self, changed: &usual_sheets::Changed) {
         if let Some(open) = &mut self.open {
@@ -1549,6 +1549,6 @@ fn error(e: usual_sheets::Error) -> JsError {
 }
 
 /// Reads a workbook file from JSON. Asset lending/sharing is handled by the JS asset registry.
-fn read_file(json: &str) -> Result<usual_sheets::Workbook, JsError> {
+fn read_file(json: &str) -> Result<usual_sheets::Sheets, JsError> {
     usual_sheets::file::from_json(json).map_err(error)
 }

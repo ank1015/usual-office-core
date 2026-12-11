@@ -14,7 +14,7 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 
 use crate::formula::Place;
-use crate::{CellRef, Change, Error, FormatPatch, Op, Range, Value, Workbook};
+use crate::{CellRef, Change, Error, FormatPatch, Op, Range, Sheets, Value};
 
 pub use chart::{
     BoxSummary, ChartBin, ChartLine, ChartOptions, ChartPreset, HierarchyNode, InsertChartData,
@@ -73,7 +73,7 @@ fn checked_cells(ranges: &[Range]) -> Result<BTreeSet<CellRef>, Error> {
     Ok(cells)
 }
 
-impl Workbook {
+impl Sheets {
     pub(crate) fn apply_insert(&mut self, op: Op) -> Result<(), Error> {
         match op {
             Op::SetCheckboxes {
@@ -270,7 +270,7 @@ impl InsertObjects {
     }
 }
 
-impl Workbook {
+impl Sheets {
     pub(crate) fn duplicate_insert_objects(
         &self,
         source: &crate::sheet::Sheet,

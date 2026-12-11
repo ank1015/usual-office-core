@@ -14,7 +14,7 @@ import {
 import { type MoveOwn, WorkbookCopy } from '../../packages/core/src/copy.ts';
 import { Document } from '../../packages/core/src/index.ts';
 import { MemoryBackend } from '../../packages/core/src/memoryBackend.ts';
-import { Access, protectionHash, Workbook } from '../../packages/core/src/sheets.ts';
+import { Access, protectionHash, Sheets } from '../../packages/core/src/sheets.ts';
 
 const ana = { id: 'u1', kind: 'person', name: 'Ana' } as const;
 const time = { unixMs: 1_765_190_400_000, utcOffsetMinutes: 60 };
@@ -51,7 +51,7 @@ async function created() {
   const backend = new MemoryBackend();
   await backend.create(BOOK, [
     { of: 'd1', json: Document.create().toJson() },
-    { of: 'sheets', json: Workbook.create().toJson() },
+    { of: 'sheets', json: Sheets.create().toJson() },
   ]);
   return backend;
 }
@@ -66,7 +66,7 @@ async function open(
   const opened = await session.open();
   const book = Book.from(opened.book);
   let doc: Document | undefined;
-  let grids: Workbook | undefined;
+  let grids: Sheets | undefined;
   const holder = {
     book,
     document: (tab: string) => (tab === 'd1' ? doc : undefined),
@@ -74,7 +74,7 @@ async function open(
       grids && {
         // Others' accepted changes, and reverses, are applied without checking access again.
         apply: (
-          ops: Parameters<Workbook['apply']>[0],
+          ops: Parameters<Sheets['apply']>[0],
           clock: Time,
           id?: string,
           accepted?: boolean,
@@ -112,7 +112,7 @@ async function open(
     const content = await session.content(engine);
     if (!content) throw new Error(`no ${engine}`);
     if (engine === 'd1') doc = Document.fromJson(content.json);
-    else grids = Workbook.fromJson(content.json);
+    else grids = Sheets.fromJson(content.json);
     await copy.attach(engine, content.revision);
   };
   for (const engine of engines) await attach(engine);

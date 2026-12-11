@@ -7,7 +7,7 @@ import {
   type CellView,
   type Filter,
   type Value,
-  Workbook,
+  Sheets,
 } from '@usual-office/core/sheets';
 
 import type { CellFormats } from '../sheetData.ts';
@@ -26,12 +26,12 @@ export type ListedValue = {
  * values this column's list leaves out, as Excel does. Worked out on a copy of the workbook
  * without this column's criteria; the document itself is not changed.
  */
-function hiddenByOthers(workbook: Workbook, sheet: string, filter: Filter, column: number) {
+function hiddenByOthers(workbook: Sheets, sheet: string, filter: Filter, column: number) {
   if (!filter.criteria.some((c) => c.column !== column)) return new Set<number>();
   if (!filter.criteria.some((c) => c.column === column)) {
     return new Set(workbook.filteredRows(sheet));
   }
-  using copy = Workbook.fromCheckpointPacked(workbook.checkpointPacked());
+  using copy = Sheets.fromCheckpointPacked(workbook.checkpointPacked());
   copy.apply({ type: 'setFilterCriteria', sheet, column, criteria: null });
   return new Set(copy.filteredRows(sheet));
 }
@@ -75,7 +75,7 @@ function kindOfCell(cell: CellView | undefined, format: CellFormat | undefined) 
  * without a cell are all (Blanks).
  */
 export function columnValues(
-  workbook: Workbook,
+  workbook: Sheets,
   sheet: string,
   filter: Filter,
   column: number,

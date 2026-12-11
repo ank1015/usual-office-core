@@ -1,4 +1,4 @@
-import { Workbook } from '@usual-office/core/sheets';
+import { Sheets } from '@usual-office/core/sheets';
 import { describe, expect, test } from 'vitest';
 
 import { indexCells } from './gridSelection.ts';
@@ -6,7 +6,7 @@ import { syncViewportCells } from './viewportCells.ts';
 
 describe('viewport-backed sheet cells', () => {
   test('loads chunks lazily, patches edits incrementally, and preserves unchanged row identity', () => {
-    using book = Workbook.create();
+    using book = Sheets.create();
     const sheet = book.sheets()[0]?.id ?? '';
     book.apply([
       { type: 'setCell', sheet, row: 0, col: 0, input: '10' },
@@ -46,7 +46,7 @@ describe('viewport-backed sheet cells', () => {
   });
 
   test('refreshes used bounds on pure format/merge changes without snapping back on later edits', () => {
-    using book = Workbook.create();
+    using book = Sheets.create();
     const sheet = book.sheets()[0]?.id ?? '';
     const v0 = syncViewportCells(book, sheet, 0, 0);
     expect(v0.used).toBeUndefined();
@@ -68,7 +68,7 @@ describe('viewport-backed sheet cells', () => {
   });
 
   test('delegates jump and currentRegion to the engine across chunks', () => {
-    using book = Workbook.create();
+    using book = Sheets.create();
     const sheet = book.sheets()[0]?.id ?? '';
     book.apply([
       { type: 'setCell', sheet, row: 0, col: 0, input: 'a' },
@@ -97,7 +97,7 @@ describe('viewport-backed sheet cells', () => {
   });
 
   test('does not share mutable chunk map across versions when patching from empty sheet', () => {
-    using book = Workbook.create();
+    using book = Sheets.create();
     const sheet = book.sheets()[0]?.id ?? '';
     const v0 = syncViewportCells(book, sheet, 0, 0);
     expect(v0.index.get(0, 0)).toBeUndefined();

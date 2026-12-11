@@ -1,4 +1,4 @@
-import { type SheetInfo, Workbook } from '@usual-office/core/sheets';
+import { type SheetInfo, Sheets } from '@usual-office/core/sheets';
 import { expect, test } from 'vitest';
 
 import { CellFormats } from '../sheetData.ts';
@@ -23,7 +23,7 @@ const range = (startRow: number, startCol: number, endRow: number, endCol: numbe
 });
 
 function cells(rows: string[][], at = { row: 0, col: 0 }): SheetCells {
-  using workbook = Workbook.create();
+  using workbook = Sheets.create();
   rows.forEach((inputs, r) =>
     inputs.forEach((input, c) => {
       if (input !== '')

@@ -10,7 +10,7 @@ import {
   type RefObject,
 } from 'react';
 import { loadIo } from '@usual-office/core';
-import type { Op, Workbook } from '@usual-office/core/sheets';
+import type { Op, Sheets } from '@usual-office/core/sheets';
 import {
   addSheet,
   listFiles,
@@ -44,7 +44,7 @@ function statusState(status: string): SaveState {
 
 export type SheetFrame = {
   store: EditorStore;
-  workbook: Workbook;
+  workbook: Sheets;
   sheet: string;
   sheetIds: string[];
   protectedKey: string;

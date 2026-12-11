@@ -11,7 +11,7 @@ use crate::sheet::Sheet;
 use crate::{
     Border, CalculationMode, CellFormat, CellLink, CellNote, CellRef, Chart, CommentThread,
     ConditionalRule, DataValidation, DefinedName, Error, Filter, HeaderFooter, Op, OutlineGroup,
-    PageLayout, PrintTitles, Range, SheetLayout, Workbook,
+    PageLayout, PrintTitles, Range, SheetLayout, Sheets,
 };
 
 #[derive(Serialize)]
@@ -190,8 +190,8 @@ struct SheetDataRef<'a> {
     validation: &'a [Region<DataValidation>],
 }
 
-impl<'a> From<&'a Workbook> for FileRef<'a> {
-    fn from(workbook: &'a Workbook) -> Self {
+impl<'a> From<&'a Sheets> for FileRef<'a> {
+    fn from(workbook: &'a Sheets) -> Self {
         Self {
             format: FORMAT,
             version: VERSION,
@@ -378,7 +378,7 @@ fn theme(mut colors: Vec<String>) -> Result<Vec<String>, Error> {
 }
 
 #[allow(clippy::too_many_lines)]
-pub(super) fn read(file: File) -> Result<Workbook, Error> {
+pub(super) fn read(file: File) -> Result<Sheets, Error> {
     let mut workbook = empty_workbook(file.sheets.is_empty())?;
     // The bytes it was written with, each the asset its ID names.
     for (id, text) in &file.assets {
@@ -524,7 +524,7 @@ pub(super) fn read(file: File) -> Result<Workbook, Error> {
     Ok(workbook)
 }
 
-fn read_page_layout(workbook: &mut Workbook, id: &str, layout: PageLayout) -> Result<(), Error> {
+fn read_page_layout(workbook: &mut Sheets, id: &str, layout: PageLayout) -> Result<(), Error> {
     let mut apply = |op| workbook.apply_checked(op).map_err(invalid);
     apply(Op::SetPageSetup {
         sheet: id.to_owned(),
@@ -570,10 +570,7 @@ fn read_page_layout(workbook: &mut Workbook, id: &str, layout: PageLayout) -> Re
     Ok(())
 }
 
-fn read_insert(
-    workbook: &mut Workbook,
-    objects: Vec<(String, InsertObjects)>,
-) -> Result<(), Error> {
+fn read_insert(workbook: &mut Sheets, objects: Vec<(String, InsertObjects)>) -> Result<(), Error> {
     let mut selectors = Vec::new();
     let mut drawings = std::collections::BTreeSet::new();
     let mut pivots = std::collections::BTreeSet::new();
@@ -632,7 +629,7 @@ fn read_insert(
     Ok(())
 }
 
-fn read_objects(workbook: &mut Workbook, id: &str, objects: SheetObjects) -> Result<(), Error> {
+fn read_objects(workbook: &mut Sheets, id: &str, objects: SheetObjects) -> Result<(), Error> {
     let sheet = || id.to_owned();
     let mut ops = Vec::new();
     for link in objects.links {
@@ -738,7 +735,7 @@ fn read_objects(workbook: &mut Workbook, id: &str, objects: SheetObjects) -> Res
 
 /// Each chart's place in the stack, as the file has it (adding put each on top).
 fn restack_charts(
-    workbook: &mut Workbook,
+    workbook: &mut Sheets,
     id: &str,
     stacked: Vec<(String, u32)>,
 ) -> Result<(), Error> {

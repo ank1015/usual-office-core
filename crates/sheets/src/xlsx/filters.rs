@@ -1,9 +1,9 @@
 use super::{Omissions, SpreadsheetElement};
-use crate::{Condition, FilterCriteria, Op, Range, Workbook, parse_range};
+use crate::{Condition, FilterCriteria, Op, Range, Sheets, parse_range};
 use std::collections::BTreeSet;
 use usual_ooxml::xml::Element;
 
-pub(super) fn values(book: &Workbook, id: &str, range: Range, col: u32) -> BTreeSet<String> {
+pub(super) fn values(book: &Sheets, id: &str, range: Range, col: u32) -> BTreeSet<String> {
     let mut values = BTreeSet::new();
     if let Ok(s) = book.sheet(id) {
         let mut count = 0;
@@ -43,7 +43,7 @@ fn custom(e: &Element) -> Option<Condition> {
         _ => return None,
     })
 }
-pub(super) fn read(book: &mut Workbook, id: &str, f: &Element, omitted: &mut Omissions) {
+pub(super) fn read(book: &mut Sheets, id: &str, f: &Element, omitted: &mut Omissions) {
     let Some(range) = f.a("ref").and_then(|r| parse_range(r).ok()) else {
         return;
     };

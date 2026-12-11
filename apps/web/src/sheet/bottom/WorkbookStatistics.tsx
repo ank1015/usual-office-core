@@ -1,7 +1,7 @@
 // Workbook Statistics, from the status bar, as Excel's: counts for the open sheet, then for the
 // workbook.
 
-import { toA1, type Workbook } from '@usual-office/core/sheets';
+import { toA1, type Sheets } from '@usual-office/core/sheets';
 
 import { useEditor } from '../editor.tsx';
 import { RibbonDialog } from '../ribbon/RibbonDialog.tsx';
@@ -17,7 +17,7 @@ type Counts = {
   notes: number;
 };
 
-function countsOf(workbook: Workbook, sheet: string): Counts {
+function countsOf(workbook: Sheets, sheet: string): Counts {
   const cells = workbook.cells(sheet).filter((c) => c.input !== '');
   return {
     cells: cells.length,
@@ -71,7 +71,7 @@ export function WorkbookStatistics({ close }: { close: () => void }) {
         </tbody>
       </table>
       <table>
-        <caption>Workbook</caption>
+        <caption>Sheets</caption>
         <tbody>
           <tr>
             <th scope="row">Sheets</th>

@@ -4,7 +4,7 @@ use crate::format::normalize_color;
 use crate::sheet::Sheet;
 use crate::{
     Border, CellFormat, CellRef, DataValidation, Error, FormatPatch, InsertShift, MAX_INPUT_LEN,
-    Range, Value, Workbook, translate_formula,
+    Range, Sheets, Value, translate_formula,
 };
 #[cfg(feature = "json-snapshots")]
 use crate::{Op, file};
@@ -110,7 +110,7 @@ fn copy_borders(
     })
 }
 
-impl Workbook {
+impl Sheets {
     /// A self-contained copy of the raw inputs and direct formatting of this range.
     ///
     /// # Errors
@@ -216,7 +216,7 @@ impl Workbook {
                 .allowed
                 .contains(&crate::AllowedAction::FormatCells);
 
-        // --- Phase 1: Validate everything upfront (zero Workbook::clone!) ---
+        // --- Phase 1: Validate everything upfront (zero Sheets::clone!) ---
         if !self.sheets[index].bounds().contains(target) {
             return Err(Error::Bounds("the pasted range must be on the sheet"));
         }
@@ -507,7 +507,7 @@ impl Workbook {
             ));
         }
         let place = Placement { source, target };
-        // Validate and translate all rules upfront before mutating (zero Workbook::clone!).
+        // Validate and translate all rules upfront before mutating (zero Sheets::clone!).
         let mut prepared = Vec::with_capacity(validations.len());
         for item in validations {
             if !source.contains(item.range) {

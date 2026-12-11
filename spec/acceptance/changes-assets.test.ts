@@ -11,7 +11,7 @@ import {
   namedAssets,
 } from '../../packages/core/src/index.ts';
 import { Canvas } from '../../packages/core/src/canvas.ts';
-import { Workbook } from '../../packages/core/src/sheets.ts';
+import { Sheets } from '../../packages/core/src/sheets.ts';
 
 /** A 1×1 GIF, and its SHA-256 as `shasum -a 256` gives it. */
 const GIF = 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
@@ -114,7 +114,7 @@ test('[CHANGE-ASSET-001] an operation that inserts a picture carries only the as
 });
 
 test('[CHANGE-ASSET-001] a workbook names its pictures too, and carries them in top-level assets', () => {
-  using book = Workbook.create();
+  using book = Sheets.create();
   const sheet = book.sheets()[0]?.id ?? '';
   const drawing = (asset: string) =>
     ({
@@ -134,13 +134,13 @@ test('[CHANGE-ASSET-001] a workbook names its pictures too, and carries them in 
   expect(book.assetIds()).toEqual([GIF_ID]);
 
   // Written with its assets, the workbook carries the bytes in its top-level `assets` map.
-  using reopened = Workbook.fromJson(book.toJsonWithAssets());
+  using reopened = Sheets.fromJson(book.toJsonWithAssets());
   expect(reopened.assetIds()).toEqual([GIF_ID]);
   expect(reopened.toJson()).toBe(file);
 
   // Legacy inline base64 `bytes` on a drawing picture is refused.
   const legacy = file.replace(`"asset":"${GIF_ID}"`, `"bytes":"${GIF}"`);
-  expect(() => Workbook.fromJson(legacy)).toThrow();
+  expect(() => Sheets.fromJson(legacy)).toThrow();
 });
 
 test('[CHANGE-ASSET-002] Word and Excel export read the bytes, and import adds them', () => {
@@ -149,7 +149,7 @@ test('[CHANGE-ASSET-002] Word and Excel export read the bytes, and import adds t
   const read = docFromDocx(book.docx('Pictured'));
   expect(namedAssets(JSON.stringify(read.doc))).toEqual([GIF_ID]);
 
-  using grid = Workbook.create();
+  using grid = Sheets.create();
   const sheet = grid.sheets()[0]?.id ?? '';
   const png = freshPng();
   const asset = grid.addAsset(png, 'png');
@@ -167,8 +167,8 @@ test('[CHANGE-ASSET-002] Word and Excel export read the bytes, and import adds t
       content: { type: 'picture', format: 'png', asset },
     },
   });
-  const { content } = Workbook.readXlsx(grid.toXlsx().bytes);
-  using back = Workbook.fromJson(content);
+  const { content } = Sheets.readXlsx(grid.toXlsx().bytes);
+  using back = Sheets.fromJson(content);
   expect(back.assetIds()).toEqual([asset]);
   expect(assetBytes(asset)).toEqual(png);
 });

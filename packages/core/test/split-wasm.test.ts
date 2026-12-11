@@ -10,7 +10,7 @@ import {
   pageAssets,
 } from '../src/index.ts';
 import { Canvas } from '../src/canvas.ts';
-import { Workbook } from '../src/sheets.ts';
+import { Sheets } from '../src/sheets.ts';
 import { Deck } from '../src/slides.ts';
 
 const GIF_BASE64 = 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
@@ -86,7 +86,7 @@ describe('Phase 3 Step 3: per-engine split WASM modules & JS asset registry', ()
       sheets.loadSheetsSync(wasmBytes('sheets'));
       expect(sheets.isSheetsLoaded()).toBe(true);
       expect(book.isBookLoaded()).toBe(false);
-      using wb = sheets.Workbook.create();
+      using wb = sheets.Sheets.create();
       const sheet = wb.sheets()[0]?.id ?? '';
       wb.apply({ type: 'setCell', sheet, row: 0, col: 0, input: '=2+2' });
       expect(wb.cell(sheet, 0, 0)?.value).toEqual({ type: 'number', value: 4 });
@@ -152,7 +152,7 @@ describe('Phase 3 Step 3: per-engine split WASM modules & JS asset registry', ()
     expect(pageAssets(doc.toJson())).toEqual([[id1, png1]]);
 
     // 2. Workbook (separate wasm-sheets memory) uses the exact same JS-registered asset.
-    using wb = Workbook.create();
+    using wb = Sheets.create();
     const sheet = wb.sheets()[0]?.id ?? '';
     wb.apply({
       type: 'setDrawing',

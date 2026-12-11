@@ -1,4 +1,4 @@
-use crate::{Error, Op, Workbook};
+use crate::{Error, Op, Sheets};
 use std::collections::BTreeSet;
 
 /// Combines imported grids with a destination snapshot. Rename within the source first so
@@ -7,10 +7,10 @@ use std::collections::BTreeSet;
 /// # Errors
 /// Returns the engine error if the combined workbook cannot be represented.
 pub fn append(
-    mut dest: Workbook,
-    mut source: Workbook,
+    mut dest: Sheets,
+    mut source: Sheets,
     reserved: Vec<String>,
-) -> Result<Workbook, Error> {
+) -> Result<Sheets, Error> {
     if dest.structure_protected() {
         return Err(Error::WorkbookProtected);
     }

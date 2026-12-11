@@ -1,7 +1,7 @@
 // Like DocRibbon, append {name, Commands} descriptors for the current selection. Each
 // descriptor supplies its own predicate; several tabs can belong to the same object.
 import { useMemo, useLayoutEffect } from 'react';
-import type { Workbook } from '@usual-office/core/sheets';
+import type { Sheets } from '@usual-office/core/sheets';
 import { useSelectedChart } from '../chart/chartStore.ts';
 import { useEditor } from '../editor.tsx';
 import { useSheetTables } from '../table/tableActions.ts';
@@ -15,7 +15,7 @@ import { ChartDesignRibbon, ChartFormatRibbon } from './ChartRibbon.tsx';
 import type { RibbonTabSpec } from './WorkbookRibbon.tsx';
 
 function selectedDrawing(
-  workbook: Workbook,
+  workbook: Sheets,
   sheet: string,
   id: string | undefined,
   _version: number,

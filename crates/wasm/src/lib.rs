@@ -38,7 +38,7 @@ use checkpoint::{WasmCheckpointDelta, chunk_slice_map};
 #[cfg(feature = "docs")]
 use usual_base::{ChunkedCheckpoint, decode_checkpoint, encode_checkpoint};
 #[cfg(feature = "docs")]
-use usual_core::Op;
+use usual_docs::Op;
 use wasm_bindgen::prelude::*;
 
 // `tsify(type_prefix = "...")` prefixes referenced shared `usual-base` types inside engine structs.
@@ -105,7 +105,7 @@ macro_rules! timed {
 #[wasm_bindgen]
 #[derive(Default, Debug)]
 pub struct Document {
-    inner: usual_core::Document,
+    inner: usual_docs::Document,
     editor: Option<EditorView>,
 }
 #[cfg(feature = "docs")]
@@ -125,7 +125,7 @@ impl Document {
     /// was given are its own too (CHANGE-ASSET-001).
     #[wasm_bindgen(js_name = fromJson)]
     pub fn from_json(json: &str) -> Result<Document, JsError> {
-        let inner = timed!(usual_core::Document::from_json(json)).map_err(error)?;
+        let inner = timed!(usual_docs::Document::from_json(json)).map_err(error)?;
         Ok(Self {
             inner,
             editor: None,
@@ -139,12 +139,12 @@ impl Document {
     /// Why the tab or the document was refused, or that it is not a document's content.
     #[wasm_bindgen(js_name = fromDoc)]
     pub fn from_doc(json: &str, comments: Option<String>) -> Result<Document, JsError> {
-        let doc: usual_core::Doc = from_json(json)?;
+        let doc: usual_docs::Doc = from_json(json)?;
         let comments = match comments {
             Some(c) => from_json(&c)?,
             None => Vec::new(),
         };
-        let inner = usual_core::Document::from_doc(doc, comments).map_err(error)?;
+        let inner = usual_docs::Document::from_doc(doc, comments).map_err(error)?;
         Ok(Self {
             editor: None,
             inner,
@@ -176,7 +176,7 @@ impl Document {
     /// Returns `invalid_file` if the checkpoint is corrupt or unsupported.
     #[wasm_bindgen(js_name = fromCheckpointPacked)]
     pub fn from_checkpoint_packed(bytes: &[u8]) -> Result<Document, JsError> {
-        let inner: usual_core::Document = decode_checkpoint(bytes).map_err(wire_error)?;
+        let inner: usual_docs::Document = decode_checkpoint(bytes).map_err(wire_error)?;
         Ok(Self {
             inner,
             editor: None,
@@ -209,7 +209,7 @@ impl Document {
         lengths: Vec<u32>,
     ) -> Result<Document, JsError> {
         let map = chunk_slice_map(&keys, data, &lengths)?;
-        let inner = usual_core::Document::from_checkpoint(manifest, &|k| map.get(k).copied())
+        let inner = usual_docs::Document::from_checkpoint(manifest, &|k| map.get(k).copied())
             .map_err(wire_error)?;
         Ok(Self {
             inner,
@@ -421,7 +421,7 @@ pub(crate) fn wire_code(code: &str, message: &str) -> JsError {
 // By value, as `map_err` passes it.
 #[cfg(feature = "docs")]
 #[allow(clippy::needless_pass_by_value)]
-fn error(e: usual_core::Error) -> JsError {
+fn error(e: usual_docs::Error) -> JsError {
     wire_code(e.code(), &e.to_string())
 }
 

@@ -112,8 +112,8 @@ pub struct AppliedBatch {
 #[derive(Debug)]
 pub struct WorkbookRuntime {
     book: Book,
-    docs: FxHashMap<String, usual_core::Document>,
-    sheets: Option<usual_sheets::Workbook>,
+    docs: FxHashMap<String, usual_docs::Document>,
+    sheets: Option<usual_sheets::Sheets>,
     canvases: FxHashMap<String, usual_canvas::Canvas>,
     slides: FxHashMap<String, usual_slides::Deck>,
     assets: Assets,
@@ -178,7 +178,7 @@ impl WorkbookRuntime {
     // Lazy engine mounting / unmounting / inspection
     // -------------------------------------------------------------------------
 
-    pub fn mount_doc(&mut self, tab: impl Into<String>, mut doc: usual_core::Document) {
+    pub fn mount_doc(&mut self, tab: impl Into<String>, mut doc: usual_docs::Document) {
         self.assets.extend(doc.assets());
         if !self.assets.is_empty() {
             let ids = doc.asset_ids();
@@ -194,7 +194,7 @@ impl WorkbookRuntime {
 
     /// Mounts a fresh empty document tab.
     pub fn mount_new_doc(&mut self, tab: impl Into<String>) {
-        self.mount_doc(tab, usual_core::Document::default());
+        self.mount_doc(tab, usual_docs::Document::default());
     }
 
     /// Parses and mounts a document tab from native JSON.
@@ -203,7 +203,7 @@ impl WorkbookRuntime {
     /// Returns an error if the JSON is invalid.
     #[cfg(feature = "json-snapshots")]
     pub fn mount_doc_from_json(&mut self, tab: impl Into<String>, json: &str) -> Result<()> {
-        let doc = usual_core::Document::from_json(json).map_err(Error::from)?;
+        let doc = usual_docs::Document::from_json(json).map_err(Error::from)?;
         self.mount_doc(tab, doc);
         Ok(())
     }
@@ -218,20 +218,20 @@ impl WorkbookRuntime {
         Ok(())
     }
 
-    pub fn unmount_doc(&mut self, tab: &str) -> Option<usual_core::Document> {
+    pub fn unmount_doc(&mut self, tab: &str) -> Option<usual_docs::Document> {
         self.docs.remove(tab)
     }
 
     #[must_use]
-    pub fn doc(&self, tab: &str) -> Option<&usual_core::Document> {
+    pub fn doc(&self, tab: &str) -> Option<&usual_docs::Document> {
         self.docs.get(tab)
     }
 
-    pub fn doc_mut(&mut self, tab: &str) -> Option<&mut usual_core::Document> {
+    pub fn doc_mut(&mut self, tab: &str) -> Option<&mut usual_docs::Document> {
         self.docs.get_mut(tab)
     }
 
-    pub fn mount_sheets(&mut self, mut wb: usual_sheets::Workbook) {
+    pub fn mount_sheets(&mut self, mut wb: usual_sheets::Sheets) {
         self.assets.extend(wb.assets());
         if !self.assets.is_empty() {
             let ids = wb.asset_ids();
@@ -247,7 +247,7 @@ impl WorkbookRuntime {
 
     /// Mounts a fresh single-sheet workbook engine.
     pub fn mount_new_sheets(&mut self) {
-        self.mount_sheets(usual_sheets::Workbook::new());
+        self.mount_sheets(usual_sheets::Sheets::new());
     }
 
     /// Parses and mounts the sheets engine from native JSON.
@@ -271,16 +271,16 @@ impl WorkbookRuntime {
         Ok(())
     }
 
-    pub fn unmount_sheets(&mut self) -> Option<usual_sheets::Workbook> {
+    pub fn unmount_sheets(&mut self) -> Option<usual_sheets::Sheets> {
         self.sheets.take()
     }
 
     #[must_use]
-    pub fn sheets(&self) -> Option<&usual_sheets::Workbook> {
+    pub fn sheets(&self) -> Option<&usual_sheets::Sheets> {
         self.sheets.as_ref()
     }
 
-    pub fn sheets_mut(&mut self) -> Option<&mut usual_sheets::Workbook> {
+    pub fn sheets_mut(&mut self) -> Option<&mut usual_sheets::Sheets> {
         self.sheets.as_mut()
     }
 
@@ -478,7 +478,7 @@ impl WorkbookRuntime {
     // Chunked binary checkpoints (mount & incremental save)
     // -------------------------------------------------------------------------
 
-    /// Restores and mounts a [`usual_core::Document`] tab from a chunked binary checkpoint.
+    /// Restores and mounts a [`usual_docs::Document`] tab from a chunked binary checkpoint.
     ///
     /// # Errors
     /// Returns `invalid_file` if the manifest or any referenced chunk is missing or corrupt.
@@ -488,7 +488,7 @@ impl WorkbookRuntime {
         manifest: &[u8],
         chunks: &(dyn Fn(&str) -> Option<&'a [u8]> + '_),
     ) -> Result<()> {
-        let doc = usual_core::Document::from_checkpoint(manifest, chunks)?;
+        let doc = usual_docs::Document::from_checkpoint(manifest, chunks)?;
         self.mount_doc(tab, doc);
         Ok(())
     }
@@ -502,7 +502,7 @@ impl WorkbookRuntime {
         manifest: &[u8],
         chunks: &(dyn Fn(&str) -> Option<&'a [u8]> + '_),
     ) -> Result<()> {
-        let wb = usual_sheets::Workbook::from_checkpoint(manifest, chunks)?;
+        let wb = usual_sheets::Sheets::from_checkpoint(manifest, chunks)?;
         self.mount_sheets(wb);
         Ok(())
     }

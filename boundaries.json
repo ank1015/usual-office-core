@@ -19,14 +19,14 @@
       "workspace": ["usual-base", "usual-ooxml", "usual-drawingml"],
       "external": ["serde", "serde_json", "tsify", "wasm-bindgen", "schemars"]
     },
-    "usual-core": {
+    "usual-docs": {
       "workspace": ["usual-base", "usual-ooxml"],
       "external": ["serde", "serde_json", "tsify", "wasm-bindgen"]
     },
     "usual-wasm": {
       "workspace": [
         "usual-base",
-        "usual-core",
+        "usual-docs",
         "usual-sheets",
         "usual-canvas",
         "usual-book",
@@ -35,7 +35,7 @@
       "external": ["serde", "serde_json", "tsify", "wasm-bindgen"]
     },
     "usual-wasm-io": {
-      "workspace": ["usual-base", "usual-core", "usual-sheets", "usual-slides"],
+      "workspace": ["usual-base", "usual-docs", "usual-sheets", "usual-slides"],
       "external": ["serde", "serde_json", "wasm-bindgen"]
     },
     "usual-wasm-worker": {
@@ -47,7 +47,7 @@
       "external": ["serde", "serde_json", "tsify", "wasm-bindgen"]
     },
     "usual-book": {
-      "workspace": ["usual-base", "usual-core", "usual-sheets", "usual-canvas", "usual-slides"],
+      "workspace": ["usual-base", "usual-docs", "usual-sheets", "usual-canvas", "usual-slides"],
       "external": ["serde", "serde_json", "tsify", "wasm-bindgen"]
     },
     "usual-sheets": {

@@ -1,4 +1,4 @@
-import { type Condition, Workbook } from '@usual-office/core/sheets';
+import { type Condition, Sheets } from '@usual-office/core/sheets';
 import { afterEach, expect, test, vi } from 'vitest';
 
 import {
@@ -21,7 +21,7 @@ afterEach(() => vi.useRealTimers());
 
 /** The rows of A2:A<n> a condition on column A shows, as their inputs. */
 function shows(inputs: string[], condition: Condition | undefined) {
-  using book = Workbook.create();
+  using book = Sheets.create();
   ['Head', ...inputs].forEach((input, row) =>
     book.apply({ type: 'setCell', sheet, row, col: 0, input }),
   );

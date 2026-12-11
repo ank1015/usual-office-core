@@ -1,14 +1,14 @@
 // The workbook's tables as formulas being typed read them: to outline what a table reference
 // names and to suggest tables and their columns. Read once per table/sheet change of the workbook.
 
-import type { DefinedName, Workbook } from '@usual-office/core/sheets';
+import type { DefinedName, Sheets } from '@usual-office/core/sheets';
 
 import { type Editor, type PartVersions, useEditor } from '../editor.tsx';
 import type { FormulaTable, RefContext } from './tableRefs.ts';
 
 let tablesCache:
   | {
-      workbook: Workbook;
+      workbook: Sheets;
       tablesVersion: number;
       sheetsVersion: number;
       version: number;
@@ -19,7 +19,7 @@ let tablesCache:
 
 let namesCache:
   | {
-      workbook: Workbook;
+      workbook: Sheets;
       version: number;
       names: DefinedName[];
     }
@@ -60,7 +60,7 @@ export function formulaTables(
 }
 
 /** Workbook defined names, cached per `(workbook, version)` so formula keystrokes avoid repeated WASM calls. */
-export function cachedDefinedNames(workbook: Workbook, version: number): DefinedName[] {
+export function cachedDefinedNames(workbook: Sheets, version: number): DefinedName[] {
   if (namesCache?.workbook === workbook && namesCache.version === version) {
     return namesCache.names;
   }

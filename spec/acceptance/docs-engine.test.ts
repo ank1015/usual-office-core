@@ -45,7 +45,7 @@ test('docs WASM boundary: editing, tables, comments, suggestions, undo, and DOCX
 
   // Fixture DOCX read via WASM.
   const fixtureBytes = readFileSync(
-    new URL('../../crates/core/tests/fixtures/word.docx', import.meta.url),
+    new URL('../../crates/docs/tests/fixtures/word.docx', import.meta.url),
   );
   expect(docFromDocx(fixtureBytes).doc.blocks.length).toBeGreaterThan(0);
 

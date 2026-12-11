@@ -5,7 +5,7 @@
 // it selects the report and opens the PivotTable Fields pane; Row Labels' ⌄ sorts, a report
 // filter's ⌄ chooses its values; the right-click menu sorts, shows the field list or deletes it.
 
-import { type PivotTable, type Value, type Workbook } from '@usual-office/core/sheets';
+import { type PivotTable, type Value, type Sheets } from '@usual-office/core/sheets';
 import { type CSSProperties, type ReactNode, useMemo, useState, useEffect } from 'react';
 
 import { selectedChart } from '../../chart/chartStore.ts';
@@ -50,7 +50,7 @@ const sameValue = (a: Value, b: Value) => JSON.stringify(a) === JSON.stringify(b
 export function createPivotDataReader() {
   let prev:
     | {
-        workbook: Workbook;
+        workbook: Sheets;
         sheet: string;
         id: string;
         pivotsVersion: number;
@@ -63,7 +63,7 @@ export function createPivotDataReader() {
       }
     | undefined;
   return (
-    workbook: Workbook,
+    workbook: Sheets,
     sheet: string,
     id: string,
     pivotSource: ReturnType<typeof sourceOf>,

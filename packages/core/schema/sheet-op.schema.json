@@ -736,7 +736,7 @@
       "required": ["type", "sheet", "id", "to"]
     },
     {
-      "description": "Moves a chart or drawing to a zero-based place in the sheet's one stack of floating\nobjects (the last on top; see `Workbook::object_order`), as Bring Forward, Send\nBackward, Bring to Front and Send to Back do.",
+      "description": "Moves a chart or drawing to a zero-based place in the sheet's one stack of floating\nobjects (the last on top; see `Sheets::object_order`), as Bring Forward, Send\nBackward, Bring to Front and Send to Back do.",
       "type": "object",
       "properties": {
         "object": {
@@ -3348,7 +3348,7 @@
           "minimum": 0
         },
         "z": {
-          "description": "Its place in the sheet's one stack of charts and drawings (see\n[`Workbook::object_order`]): higher is in front. Set by the workbook.",
+          "description": "Its place in the sheet's one stack of charts and drawings (see\n[`Sheets::object_order`]): higher is in front. Set by the workbook.",
           "type": "integer",
           "format": "uint32",
           "minimum": 0
@@ -5116,7 +5116,7 @@
           "format": "double"
         },
         "z": {
-          "description": "Its place in the sheet's one stack of charts and drawings (see\n[`Workbook::object_order`]): higher is in front. Set by the workbook, not by `setDrawing`.",
+          "description": "Its place in the sheet's one stack of charts and drawings (see\n[`Sheets::object_order`]): higher is in front. Set by the workbook, not by `setDrawing`.",
           "type": "integer",
           "format": "uint32",
           "minimum": 0

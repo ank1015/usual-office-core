@@ -18,7 +18,7 @@ mod table_totals;
 mod write;
 pub use write::write;
 
-use crate::{CalculationMode, DefinedName, Error, Op, Workbook};
+use crate::{CalculationMode, DefinedName, Error, Op, Sheets};
 use package::{Relationships, part, relationships};
 use std::collections::{BTreeMap, BTreeSet};
 use usual_ooxml::{
@@ -78,7 +78,7 @@ fn related<'a>(rels: &'a Relationships, kind: &str) -> Option<&'a str> {
 ///
 /// # Errors
 /// Returns a file error for malformed packages or an unusable workbook.
-pub fn read(bytes: &[u8]) -> Result<(Workbook, Vec<String>), Error> {
+pub fn read(bytes: &[u8]) -> Result<(Sheets, Vec<String>), Error> {
     read_with_prefix(bytes, "")
 }
 
@@ -87,7 +87,7 @@ pub fn read(bytes: &[u8]) -> Result<(Workbook, Vec<String>), Error> {
 /// # Errors
 /// Returns the same file errors as [`read`].
 #[allow(clippy::too_many_lines)]
-pub fn read_with_prefix(bytes: &[u8], prefix: &str) -> Result<(Workbook, Vec<String>), Error> {
+pub fn read_with_prefix(bytes: &[u8], prefix: &str) -> Result<(Sheets, Vec<String>), Error> {
     let zip = Archive::new(bytes).map_err(Error::InvalidFile)?;
     let root = relationships(&zip, "")?;
     let path = related(&root, "officeDocument")
@@ -99,7 +99,7 @@ pub fn read_with_prefix(bytes: &[u8], prefix: &str) -> Result<(Workbook, Vec<Str
     let rels = relationships(&zip, path)?;
     let mut omitted = Omissions::new();
     workbook_omissions(&rels, &workbook, &mut omitted);
-    let mut book = Workbook::without_sheets();
+    let mut book = Sheets::without_sheets();
     book.formulas.set_defer_recalc(true);
     let mut strings = Vec::new();
     if let Some(path) = related(&rels, "sharedStrings") {
@@ -197,7 +197,7 @@ pub fn read_with_prefix(bytes: &[u8], prefix: &str) -> Result<(Workbook, Vec<Str
 }
 
 fn finish_calculation(
-    book: &mut Workbook,
+    book: &mut Sheets,
     workbook: &Element,
     omitted: &mut Omissions,
 ) -> Result<(), Error> {
@@ -251,7 +251,7 @@ fn finish_calculation(
 }
 
 fn read_names(
-    book: &mut Workbook,
+    book: &mut Sheets,
     workbook: &Element,
     sheets: &BTreeMap<usize, String>,
     prefix: &str,

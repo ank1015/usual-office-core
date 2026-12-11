@@ -1,7 +1,7 @@
 use super::{Omissions, SpreadsheetElement};
 use crate::{
     HeaderFooter, HeaderFooterText, LineSpan, Op, PageMargins, PageOrder, PageOrientation,
-    PageScale, PageSetup, PaperSize, PrintColor, Workbook, parse_range,
+    PageScale, PageSetup, PaperSize, PrintColor, Sheets, parse_range,
 };
 use usual_ooxml::xml::Element;
 
@@ -41,7 +41,7 @@ fn sections(text: &str) -> HeaderFooterText {
     }
     result
 }
-pub(super) fn read(book: &mut Workbook, id: &str, root: &Element, omitted: &mut Omissions) {
+pub(super) fn read(book: &mut Sheets, id: &str, root: &Element, omitted: &mut Omissions) {
     let mut setup = PageSetup::default();
     if let Some(e) = root.child_s("printOptions") {
         setup.gridlines = e.flag("gridLines");
@@ -132,7 +132,7 @@ pub(super) fn read(book: &mut Workbook, id: &str, root: &Element, omitted: &mut 
     }
 }
 
-pub(super) fn name(book: &mut Workbook, id: &str, el: &Element, omitted: &mut Omissions) -> bool {
+pub(super) fn name(book: &mut Sheets, id: &str, el: &Element, omitted: &mut Omissions) -> bool {
     let area = match el.a("name") {
         Some("_xlnm.Print_Area") => true,
         Some("_xlnm.Print_Titles") => false,
@@ -186,7 +186,7 @@ pub(super) fn name(book: &mut Workbook, id: &str, el: &Element, omitted: &mut Om
     true
 }
 
-fn headers(book: &mut Workbook, id: &str, root: &Element, omitted: &mut Omissions) {
+fn headers(book: &mut Sheets, id: &str, root: &Element, omitted: &mut Omissions) {
     if let Some(e) = root.child_s("headerFooter") {
         let text = |name| {
             e.child_s(name)

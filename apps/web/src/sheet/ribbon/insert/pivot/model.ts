@@ -8,7 +8,7 @@ import {
   type Range,
   type Value,
   formatNumber,
-  type Workbook,
+  type Sheets,
 } from '@usual-office/core/sheets';
 
 import { display } from '../../../clipboard.ts';
@@ -219,7 +219,7 @@ export function sourceOf(
 
 // Workbook reads depend on its edit version because apply mutates it in place.
 export function readKinds(
-  workbook: Workbook,
+  workbook: Sheets,
   source: { sheet: string; range: Range } | undefined,
   _version: number,
 ): FieldKinds {

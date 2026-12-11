@@ -2,14 +2,14 @@
 //! their SHA-256 and the document keeps them beside it.
 
 use serde_json::{Value as Json, json};
-use usual_core::{Document, ImageFormat, Op, doc_from_docx};
+use usual_docs::{Document, ImageFormat, Op, doc_from_docx};
 
 /// A 1×1 GIF, and its SHA-256 as `shasum -a 256` gives it.
 const GIF: &str = "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
 const GIF_ID: &str = "ef1955ae757c8b966c83248350331bd3a30f658ced11f387f8ebf05ab3368629";
 
 fn gif() -> Vec<u8> {
-    usual_core::asset::from_base64(GIF).unwrap()
+    usual_docs::asset::from_base64(GIF).unwrap()
 }
 
 fn op(value: Json) -> Op {
@@ -43,7 +43,7 @@ fn picture(json: &str) -> Json {
 fn change_asset_001_files_carry_picture_bytes_in_top_level_assets_map() {
     let file = json!({
         "version": 1,
-        "doc": { "page": usual_core::LETTER, "blocks": [{ "kind": "paragraph", "id": "p1",
+        "doc": { "page": usual_docs::LETTER, "blocks": [{ "kind": "paragraph", "id": "p1",
             "style": "Normal", "runs": [{ "text": "\u{fffc}", "object": {
                 "kind": "picture", "format": "gif", "asset": GIF_ID, "width": 10, "height": 10,
                 "original": { "format": "gif", "asset": GIF_ID, "width": 20, "height": 20 }
@@ -118,7 +118,7 @@ fn change_asset_001_a_picture_is_inserted_only_after_its_bytes_are_added() {
     if let Op::InsertText {
         marks: Some(marks), ..
     } = &mut wrong_format
-        && let Some(usual_core::DocObject::Picture { format, .. }) = marks.object_mut()
+        && let Some(usual_docs::DocObject::Picture { format, .. }) = marks.object_mut()
     {
         *format = ImageFormat::Png;
     }

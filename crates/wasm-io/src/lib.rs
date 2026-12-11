@@ -21,7 +21,7 @@ fn wire_base(e: usual_base::Error) -> JsError {
 }
 
 #[allow(clippy::needless_pass_by_value)]
-fn core_err(e: usual_core::Error) -> JsError {
+fn core_err(e: usual_docs::Error) -> JsError {
     wire_code(e.code(), &e.to_string())
 }
 
@@ -169,7 +169,7 @@ impl ImportedPptx {
 /// Returns `invalid_docx` if the bytes cannot be read as a `.docx` file.
 #[wasm_bindgen(js_name = docFromDocx)]
 pub fn doc_from_docx(bytes: &[u8]) -> Result<ImportedOffice, JsError> {
-    let read = usual_core::doc_from_docx(bytes).map_err(core_err)?;
+    let read = usual_docs::doc_from_docx(bytes).map_err(core_err)?;
     let (asset_ids, asset_data, asset_lengths) = pack_assets(&read.assets);
     let json = to_json_str(&read)?;
     Ok(ImportedOffice {
@@ -184,7 +184,7 @@ pub fn doc_from_docx(bytes: &[u8]) -> Result<ImportedOffice, JsError> {
 #[serde(rename_all = "camelCase")]
 struct DocSnapshot {
     content: String,
-    left_out: usual_core::DocxLeftOut,
+    left_out: usual_docs::DocxLeftOut,
 }
 
 /// Reads a Word `.docx` file directly into a native document JSON snapshot + extracted assets.
@@ -193,9 +193,9 @@ struct DocSnapshot {
 /// Returns `invalid_docx` or validation error if the file cannot be read.
 #[wasm_bindgen(js_name = snapshotFromDocx)]
 pub fn snapshot_from_docx(bytes: &[u8]) -> Result<ImportedOffice, JsError> {
-    let read = usual_core::doc_from_docx(bytes).map_err(core_err)?;
+    let read = usual_docs::doc_from_docx(bytes).map_err(core_err)?;
     let (asset_ids, asset_data, asset_lengths) = pack_assets(&read.assets);
-    let model = usual_core::Document::from_doc(read.doc, read.comments).map_err(core_err)?;
+    let model = usual_docs::Document::from_doc(read.doc, read.comments).map_err(core_err)?;
     let json = to_json_str(&DocSnapshot {
         content: model.to_json(),
         left_out: read.left_out,
@@ -223,11 +223,11 @@ pub fn doc_to_docx(
 ) -> Result<Vec<u8>, JsError> {
     let (assets, _) = unpack_assets(&asset_ids, asset_data, &asset_lengths)?;
     let mut doc = if is_checkpoint(checkpoint_or_json) {
-        decode_checkpoint::<usual_core::Document>(checkpoint_or_json).map_err(wire_base)?
+        decode_checkpoint::<usual_docs::Document>(checkpoint_or_json).map_err(wire_base)?
     } else {
         let json = std::str::from_utf8(checkpoint_or_json)
             .map_err(|_| wire_code("invalid_file", "document JSON is not valid UTF-8"))?;
-        usual_core::Document::from_json(json).map_err(core_err)?
+        usual_docs::Document::from_json(json).map_err(core_err)?
     };
     if !assets.is_empty() {
         doc.keep_assets(&assets);
@@ -256,9 +256,9 @@ pub fn read_xlsx(bytes: &[u8], prefix: &str) -> Result<ImportedOffice, JsError> 
     })
 }
 
-fn load_workbook(bytes: &[u8]) -> Result<usual_sheets::Workbook, JsError> {
+fn load_workbook(bytes: &[u8]) -> Result<usual_sheets::Sheets, JsError> {
     if is_checkpoint(bytes) {
-        decode_checkpoint::<usual_sheets::Workbook>(bytes).map_err(wire_base)
+        decode_checkpoint::<usual_sheets::Sheets>(bytes).map_err(wire_base)
     } else {
         let json = std::str::from_utf8(bytes)
             .map_err(|_| wire_code("invalid_file", "workbook JSON is not valid UTF-8"))?;

@@ -5,7 +5,7 @@
 // part may be left out: without `gid`, the place is on the sheet the link is on; without
 // `range`, it is the sheet itself (its A1). Any other URL opens in a new tab.
 
-import type { Op, Range, SheetInfo, Workbook } from '@usual-office/core/sheets';
+import type { Op, Range, SheetInfo, Sheets } from '@usual-office/core/sheets';
 
 import { parseSelection } from '../gridSelection.ts';
 import { addressOf, sheetPrefix } from '../formula/tokens.ts';
@@ -31,7 +31,7 @@ export function placeUrl(sheet: string, range?: Range, kind: 'cell' | 'row' | 'c
 }
 
 /** What a place link points at, found in the workbook: `undefined` when its sheet is gone. */
-export function resolvePlace(workbook: Workbook, sheets: SheetInfo[], from: string, url: string) {
+export function resolvePlace(workbook: Sheets, sheets: SheetInfo[], from: string, url: string) {
   const place = placeOf(url);
   if (place === undefined) return;
   const sheet = sheets.find((s) => s.id === (place.sheet ?? from));
@@ -43,7 +43,7 @@ export function resolvePlace(workbook: Workbook, sheets: SheetInfo[], from: stri
 }
 
 /** How a link is named where it is shown: a web address as written, a place by sheet and range. */
-export function linkLabel(workbook: Workbook, sheets: SheetInfo[], from: string, url: string) {
+export function linkLabel(workbook: Sheets, sheets: SheetInfo[], from: string, url: string) {
   if (!url.startsWith('#')) return url;
   const found = resolvePlace(workbook, sheets, from, url);
   if (found === undefined) return 'Sheet not found';

@@ -2,7 +2,7 @@
 // shortcut, the grid menu's Comment). The request is kept outside React because shortcuts are
 // given only the editor; `CommentCard` shows it.
 
-import type { CommentThread, Workbook } from '@usual-office/core/sheets';
+import type { CommentThread, Sheets } from '@usual-office/core/sheets';
 import { useSyncExternalStore } from 'react';
 
 import type { Editor } from '../editor.tsx';
@@ -13,7 +13,7 @@ import { MOD } from '../toolbar/tools.tsx';
 const EMPTY_THREADS: CommentThread[] = [];
 // The threads of the open sheet, read once per change for every pane that draws them.
 let cached:
-  { workbook: Workbook; sheet: string; version: number; threads: CommentThread[] } | undefined;
+  { workbook: Sheets; sheet: string; version: number; threads: CommentThread[] } | undefined;
 
 export function threadsOf(
   editor: Pick<Editor, 'workbook' | 'sheet' | 'version'> & { parts?: Editor['parts'] },

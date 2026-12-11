@@ -4,7 +4,7 @@ use super::{
     rich_text,
 };
 use crate::{
-    CellRef, Error, Op, TableStyle, TableStyleFamily, TableStylePreset, Workbook, parse_range,
+    CellRef, Error, Op, Sheets, TableStyle, TableStyleFamily, TableStylePreset, parse_range,
 };
 use usual_ooxml::{
     xml::{Element, REL},
@@ -12,7 +12,7 @@ use usual_ooxml::{
 };
 
 pub(super) fn read(
-    book: &mut Workbook,
+    book: &mut Sheets,
     id: &str,
     root: &Element,
     zip: &Archive<'_>,
@@ -48,7 +48,7 @@ pub(super) fn read(
     Ok(())
 }
 fn read_table(
-    book: &mut Workbook,
+    book: &mut Sheets,
     id: &str,
     t: &Element,
     omitted: &mut Omissions,
@@ -211,7 +211,7 @@ fn preset(name: &str) -> Option<TableStylePreset> {
 }
 
 fn links(
-    book: &mut Workbook,
+    book: &mut Sheets,
     id: &str,
     root: &Element,
     rels: &Relationships,
@@ -253,7 +253,7 @@ fn links(
     }
 }
 
-fn read_notes(book: &mut Workbook, id: &str, notes: &Element, omitted: &mut Omissions) {
+fn read_notes(book: &mut Sheets, id: &str, notes: &Element, omitted: &mut Omissions) {
     let authors: Vec<_> = notes
         .child_s("authors")
         .into_iter()

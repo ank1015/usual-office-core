@@ -1,7 +1,7 @@
 // Export › Choose Tabs…: the ticked sheets as one Excel workbook (DOCS-BOOK-009). A formula that
 // changes when the sheets left out are removed is saved as its value first.
 
-import { type Op, type Value, Workbook } from '@usual-office/core/sheets';
+import { type Op, type Value, Sheets } from '@usual-office/core/sheets';
 
 import { readSheetZoom } from '../sheet/bottom/zoom.ts';
 import { valueInput } from '../sheet/valueInput.ts';
@@ -54,7 +54,7 @@ function namesSheet(input: string, sheets: readonly string[]) {
  * that a formula reading only such a cell keeps its formula: first those that name one, then those reading through INDIRECT, OFFSET or a name that
  * become errors, then any other that still does. A spill's anchor brings its spilled cells.
  */
-function readsLeftOut(book: Workbook, keep: ReadonlySet<string>): Place[] {
+function readsLeftOut(book: Sheets, keep: ReadonlySet<string>): Place[] {
   const left = book.sheets().filter((s) => !keep.has(s.id));
   if (left.length === 0) return [];
   const kept = book.sheets().filter((s) => keep.has(s.id));
@@ -64,7 +64,7 @@ function readsLeftOut(book: Workbook, keep: ReadonlySet<string>): Place[] {
   const places: Place[] = [];
   const done = new Set<string>();
   for (let round = 0; round < 3;) {
-    using probe = Workbook.fromJson(book.toJson());
+    using probe = Sheets.fromJson(book.toJson());
     if (places.length) probe.apply(freeze(places));
     showOne(probe, keep);
     probe.apply(left.map((s): Op => ({ type: 'removeSheet', sheet: s.id })));
@@ -110,7 +110,7 @@ function readsLeftOut(book: Workbook, keep: ReadonlySet<string>): Place[] {
 }
 
 /** When every kept sheet is hidden, the first is shown: a workbook shows one sheet at least. */
-function showOne(book: Workbook, keep: ReadonlySet<string>) {
+function showOne(book: Sheets, keep: ReadonlySet<string>) {
   const kept = book.sheets().filter((s) => keep.has(s.id));
   const first = kept[0];
   if (first && kept.every((s) => s.hidden)) book.apply({ type: 'showSheet', sheet: first.id });
@@ -118,7 +118,7 @@ function showOne(book: Workbook, keep: ReadonlySet<string>) {
 
 /** How many cells of the kept sheets are saved as values, for the dialog's count. */
 export function valuesSaved(json: string, keep: ReadonlySet<string>): number {
-  using book = Workbook.fromJson(json);
+  using book = Sheets.fromJson(json);
   return readsLeftOut(book, keep).length;
 }
 
@@ -127,7 +127,7 @@ export function valuesSaved(json: string, keep: ReadonlySet<string>): number {
  * and gridlines as shown here (the editor's exportExcel adds the same).
  */
 /** Leaves only the kept sheets, a formula reading one left out saved as its value first. */
-function keepOnly(book: Workbook, keep: ReadonlySet<string>) {
+function keepOnly(book: Sheets, keep: ReadonlySet<string>) {
   const frozen = readsLeftOut(book, keep);
   if (frozen.length) book.apply(freeze(frozen));
   showOne(book, keep);
@@ -137,7 +137,7 @@ function keepOnly(book: Workbook, keep: ReadonlySet<string>) {
 }
 
 export function chosenSheetsXlsx(json: string, keep: ReadonlySet<string>, view: Op[] = []) {
-  using book = Workbook.fromJson(json);
+  using book = Sheets.fromJson(json);
   if (view.length) book.apply(view);
   const saved = keepOnly(book, keep);
   return { ...book.toXlsx(), valuesSaved: saved };
@@ -145,14 +145,14 @@ export function chosenSheetsXlsx(json: string, keep: ReadonlySet<string>, view: 
 
 /** The kept sheets as native grids JSON, for a workbook file of chosen tabs (DOCS-BOOK-010). */
 export function chosenSheetsJson(json: string, keep: ReadonlySet<string>) {
-  using book = Workbook.fromJson(json);
+  using book = Sheets.fromJson(json);
   if (book.sheets().every((s) => keep.has(s.id))) return json;
   keepOnly(book, keep);
   return book.toJson();
 }
 
 /** The operations that write each sheet's zoom and gridlines as this browser shows them. */
-export function sheetViewOps(book: Workbook, workbookId: string): Op[] {
+export function sheetViewOps(book: Sheets, workbookId: string): Op[] {
   return book.sheets().flatMap(({ id }) => {
     const imported = book.layout(id).view ?? { zoom: 100, gridlines: true };
     const zoom = Math.round(readSheetZoom(workbookId, id, imported.zoom / 100) * 100);

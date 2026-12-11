@@ -2,12 +2,12 @@
 // is read as it is now, without waiting for a save, and Copy Link makes its anchors with an
 // ordinary edit of the sheets.
 
-import type { Op, Workbook } from '@usual-office/core/sheets';
+import type { Op, Sheets } from '@usual-office/core/sheets';
 import type { SheetTab } from './sheetSources.ts';
 
 export type LiveSheets = {
   book: string;
-  workbook: Workbook;
+  workbook: Sheets;
   /** The workbook's sheet tabs as listed now. */
   tabs: () => SheetTab[];
   /** Applies an edit of the sheets as the person's own, undoable; false when refused. */

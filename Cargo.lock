@@ -328,7 +328,7 @@ dependencies = [
  "tsify",
  "usual-base",
  "usual-canvas",
- "usual-core",
+ "usual-docs",
  "usual-sheets",
  "usual-slides",
  "wasm-bindgen",
@@ -346,14 +346,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "usual-core"
+name = "usual-docs"
 version = "0.6.0"
 dependencies = [
  "serde",
  "serde_json",
  "tsify",
  "usual-base",
- "usual-core",
+ "usual-docs",
  "usual-ooxml",
  "wasm-bindgen",
 ]
@@ -414,7 +414,7 @@ dependencies = [
  "usual-base",
  "usual-book",
  "usual-canvas",
- "usual-core",
+ "usual-docs",
  "usual-sheets",
  "usual-slides",
  "wasm-bindgen",
@@ -427,7 +427,7 @@ dependencies = [
  "serde",
  "serde_json",
  "usual-base",
- "usual-core",
+ "usual-docs",
  "usual-sheets",
  "usual-slides",
  "wasm-bindgen",

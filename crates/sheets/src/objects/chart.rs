@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{check_id, value_text};
 use crate::format::normalize_color;
-use crate::{CellRef, Error, NumberFormat, NumberFormatKind, Range, Value, Workbook};
+use crate::{CellRef, Error, NumberFormat, NumberFormatKind, Range, Sheets, Value};
 
 /// A chart on a sheet.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -23,7 +23,7 @@ pub struct Chart {
     /// In pixels.
     pub height: u32,
     /// Its place in the sheet's one stack of charts and drawings (see
-    /// [`Workbook::object_order`]): higher is in front. Set by the workbook.
+    /// [`Sheets::object_order`]): higher is in front. Set by the workbook.
     #[serde(default, skip_serializing_if = "crate::insert::is_ground")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub z: u32,
@@ -747,7 +747,7 @@ const MAX_TITLE_LEN: usize = 1000;
 const MAX_FONT_LEN: usize = 100;
 
 impl ChartSpec {
-    pub(crate) fn normalize(&mut self, workbook: &Workbook) -> Result<(), Error> {
+    pub(crate) fn normalize(&mut self, workbook: &Sheets) -> Result<(), Error> {
         for title in [
             &self.title,
             &self.subtitle,
@@ -823,7 +823,7 @@ impl ChartSpec {
     }
 }
 
-pub(crate) fn check_data_range(workbook: &Workbook, data: &DataRange) -> Result<(), Error> {
+pub(crate) fn check_data_range(workbook: &Sheets, data: &DataRange) -> Result<(), Error> {
     workbook.sheet(&data.sheet)?;
     data.range.check()?;
     let r = data.range;
@@ -836,7 +836,7 @@ pub(crate) fn check_data_range(workbook: &Workbook, data: &DataRange) -> Result<
 }
 
 fn check_place(
-    workbook: &Workbook,
+    workbook: &Sheets,
     sheet: usize,
     anchor: ChartAnchor,
     width: u32,
@@ -870,7 +870,7 @@ struct Found {
     chart: usize,
 }
 
-impl Workbook {
+impl Sheets {
     fn find_chart(&self, id: &str) -> Result<Found, Error> {
         self.sheets
             .iter()
@@ -938,7 +938,7 @@ impl Workbook {
         Ok(())
     }
 
-    /// The charts on a sheet, bottom to top (see [`Workbook::object_order`] for their place
+    /// The charts on a sheet, bottom to top (see [`Sheets::object_order`] for their place
     /// among the sheet's drawings).
     ///
     /// # Errors

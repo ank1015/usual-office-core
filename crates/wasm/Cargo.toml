@@ -1,6 +1,6 @@
 [package]
 name = "usual-wasm"
-description = "The engine for the browser: usual-core behind wasm-bindgen."
+description = "The engine for the browser: usual-docs behind wasm-bindgen."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -12,7 +12,7 @@ crate-type = ["cdylib", "rlib"]
 [features]
 default = ["book-core", "docs", "sheets", "canvas", "slides"]
 book-core = ["dep:usual-book"]
-docs = ["dep:usual-core"]
+docs = ["dep:usual-docs"]
 sheets = ["dep:usual-sheets"]
 canvas = ["dep:usual-canvas"]
 slides = ["dep:usual-slides"]
@@ -21,7 +21,7 @@ boundary-perf = []
 [dependencies]
 usual-base = { path = "../base", features = ["tsify"] }
 usual-sheets = { path = "../sheets", optional = true, default-features = false, features = ["views", "json-snapshots", "tsify"] }
-usual-core = { path = "../core", optional = true, default-features = false, features = ["views", "json-snapshots", "tsify"] }
+usual-docs = { path = "../docs", optional = true, default-features = false, features = ["views", "json-snapshots", "tsify"] }
 usual-canvas = { path = "../canvas", optional = true, default-features = false, features = ["views", "json-snapshots", "tsify"] }
 usual-book = { path = "../book", optional = true, default-features = false, features = ["tsify"] }
 usual-slides = { path = "../slides", optional = true, default-features = false, features = ["views", "json-snapshots", "tsify"] }

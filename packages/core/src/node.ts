@@ -13,7 +13,7 @@ import { loadSlidesSync } from './slides.ts';
 import { loadWorkerSync } from './worker.ts';
 
 export * from './index.ts';
-export { Workbook } from './sheets.ts';
+export { Sheets } from './sheets.ts';
 
 /** Loads the book-structure WASM module synchronously in Node. */
 export function loadBookNode(): void {

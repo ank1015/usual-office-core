@@ -5,7 +5,7 @@ import { Canvas, loadCanvas } from '@usual-office/core/canvas';
 import {
   Access,
   loadSheets,
-  Workbook,
+  Sheets,
   type Chart,
   type Op as SheetOp,
   type SummaryItem,
@@ -352,7 +352,7 @@ export function createWorkbook(content: string, importedName?: string, note?: st
   return storeNewWorkbook(file, [file]);
 }
 
-export function createSheetWorkbook(content: string, name: string, grids: Workbook) {
+export function createSheetWorkbook(content: string, name: string, grids: Sheets) {
   const doc = newRecord(crypto.randomUUID(), name, 'Document 1', content);
   const sheet = found(grids.sheets()[0]);
   const tab: StoredDocument = {
@@ -595,14 +595,14 @@ export async function importExcelWorkbook(
   destination?: string,
 ) {
   await Promise.all([loadBook(), loadSheets()]);
-  using imported = Workbook.fromJson(content);
+  using imported = Sheets.fromJson(content);
   const ids = new Set(imported.sheets().map((s) => s.id));
   const makeTabs = (
     book: string,
     bookName: string,
     createdAt: number,
     offset: number,
-    sheets: ReturnType<Workbook['sheets']>,
+    sheets: ReturnType<Sheets['sheets']>,
   ) => {
     const tabs = sheets
       .filter((s) => ids.has(s.id))
@@ -626,7 +626,7 @@ export async function importExcelWorkbook(
       const current = found(docs[0]);
       let merged: string;
       if (snapshot)
-        merged = Workbook.appendImported(
+        merged = Sheets.appendImported(
           wb.toJson(),
           content,
           docs.map((d) => d.name),
@@ -767,7 +767,7 @@ function tabOf(doc: StoredDocument): Tab {
 }
 
 /** Applies the grids' reverses of a tab structure function's trial, as accepted. */
-function takeBack(grids: Workbook, reverse: SheetOp[], last: string | undefined) {
+function takeBack(grids: Sheets, reverse: SheetOp[], last: string | undefined) {
   if (reverse.length) {
     const own = grids.swapAccess(Access.accepted());
     try {
@@ -779,7 +779,7 @@ function takeBack(grids: Workbook, reverse: SheetOp[], last: string | undefined)
   grids.setLastChange(last);
 }
 
-type GridHandle = Pick<Workbook, 'sheets' | 'apply' | 'toJson' | 'structureProtected'>;
+type GridHandle = Pick<Sheets, 'sheets' | 'apply' | 'toJson' | 'structureProtected'>;
 
 /**
  * Changes the workbook's tabs as one change of its log (CHANGE-LOG-008).
@@ -811,11 +811,11 @@ async function editWorkbook<T>(
       removed.add(doc.id);
     };
     const live = wb.grids;
-    let scratch: Workbook | undefined;
+    let scratch: Sheets | undefined;
     const ops: SheetOp[] = [];
     const reverse: SheetOp[] = [];
     const last = live?.lastChange();
-    const handle = (wbk: Workbook): GridHandle => ({
+    const handle = (wbk: Sheets): GridHandle => ({
       sheets: () => wbk.sheets(),
       toJson: () => wbk.toJson(),
       structureProtected: () => wbk.structureProtected(),
@@ -827,7 +827,7 @@ async function editWorkbook<T>(
         return applied;
       },
     });
-    const grid = () => handle(live ?? (scratch ??= Workbook.create()));
+    const grid = () => handle(live ?? (scratch ??= Sheets.create()));
     try {
       let result: T;
       let final: StoredDocument[];

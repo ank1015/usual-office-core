@@ -5,9 +5,9 @@ use super::{
 };
 use crate::{
     ColorStop, Condition, ConditionalEffect as Effect, ConditionalRule, DataValidation,
-    FormatPatch, IconSet, Op, Threshold, ValidationAlert, ValidationAlertStyle, ValidationBound,
-    ValidationComparison, ValidationCriteria, ValidationList, ValidationMessage,
-    ValidationOperator, Workbook, parse_range,
+    FormatPatch, IconSet, Op, Sheets, Threshold, ValidationAlert, ValidationAlertStyle,
+    ValidationBound, ValidationComparison, ValidationCriteria, ValidationList, ValidationMessage,
+    ValidationOperator, parse_range,
 };
 use std::collections::BTreeMap;
 use usual_ooxml::xml::Element;
@@ -317,7 +317,7 @@ fn effect(e: &Element, style: Option<&Style>, bars: &BTreeMap<String, &Element>)
     })
 }
 pub(super) fn read(
-    book: &mut Workbook,
+    book: &mut Sheets,
     id: &str,
     root: &Element,
     styles: &Styles,

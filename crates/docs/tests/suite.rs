@@ -1,4 +1,4 @@
-//! Consolidated integration test suite for `usual-core` (compiled as a single binary).
+//! Consolidated integration test suite for `usual-docs` (compiled as a single binary).
 
 #[path = "suite/assets.rs"]
 mod assets;

@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::format::normalize_color;
 use crate::{
     Border, BorderPatch, BorderStyle, CellRef, Change, Error, FormatPatch, HorizontalAlign,
-    MAX_INPUT_LEN, MergeHow, Op, Range, Workbook,
+    MAX_INPUT_LEN, MergeHow, Op, Range, Sheets,
 };
 
 pub use clipboard::{
@@ -145,7 +145,7 @@ fn no_borders() -> BorderPatch {
     }
 }
 
-impl Workbook {
+impl Sheets {
     fn apply_cell_style(
         &mut self,
         sheet: &str,

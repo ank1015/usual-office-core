@@ -1,4 +1,4 @@
-import { Workbook, type CellView, type Range, type SheetLayout } from '@usual-office/core/sheets';
+import { Sheets, type CellView, type Range, type SheetLayout } from '@usual-office/core/sheets';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { getFileStatus, publishFileStatus } from '../editor/fileInfo.ts';
@@ -175,7 +175,7 @@ describe('rowFit fast-path and bounded wrapped-row window', () => {
 
 describe('sheetFilter reference stability', () => {
   it('returns canonical NONE reference with zero filteredRows calls when no filter or slicer exists', () => {
-    using workbook = Workbook.create();
+    using workbook = Sheets.create();
     const sheet = workbook.sheets()[0]?.id ?? 'Sheet1';
     const filteredSpy = vi.spyOn(workbook, 'filteredRows');
 
@@ -198,7 +198,7 @@ describe('sheetFilter reference stability', () => {
   });
 
   it('preserves SheetFilter and filtered array identity when hidden rows are unchanged', () => {
-    using workbook = Workbook.create();
+    using workbook = Sheets.create();
     const sheet = workbook.sheets()[0]?.id ?? 'Sheet1';
     workbook.apply([
       { type: 'setCell', sheet, row: 0, col: 0, input: 'Item' },

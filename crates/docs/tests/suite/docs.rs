@@ -1,7 +1,7 @@
 //! Core document model, UTF-16 text editing, styles, lists, tables, comments, suggestions, and undo.
 
 use serde_json::json;
-use usual_core::{Document, Op, Suggestion};
+use usual_docs::{Document, Op, Suggestion};
 
 fn ops(v: serde_json::Value) -> Vec<Op> {
     serde_json::from_value(v).unwrap()

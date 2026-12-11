@@ -1,8 +1,8 @@
 import { expect, test } from 'vitest';
-import { Access, CoreError, Workbook } from '../src/sheets.ts';
+import { Access, CoreError, Sheets } from '../src/sheets.ts';
 
 test('Workbook wrapper fast-path setCell, openCells/watchCells delta patching, Access, and XLSX roundtrip', () => {
-  using wb = Workbook.create();
+  using wb = Sheets.create();
   const s = wb.sheets()[0]?.id ?? '';
   expect(s).not.toBe('');
 
@@ -38,7 +38,7 @@ test('Workbook wrapper fast-path setCell, openCells/watchCells delta patching, A
   expect(prev).toBeInstanceOf(Access);
 
   const { bytes } = wb.toXlsx();
-  const { content } = Workbook.readXlsx(bytes);
-  using reopened = Workbook.fromJson(content);
+  const { content } = Sheets.readXlsx(bytes);
+  using reopened = Sheets.fromJson(content);
   expect(reopened.sheets().length).toBe(1);
 });

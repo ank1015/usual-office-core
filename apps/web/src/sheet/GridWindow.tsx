@@ -7,7 +7,7 @@ import {
   type CellView,
   type ConditionalFormat,
   type DrawingContent,
-  type Workbook,
+  type Sheets,
   type Range,
   type SpillRange,
   toA1,
@@ -72,7 +72,7 @@ import { GridObjects, Picture } from './ribbon/GridObjects.tsx';
 import type { CellBorders } from './sheetData.ts';
 import type { useGridViewport } from './useGridViewport.ts';
 
-function hasChartId(workbook: Workbook, sheet: string, _chartsVersion: number, chartId: string) {
+function hasChartId(workbook: Sheets, sheet: string, _chartsVersion: number, chartId: string) {
   return workbook.charts(sheet).some((chart) => chart.id === chartId);
 }
 
@@ -168,7 +168,7 @@ function sameRowConditions(a: RowConditions | undefined, b: RowConditions | unde
 
 const EMPTY_PICTURES = new Map<string, Extract<DrawingContent, { type: 'picture' }>>();
 
-function readPictures(workbook: Workbook, sheet: string, _version: number) {
+function readPictures(workbook: Sheets, sheet: string, _version: number) {
   let result: Map<string, Extract<DrawingContent, { type: 'picture' }>> | undefined;
   for (const drawing of workbook.drawings(sheet)) {
     if (drawing.placement.type === 'inCell' && drawing.content.type === 'picture') {
@@ -301,7 +301,7 @@ function selectionStyle(segments: RowSelection, col: number) {
 }
 
 function hasDrawingId(
-  workbook: Workbook,
+  workbook: Sheets,
   sheet: string,
   _drawingsVersion: number,
   selectedIds: readonly string[],

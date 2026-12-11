@@ -3,7 +3,7 @@
 // browser, so Share and Move File, which need an account, are left out.
 
 import { Document as LocalDocument, loadDocs } from '@usual-office/core';
-import { loadSheets, Workbook } from '@usual-office/core/sheets';
+import { loadSheets, Sheets } from '@usual-office/core/sheets';
 import { useContext, useEffect, useState } from 'react';
 
 import { openEditLinks } from '../../dataLinks/dialogs.tsx';
@@ -85,7 +85,7 @@ async function createAndOpen(content: string, name?: string, note?: string, book
 async function openTemplate(template: Template) {
   await Promise.all([loadDocs(), loadSheets()]);
   using blank = LocalDocument.create();
-  using grids = Workbook.create();
+  using grids = Sheets.create();
   const [sheet] = grids.sheets();
   if (!sheet) throw new Error('The new workbook has no sheet.');
   grids.apply(template.build(sheet.id));

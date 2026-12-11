@@ -1,4 +1,4 @@
-import type { CellRef, CellView, Range, Workbook } from '@usual-office/core/sheets';
+import type { CellRef, CellView, Range, Sheets } from '@usual-office/core/sheets';
 
 import type { CellIndex, Dimension } from './gridSelection.ts';
 import { SHEET_COLUMNS, SHEET_ROWS } from './sheetData.ts';
@@ -144,7 +144,7 @@ function patchChunks(
 }
 
 function makeViewportIndex(
-  book: Workbook,
+  book: Sheets,
   sheet: string,
   state: ViewportState,
 ): { index: CellIndex; allCells: () => CellView[] } {
@@ -295,9 +295,9 @@ export type ViewportEntry = {
 
 type DeltaLogEntry = { sheet: string; version: number; delta: ViewportDelta };
 const MAX_DELTA_LOG = 32;
-const deltaLogs = new WeakMap<Workbook, DeltaLogEntry[]>();
+const deltaLogs = new WeakMap<Sheets, DeltaLogEntry[]>();
 
-function recordViewportDelta(book: Workbook, sheet: string, version: number, delta: ViewportDelta) {
+function recordViewportDelta(book: Sheets, sheet: string, version: number, delta: ViewportDelta) {
   let log = deltaLogs.get(book);
   if (!log) {
     log = [];
@@ -314,7 +314,7 @@ function recordViewportDelta(book: Workbook, sheet: string, version: number, del
  * or `'whole'` if history was evicted or a full sheet invalidation occurred.
  */
 export function viewportDeltasSince(
-  book: Workbook,
+  book: Sheets,
   sheet: string,
   fromVersion: number,
   toVersion: number,
@@ -339,14 +339,14 @@ export function viewportDeltasSince(
  * Per-workbook viewport state synced incrementally with `book.watchCells` + `book.cellChanges`.
  * Caching by `(book, sheet, version, layoutVersion)` makes it idempotent under React StrictMode double renders.
  */
-const entries = new WeakMap<Workbook, ViewportEntry>();
+const entries = new WeakMap<Sheets, ViewportEntry>();
 
 function sameRef(a: CellRef | undefined, b: CellRef | undefined): boolean {
   return a === b || (a !== undefined && b !== undefined && a.row === b.row && a.col === b.col);
 }
 
 function nextUsedAfterDelta(
-  book: Workbook,
+  book: Sheets,
   sheet: string,
   prevUsed: CellRef | undefined,
   delta: { areas: Range[]; cells: CellView[]; removed: CellRef[] },
@@ -366,7 +366,7 @@ function nextUsedAfterDelta(
 }
 
 export function syncViewportCells(
-  book: Workbook,
+  book: Sheets,
   sheet: string,
   version: number,
   layoutVersion = 0,

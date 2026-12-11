@@ -6,7 +6,7 @@ This repository contains the local document, spreadsheet and canvas engines and 
 
 | Folder          | Responsibility                                                              |
 | --------------- | --------------------------------------------------------------------------- |
-| `crates/core`   | Pure Rust document model, operations, native files and Word interchange     |
+| `crates/docs`   | Pure Rust document model, operations, native files and Word interchange     |
 | `crates/sheets` | Pure Rust spreadsheet model, formulas, operations and native workbook files |
 | `crates/canvas` | Pure Rust canvas model: pages, frames of HTML, element trees, components    |
 | `crates/wasm`   | wasm-bindgen interface to the engines                                       |

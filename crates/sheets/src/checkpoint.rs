@@ -1,4 +1,4 @@
-//! Versioned chunked binary checkpointing for [`Workbook`].
+//! Versioned chunked binary checkpointing for [`Sheets`].
 //!
 //! Layout:
 //! - **Manifest** (`kind::SHEETS_MANIFEST`): workbook metadata, binary-encoded [`StyleTable`],
@@ -31,7 +31,7 @@ use crate::{
     Baseline, Border, BorderStyle, CellFormat, CellRef, DataLink, DataValidation, FillPattern,
     FormulaError, GradientFill, GradientKind, GradientStop, HorizontalAlign, MAX_COLS, MAX_ROWS,
     NumberFormat, NumberFormatKind, OutlineGroup, PageLayout, PasswordHash, PatternStyle,
-    Protection, Range, Rotation, StackedRotation, Value, VerticalAlign, Workbook, Wrap,
+    Protection, Range, Rotation, Sheets, StackedRotation, Value, VerticalAlign, Wrap,
 };
 
 fn pool_key(sheet_id: &str) -> String {
@@ -42,7 +42,7 @@ fn block_key(sheet_id: &str, bid: u32) -> String {
     format!("s:{sheet_id}:b:{bid}")
 }
 
-impl Workbook {
+impl Sheets {
     /// Returns whether the workbook has unsaved mutations since creation or the last `checkpoint_dirty`.
     #[must_use]
     pub fn is_dirty(&self) -> bool {
@@ -50,7 +50,7 @@ impl Workbook {
     }
 }
 
-impl ChunkedCheckpoint for Workbook {
+impl ChunkedCheckpoint for Sheets {
     fn is_dirty(&self) -> bool {
         self.manifest_dirty
             || !self.deleted_chunks.is_empty()
@@ -368,7 +368,7 @@ fn decode_row_block(bytes: &[u8], pool_len: usize) -> BaseResult<RowBlock> {
 // Manifest encoder
 // -----------------------------------------------------------------------------
 
-fn encode_manifest(wb: &Workbook) -> Vec<u8> {
+fn encode_manifest(wb: &Sheets) -> Vec<u8> {
     let mut w = BinWriter::with_capacity(512 + wb.sheets.len() * 256);
     w.write_header(kind::SHEETS_MANIFEST);
 
@@ -1368,7 +1368,7 @@ mod tests {
 
     use crate::{
         Border, BorderPatch, BorderStyle, CalculationMode, Change, FormatPatch, MergeHow, Op,
-        Range, Workbook,
+        Range, Sheets,
     };
 
     fn apply_delta(store: &mut BTreeMap<String, Vec<u8>>, delta: &usual_base::CheckpointDelta) {
@@ -1392,7 +1392,7 @@ mod tests {
     #[test]
     #[allow(clippy::too_many_lines)]
     fn full_and_incremental_dirty_checkpoint_roundtrip() {
-        let mut wb = Workbook::new();
+        let mut wb = Sheets::new();
         for r in 0..200_u32 {
             wb.apply(Op::SetCell {
                 sheet: "sheet-1".into(),
@@ -1445,7 +1445,7 @@ mod tests {
 
         // Packed full checkpoint round-trip.
         let packed = encode_checkpoint(&wb);
-        let restored: Workbook = decode_checkpoint(&packed).unwrap();
+        let restored: Sheets = decode_checkpoint(&packed).unwrap();
         assert_eq!(wb, restored);
 
         // Incremental dirty store test.
@@ -1469,7 +1469,7 @@ mod tests {
         apply_delta(&mut store, &d1);
 
         let restored1 =
-            Workbook::from_checkpoint(&d1.manifest, &|k| store.get(k).map(Vec::as_slice)).unwrap();
+            Sheets::from_checkpoint(&d1.manifest, &|k| store.get(k).map(Vec::as_slice)).unwrap();
         assert_eq!(wb, restored1);
 
         // Clear all cells in block 3 (rows 192..=199): must emit deleted chunk `s:sheet-1:b:3`!
@@ -1483,7 +1483,7 @@ mod tests {
         assert!(d2.deleted.contains(&"s:sheet-1:b:3".to_owned()));
         apply_delta(&mut store, &d2);
         let restored2 =
-            Workbook::from_checkpoint(&d2.manifest, &|k| store.get(k).map(Vec::as_slice)).unwrap();
+            Sheets::from_checkpoint(&d2.manifest, &|k| store.get(k).map(Vec::as_slice)).unwrap();
         assert_eq!(wb, restored2);
 
         // Undo the clear: must re-emit `s:sheet-1:b:3` in dirty and NOT in deleted!
@@ -1493,7 +1493,7 @@ mod tests {
         assert!(!d3.deleted.contains(&"s:sheet-1:b:3".to_owned()));
         apply_delta(&mut store, &d3);
         let restored3 =
-            Workbook::from_checkpoint(&d3.manifest, &|k| store.get(k).map(Vec::as_slice)).unwrap();
+            Sheets::from_checkpoint(&d3.manifest, &|k| store.get(k).map(Vec::as_slice)).unwrap();
         assert_eq!(wb, restored3);
 
         // Duplicate sheet + remove sheet + undo remove sheet.
@@ -1515,20 +1515,20 @@ mod tests {
         assert!(d5.deleted.iter().any(|k| k == "s:sheet-2:b:0"));
         apply_delta(&mut store, &d5);
         let restored5 =
-            Workbook::from_checkpoint(&d5.manifest, &|k| store.get(k).map(Vec::as_slice)).unwrap();
+            Sheets::from_checkpoint(&d5.manifest, &|k| store.get(k).map(Vec::as_slice)).unwrap();
         assert_eq!(wb, restored5);
 
         wb.apply_ops_with_reverse(del.reverse).unwrap();
         let d6 = wb.checkpoint_dirty();
         apply_delta(&mut store, &d6);
         let restored6 =
-            Workbook::from_checkpoint(&d6.manifest, &|k| store.get(k).map(Vec::as_slice)).unwrap();
+            Sheets::from_checkpoint(&d6.manifest, &|k| store.get(k).map(Vec::as_slice)).unwrap();
         assert_eq!(wb, restored6);
     }
 
     #[test]
     fn manual_calculation_mode_preserves_cached_formula_values() {
-        let mut wb = Workbook::new();
+        let mut wb = Sheets::new();
         wb.apply(Op::SetCell {
             sheet: "sheet-1".into(),
             row: 0,
@@ -1556,7 +1556,7 @@ mod tests {
         .unwrap();
         // In Manual mode, B1 still displays stale cached 30 until Calculate.
         let packed = encode_checkpoint(&wb);
-        let restored: Workbook = decode_checkpoint(&packed).unwrap();
+        let restored: Sheets = decode_checkpoint(&packed).unwrap();
         assert_eq!(wb, restored);
         assert_eq!(
             restored.cell("sheet-1", 0, 1).unwrap().unwrap().display,

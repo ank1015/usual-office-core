@@ -1,11 +1,11 @@
-import { Workbook } from '@usual-office/core/sheets';
+import { Sheets } from '@usual-office/core/sheets';
 import { expect, test } from 'vitest';
 
 import { SHEET_ROWS } from '../sheetData.ts';
 import { DEFAULT_SETTINGS, paginate, readSheet, usedRange } from './pages.ts';
 
-function sheetWith(build: (wb: Workbook, sheet: string) => void) {
-  using wb = Workbook.create();
+function sheetWith(build: (wb: Sheets, sheet: string) => void) {
+  using wb = Sheets.create();
   const sheet = wb.sheets()[0]?.id ?? '';
   build(wb, sheet);
   return readSheet(wb, sheet, 'Sheet1');

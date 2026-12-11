@@ -34,7 +34,7 @@ import {
 } from '@usual-office/core/book';
 import { Canvas, loadCanvas, type Op as CanvasOp } from '@usual-office/core/canvas';
 import { WorkbookCopy } from '@usual-office/core/copy';
-import { Access, loadSheets, Workbook } from '@usual-office/core/sheets';
+import { Access, loadSheets, Sheets } from '@usual-office/core/sheets';
 import { Deck, loadSlides, type Op as SlidesOp } from '@usual-office/core/slides';
 
 import { withEdit } from '../doc/changes/history.ts';
@@ -161,7 +161,7 @@ function keptByOthers(book: string): [string, string][] {
 }
 
 /** The grid sheets as the book model checks its sheet tabs against them (CHANGE-BOOK-004). */
-export function gridSheets(grids: Pick<Workbook, 'sheets'>) {
+export function gridSheets(grids: Pick<Sheets, 'sheets'>) {
   return grids
     .sheets()
     .map(({ id, name, color, hidden }) => ({ id, name, hidden, ...(color && { color }) }));
@@ -358,7 +358,7 @@ function withPictures(
 }
 
 export type LoadedGrids = {
-  model: Workbook;
+  model: Sheets;
   id: string;
   versions: SheetVersion[];
   history: HistoryEntry[];
@@ -511,8 +511,8 @@ export class OpenWorkbook {
   readonly session: LocalSession;
   readonly book: Book;
   readonly copy: WorkbookCopy;
-  #grids: Workbook | undefined;
-  #detached: Workbook | undefined;
+  #grids: Sheets | undefined;
+  #detached: Sheets | undefined;
   #loading: Promise<LoadedGrids | undefined> | undefined;
   #listeners = new Set<WorkbookEvents>();
   /** The localStorage key each own change not yet accepted is kept under. */
@@ -643,7 +643,7 @@ export class OpenWorkbook {
   }
 
   /** The grids, when loaded. */
-  get grids(): Workbook | undefined {
+  get grids(): Sheets | undefined {
     return this.#grids;
   }
 
@@ -1033,14 +1033,14 @@ export class OpenWorkbook {
       loadSheets(),
     ]);
     if (!cp) return undefined;
-    let model: Workbook;
+    let model: Sheets;
     if (cp.manifest) {
       if (cp.assetIds?.length) await loadPictureAssetIds(this.id, cp.assetIds);
-      model = Workbook.fromCheckpoint(cp.manifest, cp.chunks ?? new Map());
+      model = Sheets.fromCheckpoint(cp.manifest, cp.chunks ?? new Map());
     } else {
       const json = cp.json ?? '';
       await loadPictureAssets(this.id, json);
-      model = Workbook.fromJson(json);
+      model = Sheets.fromJson(json);
     }
     const history: HistoryEntry[] = [];
     let at = cp.revision;
@@ -1076,7 +1076,7 @@ export class OpenWorkbook {
 
   /** A workbook saved before the log may have sheet tabs that differ from its grids: the book
    * is brought to the grids (CHANGE-LOG-009). */
-  #heal(model: Workbook): void {
+  #heal(model: Sheets): void {
     try {
       this.book.checkGrids(gridSheets(model));
     } catch {

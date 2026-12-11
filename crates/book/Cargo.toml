@@ -11,7 +11,7 @@ default = ["runtime", "json-snapshots"]
 # Full multi-engine `WorkbookRuntime` + typed `Change`/`Part` across all 4 content engines.
 # Disable with `--no-default-features` for a tiny book-structure + envelope-only build.
 runtime = [
-    "dep:usual-core",
+    "dep:usual-docs",
     "dep:usual-sheets",
     "dep:usual-canvas",
     "dep:usual-slides",
@@ -19,7 +19,7 @@ runtime = [
 # Full-tab JSON snapshot mount/export (`mount_*_from_json` / `tab_json`). Off in headless
 # binary-checkpoint-only worker builds.
 json-snapshots = [
-    "usual-core?/json-snapshots",
+    "usual-docs?/json-snapshots",
     "usual-sheets?/json-snapshots",
     "usual-canvas?/json-snapshots",
     "usual-slides?/json-snapshots",
@@ -29,7 +29,7 @@ tsify = [
     "dep:tsify",
     "dep:wasm-bindgen",
     "usual-base/tsify",
-    "usual-core?/tsify",
+    "usual-docs?/tsify",
     "usual-sheets?/tsify",
     "usual-canvas?/tsify",
     "usual-slides?/tsify",
@@ -38,7 +38,7 @@ tsify = [
 [dependencies]
 usual-base = { path = "../base" }
 # Without files, views or JSON snapshots by default: the caller chooses which features to turn on.
-usual-core = { path = "../core", optional = true, default-features = false }
+usual-docs = { path = "../docs", optional = true, default-features = false }
 usual-sheets = { path = "../sheets", optional = true, default-features = false }
 usual-canvas = { path = "../canvas", optional = true, default-features = false }
 usual-slides = { path = "../slides", optional = true, default-features = false }

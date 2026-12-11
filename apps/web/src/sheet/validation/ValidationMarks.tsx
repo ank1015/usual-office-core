@@ -2,7 +2,7 @@
 // input message under it while it is selected, and, for a list with an in-cell dropdown, the
 // ⌄ button just right of it that opens the list. The list itself is `ValidationListPopup`.
 
-import type { CellRef, DataValidation, Range, Workbook } from '@usual-office/core/sheets';
+import type { CellRef, DataValidation, Range, Sheets } from '@usual-office/core/sheets';
 import { memo, useLayoutEffect, useState } from 'react';
 
 import { useEditor } from '../editor.tsx';
@@ -20,7 +20,7 @@ const BUTTON = 16;
 
 let validationCache:
   | {
-      workbook: Workbook;
+      workbook: Sheets;
       sheet: string;
       validationVersion: number;
       row: number;
@@ -30,7 +30,7 @@ let validationCache:
   | undefined;
 
 function cachedValidation(
-  workbook: Workbook,
+  workbook: Sheets,
   sheet: string,
   validationVersion: number,
   at: CellRef,

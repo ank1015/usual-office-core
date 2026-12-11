@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/base", "crates/ooxml", "crates/drawingml", "crates/slides", "crates/core", "crates/sheets", "crates/canvas", "crates/book", "crates/wasm", "crates/wasm-io", "crates/wasm-worker"]
+members = ["crates/base", "crates/ooxml", "crates/drawingml", "crates/slides", "crates/docs", "crates/sheets", "crates/canvas", "crates/book", "crates/wasm", "crates/wasm-io", "crates/wasm-worker"]
 
 [workspace.package]
 version = "0.6.0"

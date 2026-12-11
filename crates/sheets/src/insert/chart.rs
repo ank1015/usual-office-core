@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::objects::{chart::check_data_range, value_text};
-use crate::{ChartData, ChartKind, DataRange, Error, SeriesKind, Stacking, Value, Workbook};
+use crate::{ChartData, ChartKind, DataRange, Error, SeriesKind, Sheets, Stacking, Value};
 
 use super::unknown;
 
@@ -52,7 +52,7 @@ pub struct ChartOptions {
 }
 
 impl ChartOptions {
-    pub(crate) fn normalize(&mut self, workbook: &Workbook) -> Result<(), Error> {
+    pub(crate) fn normalize(&mut self, workbook: &Sheets) -> Result<(), Error> {
         if self.bins.is_some_and(|n| !(1..=512).contains(&n))
             || self.hierarchy.len() > 12
             || self
@@ -399,7 +399,7 @@ pub struct HierarchyNode {
     pub children: Vec<HierarchyNode>,
 }
 
-impl Workbook {
+impl Sheets {
     /// Chart data transformed for its Insert gallery chart type.
     ///
     /// # Errors

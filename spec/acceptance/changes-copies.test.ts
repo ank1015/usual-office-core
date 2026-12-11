@@ -25,7 +25,7 @@ import {
 } from '../../packages/core/src/index.ts';
 import {
   Access,
-  Workbook,
+  Sheets,
   type Op as SheetOp,
   type PasswordHash,
 } from '../../packages/core/src/sheets.ts';
@@ -48,7 +48,7 @@ const GIF = Uint8Array.from(atob('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAA
   c.charCodeAt(0),
 );
 
-/** xorshift64*, as crates/core/tests/support/random_edits.rs: reproducible from a seed. */
+/** xorshift64*, as crates/docs/tests/support/random_edits.rs: reproducible from a seed. */
 class Rng {
   #state: bigint;
   constructor(seed: number) {
@@ -129,10 +129,10 @@ class Copy {
   readonly accesses = new Map<string, Access>();
   readonly holder: ChangeHolder;
   readonly book: Book;
-  readonly grids: Workbook;
+  readonly grids: Sheets;
   #author = '';
 
-  constructor(book: Book, grids: Workbook) {
+  constructor(book: Book, grids: Sheets) {
     this.book = book;
     this.grids = grids;
     this.holder = {
@@ -149,7 +149,7 @@ class Copy {
   }
 
   static load(saved: Saved): Copy {
-    const copy = new Copy(Book.fromJson(saved.book), Workbook.fromJson(saved.grids));
+    const copy = new Copy(Book.fromJson(saved.book), Sheets.fromJson(saved.grids));
     for (const [tab, json] of saved.docs) copy.docs.set(tab, Document.fromJson(json));
     for (const [tab, json] of saved.canvases) copy.canvases.set(tab, Canvas.fromJson(json));
     return copy;
@@ -317,7 +317,7 @@ function original(): Copy {
       { id: 'h1', kind: 'html', name: 'Page' },
     ],
   });
-  const grids = Workbook.create();
+  const grids = Sheets.create();
   grids.apply(
     [
       { type: 'addSheet', id: 'sheet-2', name: 'Sheet2' },

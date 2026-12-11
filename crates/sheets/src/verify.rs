@@ -5,7 +5,7 @@
 
 use std::cell::Cell;
 
-use crate::{CellView, Error, Op, Workbook, file};
+use crate::{CellView, Error, Op, Sheets, file};
 
 /// Larger workbooks (a test's thousands of cells) are not checked: each check copies it.
 const MAX_CELLS: usize = 400;
@@ -30,13 +30,13 @@ impl Drop for Inside {
     }
 }
 
-pub(crate) fn wanted(workbook: &Workbook) -> bool {
+pub(crate) fn wanted(workbook: &Sheets) -> bool {
     DEPTH.with(Cell::get) == 0
         && !workbook.formulas.deferring()
         && workbook.sheets.iter().map(|s| s.cells.len()).sum::<usize>() <= MAX_CELLS
 }
 
-fn values(workbook: &Workbook) -> Vec<Vec<CellView>> {
+fn values(workbook: &Sheets) -> Vec<Vec<CellView>> {
     workbook
         .sheets
         .iter()
@@ -45,7 +45,7 @@ fn values(workbook: &Workbook) -> Vec<Vec<CellView>> {
 }
 
 /// Values can be compared when nothing is random or stale.
-fn comparable(workbook: &Workbook) -> bool {
+fn comparable(workbook: &Sheets) -> bool {
     workbook.calculation_mode() == crate::CalculationMode::Automatic
         && !workbook.formulas.has_volatile()
 }
@@ -53,7 +53,7 @@ fn comparable(workbook: &Workbook) -> bool {
 /// The file, to compare. In manual calculation the file keeps what each formula shows, which
 /// waits for Calculate and has no reverse (Calculate cannot be undone, as in Excel): what a
 /// reverse gives back there is everything but those values.
-fn saved(workbook: &Workbook) -> String {
+fn saved(workbook: &Sheets) -> String {
     let json = file::to_json(workbook);
     if workbook.calculation_mode() != crate::CalculationMode::Manual {
         return json;
@@ -73,7 +73,7 @@ fn saved(workbook: &Workbook) -> String {
     file.to_string()
 }
 
-pub(crate) fn apply(workbook: &mut Workbook, op: Op) -> Result<(), Error> {
+pub(crate) fn apply(workbook: &mut Sheets, op: Op) -> Result<(), Error> {
     let _inside = Inside::enter();
     let before = saved(workbook);
     let before_values = values(workbook);

@@ -143,7 +143,7 @@ pub(super) fn write(xml: &mut Writer, policy: &Protection) {
     }
 }
 
-pub(super) fn read_structure(book: &mut crate::Workbook, root: &Element) -> Result<(), Error> {
+pub(super) fn read_structure(book: &mut crate::Sheets, root: &Element) -> Result<(), Error> {
     if let Some(el) = root.child_s("workbookProtection")
         && el.flag("lockStructure")
     {
@@ -156,7 +156,7 @@ pub(super) fn read_structure(book: &mut crate::Workbook, root: &Element) -> Resu
     Ok(())
 }
 
-pub(super) fn write_structure(xml: &mut Writer, book: &crate::Workbook) {
+pub(super) fn write_structure(xml: &mut Writer, book: &crate::Sheets) {
     if book.structure_protected {
         let mut attrs = vec![("lockStructure", "1".to_owned())];
         hash_attrs(book.structure_password.as_ref(), &mut attrs, &BOOK);

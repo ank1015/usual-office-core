@@ -3,7 +3,7 @@
 // are laid out by its editor, so each ticked document is shown in turn and its print pages,
 // drawn off screen, are kept; then the tab that was showing comes back and the preview opens.
 
-import type { Workbook } from '@usual-office/core/sheets';
+import type { Sheets } from '@usual-office/core/sheets';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 
@@ -102,7 +102,7 @@ function SheetPart({
   name,
   made,
 }: {
-  workbook: Workbook;
+  workbook: Sheets;
   tab: FileRecord;
   name: string;
   made: number;
@@ -133,7 +133,7 @@ function SheetPart({
   );
 }
 
-function Pages({ state, workbook }: { state: PdfJob; workbook: Workbook | undefined }) {
+function Pages({ state, workbook }: { state: PdfJob; workbook: Sheets | undefined }) {
   return state.tabs.map((tab, i) => {
     const canvas = state.canvases.get(tab.id);
     if (canvas) return <CanvasPdfPart key={tab.id} pages={canvas} part={i} />;
@@ -173,7 +173,7 @@ function Preparing({ done, of }: { done: number; of: number }) {
   );
 }
 
-function Preview({ state, workbook }: { state: PdfJob; workbook: Workbook | undefined }) {
+function Preview({ state, workbook }: { state: PdfJob; workbook: Sheets | undefined }) {
   const modal = useRef<HTMLDialogElement>(null);
   // A canvas tab's frames print once they have loaded (CANVAS-IO-010).
   const [printed, setPrinted] = useState<HTMLDivElement | null>(null);
@@ -237,7 +237,7 @@ export function PdfExport({
   workbook,
 }: {
   current: string;
-  workbook?: Workbook | undefined;
+  workbook?: Sheets | undefined;
 }) {
   const state = useCollect(current);
   if (state === undefined) return null;

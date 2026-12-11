@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 
 use crate::objects::value_text;
-use crate::{CellRef, Error, Range, Value, Workbook};
+use crate::{CellRef, Error, Range, Sheets, Value};
 
 use super::DataWrite;
 
@@ -228,7 +228,7 @@ fn compose(model: &[Piece], row: &[String]) -> Option<String> {
     Some(output)
 }
 
-impl Workbook {
+impl Sheets {
     /// The writes Flash Fill learns from the destination's existing examples.
     ///
     /// # Errors

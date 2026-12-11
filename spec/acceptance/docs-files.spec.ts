@@ -8,7 +8,7 @@ import { expect, type Page, test } from '@playwright/test';
 
 import { newDocument } from './doc-fixtures.ts';
 
-const WORD = readFileSync(new URL('../../crates/core/tests/fixtures/word.docx', import.meta.url));
+const WORD = readFileSync(new URL('../../crates/docs/tests/fixtures/word.docx', import.meta.url));
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const LEFT_OUT = /^Kept as text: 1 link\.$/;
 
@@ -38,7 +38,7 @@ test('[DOCS-FILE-011, DOCS-FILE-029] a Word import opens its document, saying wh
   await page.goto('/');
   await page
     .getByLabel('Import Word document')
-    .setInputFiles('crates/core/tests/fixtures/unresolved-link.docx');
+    .setInputFiles('crates/docs/tests/fixtures/unresolved-link.docx');
   await expect(page.getByRole('alert')).toHaveText(LEFT_OUT);
   await expect(paragraphs(page).first()).toHaveText('Unresolved link');
   await page.reload();

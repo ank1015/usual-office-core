@@ -1,7 +1,7 @@
 //! Native workbook JSON format and Excel `.xlsx` roundtrip tests across all shipped fixtures.
 
 use serde_json::json;
-use usual_sheets::{CellRef, Error, Op, Value, Workbook, file, xlsx};
+use usual_sheets::{CellRef, Error, Op, Sheets, Value, file, xlsx};
 
 const FIXTURES: &[(&str, &str)] = &[
     ("axis-runs.json", include_str!("../fixtures/axis-runs.json")),
@@ -83,7 +83,7 @@ fn malformed_and_future_version_files_are_refused() {
 
 #[test]
 fn xlsx_preserves_values_formulas_merges_and_tables() {
-    let mut book = Workbook::new();
+    let mut book = Sheets::new();
     let s = "sheet-1";
     for (row, col, input) in [
         (0, 0, "Item"),

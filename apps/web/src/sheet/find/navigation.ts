@@ -1,4 +1,4 @@
-import type { Workbook } from '@usual-office/core/sheets';
+import type { Sheets } from '@usual-office/core/sheets';
 import { useLayoutEffect } from 'react';
 
 import type { Editor, EditorStore } from '../editor.tsx';
@@ -6,7 +6,7 @@ import { growToMerges, single, topLeft } from '../gridSelection.ts';
 import type { Reference } from './reference.ts';
 
 type Destination = Reference & { focus: HTMLElement | undefined };
-const pending = new WeakMap<Workbook, Destination>();
+const pending = new WeakMap<Sheets, Destination>();
 
 function show(editor: Editor, { range, focus }: Destination) {
   const merges = editor.view.merges;

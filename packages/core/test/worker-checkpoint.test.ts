@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, test } from 'vitest';
 import { Document, isIoLoaded } from '../src/index.ts';
 import { Canvas } from '../src/canvas.ts';
 import { loadWorkerNode } from '../src/node.ts';
-import { Workbook } from '../src/sheets.ts';
+import { Sheets } from '../src/sheets.ts';
 import { Deck } from '../src/slides.ts';
 import { WorkerRuntime, type CheckpointDelta } from '../src/worker.ts';
 
@@ -200,7 +200,7 @@ describe('WorkerRuntime (usual-wasm-worker) + chunked binary checkpoints', () =>
       );
       expect(doc.toJson()).toContain('Hello DO');
 
-      using wb = Workbook.fromCheckpoint(
+      using wb = Sheets.fromCheckpoint(
         must(manifests.get('sheets'), 'sheets manifest'),
         must(chunks.get('sheets'), 'sheets chunks'),
       );
@@ -238,17 +238,17 @@ describe('WorkerRuntime (usual-wasm-worker) + chunked binary checkpoints', () =>
 
     // Workbook checkpoint + .xlsx handoff.
     {
-      using wb = Workbook.create();
+      using wb = Sheets.create();
       wb.apply([
         { type: 'setCell', sheet: 'sheet-1', row: 0, col: 0, input: '42' },
         { type: 'setCell', sheet: 'sheet-1', row: 0, col: 1, input: '=A1*3' },
       ]);
       const delta = wb.checkpointDirty();
-      using restored = Workbook.fromCheckpoint(delta.manifest, delta.dirty);
+      using restored = Sheets.fromCheckpoint(delta.manifest, delta.dirty);
       expect(restored.toJson()).toBe(wb.toJson());
       const { bytes } = restored.toXlsx();
-      const reopened = Workbook.readXlsx(bytes);
-      using wb2 = Workbook.fromJson(reopened.content);
+      const reopened = Sheets.readXlsx(bytes);
+      using wb2 = Sheets.fromJson(reopened.content);
       expect(wb2.cell('sheet-1', 0, 1)?.display).toBe('126');
     }
 

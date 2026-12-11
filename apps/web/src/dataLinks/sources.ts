@@ -13,7 +13,7 @@ import { DocIndex, lengthOf, samePlace } from '../doc/model.ts';
 import { allParagraphs } from '../doc/parts/indexes.ts';
 import { documentHeadings } from '../doc/headings.ts';
 import { Canvas, loadCanvas } from '@usual-office/core/canvas';
-import { loadSheets, Workbook } from '@usual-office/core/sheets';
+import { loadSheets, Sheets } from '@usual-office/core/sheets';
 import { readCanvasAssets, readFile, sheetsId } from '../storage.ts';
 import { openLatestCanvas, openLatestDocument, openLatestGrids } from '../store/local.ts';
 import { resolveSheet, sheetPlaces, type SheetTab } from './sheetSources.ts';
@@ -128,7 +128,7 @@ async function storedSheet(
   }
   const [sheets] = await Promise.all([read(sheetsId(record.book)), loadSheets()]);
   if (!sheets) return undefined;
-  return { tab, workbook: Workbook.fromJson(sheets.content) };
+  return { tab, workbook: Sheets.fromJson(sheets.content) };
 }
 /**
  * A canvas's anchors (CANVAS-LINK-008): named ones, then hidden ones (`_Ref1`), each in page,
@@ -284,7 +284,7 @@ export async function resolveBatch(queries: Query[], read = readFile): Promise<R
   const cache = new Map<string, Promise<ReturnType<typeof source> | undefined>>();
   // A sheet tab's record and the workbook's sheets, read once per workbook for the batch.
   const records = new Map<string, ReturnType<typeof read>>();
-  const books = new Map<string, Promise<Workbook | undefined>>();
+  const books = new Map<string, Promise<Sheets | undefined>>();
   function record(file: string) {
     let p = records.get(file);
     if (!p) {
@@ -300,7 +300,7 @@ export async function resolveBatch(queries: Query[], read = readFile): Promise<R
       p = useDirectBinary
         ? openLatestGrids(book)
         : Promise.all([read(sheetsId(book)), loadSheets()]).then(([f]) =>
-            f ? Workbook.fromJson(f.content) : undefined,
+            f ? Sheets.fromJson(f.content) : undefined,
           );
       books.set(book, p);
     }

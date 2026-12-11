@@ -6,10 +6,10 @@ use common::{FIRST, set};
 use usual_sheets::{
     Error, HeaderFooter, HeaderFooterRun, HeaderFooterText, LineSpan, Op, PageOrder, PageSetup,
     PaperSize, PrintFields, PrintPage, PrintPlanRequest, PrintScope, RunScript, RunUnderline,
-    Workbook, file,
+    Sheets, file,
 };
 
-fn plan(workbook: &Workbook, scope: PrintScope) -> Vec<PrintPage> {
+fn plan(workbook: &Sheets, scope: PrintScope) -> Vec<PrintPage> {
     workbook
         .print_plan(&PrintPlanRequest {
             sheet: FIRST.into(),
@@ -40,7 +40,7 @@ fn span(start: u32, end: u32) -> LineSpan {
 
 #[test]
 fn print_uses_jis_b_series_paper_dimensions() {
-    let mut workbook = Workbook::new();
+    let mut workbook = Sheets::new();
     set(&mut workbook, "A1", "data");
     for (paper, width_mm, height_mm) in
         [(PaperSize::B4, 257.0, 364.0), (PaperSize::B5, 182.0, 257.0)]
@@ -67,7 +67,7 @@ fn gridlines_and_frozen_rows_are_not_printed_unless_asked() {
     assert!(!setup.repeat_frozen_rows);
     assert_eq!(setup.page_order, PageOrder::DownThenOver);
 
-    let mut workbook = Workbook::new();
+    let mut workbook = Sheets::new();
     set(&mut workbook, "A100", "last");
     workbook
         .apply(Op::Freeze {
@@ -97,7 +97,7 @@ fn gridlines_and_frozen_rows_are_not_printed_unless_asked() {
 
 #[test]
 fn print_titles_repeat_on_every_page_and_move_with_their_rows() {
-    let mut workbook = Workbook::new();
+    let mut workbook = Sheets::new();
     set(&mut workbook, "A100", "last");
     // 12 columns: two pages across.
     set(&mut workbook, "L1", "wide");
@@ -182,7 +182,7 @@ fn run(text: &str) -> HeaderFooterRun {
 
 /// The one page of a sheet with this header and footer.
 fn with_header_footer(header: HeaderFooterText, footer: HeaderFooterText) -> PrintPage {
-    let mut workbook = Workbook::new();
+    let mut workbook = Sheets::new();
     set(&mut workbook, "A1", "x");
     workbook
         .apply(Op::SetHeaderFooter {
@@ -322,7 +322,7 @@ impl With for HeaderFooterRun {
 
 #[test]
 fn headers_and_footers_work_out_excels_codes_with_a_different_first_page() {
-    let mut workbook = Workbook::new();
+    let mut workbook = Sheets::new();
     set(&mut workbook, "A100", "last");
     workbook
         .apply(Op::AddSheet {
@@ -382,13 +382,13 @@ fn headers_and_footers_work_out_excels_codes_with_a_different_first_page() {
     assert_eq!(workbook, before);
 }
 
-fn set_two(workbook: &mut Workbook) {
+fn set_two(workbook: &mut Sheets) {
     common::set_on(workbook, "two", "A1", "note");
 }
 
 #[test]
 fn pages_go_down_then_over_or_over_then_down() {
-    let mut workbook = Workbook::new();
+    let mut workbook = Sheets::new();
     // Two pages down, two across.
     set(&mut workbook, "L60", "corner");
     let firsts = |pages: &[PrintPage]| {

@@ -13,13 +13,13 @@ version = "0.0.0"
 edition = "2024"
 publish = false
 [dependencies]
-usual-core = { path = "../../crates/core" }
+usual-docs = { path = "../../crates/docs" }
 serde_json = "1"
 [features]
-verify-reverse = ["usual-core/verify-reverse"]
+verify-reverse = ["usual-docs/verify-reverse"]
 [[bin]]
 name = "perf"
-path = "../../crates/core/examples/perf.rs"
+path = "../../crates/docs/examples/perf.rs"
 TOML
 sed -n '/^\[profile.release\]/,$p' Cargo.toml >> "$runner/Cargo.toml"
 cp Cargo.lock "$runner/Cargo.lock"

@@ -1,15 +1,10 @@
 // Reading a PivotTable and its report from the engine. Workbook reads depend on its edit
 // version because apply mutates it in place: each read takes it, for `useMemo`.
 
-import {
-  CoreError,
-  type PivotData,
-  type PivotTable,
-  type Workbook,
-} from '@usual-office/core/sheets';
+import { CoreError, type PivotData, type PivotTable, type Sheets } from '@usual-office/core/sheets';
 
 export function readPivot(
-  workbook: Workbook,
+  workbook: Sheets,
   sheet: string,
   id: string,
   _version: number,
@@ -19,7 +14,7 @@ export function readPivot(
 
 /** The report, or why the engine cannot make it (its source is too big). */
 export function readPivotData(
-  workbook: Workbook,
+  workbook: Sheets,
   sheet: string,
   id: string,
   _version: number,

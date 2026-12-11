@@ -1,7 +1,7 @@
 //! DOCS-PERF-BOUNDARY-001: the view after plain typing, patched from the view before it,
 //! equals the resolved view; anything that could change a derived value elsewhere declines.
 use serde_json::{Value as Json, json};
-use usual_core::{Doc, Document, Op, ViewEntry, ViewPart};
+use usual_docs::{Doc, Document, Op, ViewEntry, ViewPart};
 
 fn paragraph(id: &str, text: &str) -> Json {
     json!({ "id": id, "style": "Normal", "runs": [{ "text": text }] })

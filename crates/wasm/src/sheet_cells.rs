@@ -2,7 +2,7 @@
 //! sheet once; after an edit only what changed on it crosses to JavaScript: the cells of the
 //! areas the edit changed, and the formulas' cells (or spilled regions) whose results changed
 //! anywhere on it.
-use usual_sheets::{CellRef, CellView, Changed, Range, Workbook};
+use usual_sheets::{CellRef, CellView, Changed, Range, Sheets};
 
 /// Past this many areas, they are read as the one rectangle around them.
 const MAX_AREAS: usize = 64;
@@ -97,7 +97,7 @@ impl OpenCells {
     /// # Errors
     ///
     /// When the sheet is gone.
-    pub fn read(&mut self, book: &mut Workbook) -> Result<ChangesRead, usual_sheets::Error> {
+    pub fn read(&mut self, book: &mut Sheets) -> Result<ChangesRead, usual_sheets::Error> {
         debug_assert!(!self.whole, "read whole");
         if !self.recalculated && self.areas.is_empty() {
             return Ok(ChangesRead::Unchanged);
@@ -146,7 +146,7 @@ impl OpenCells {
         cells.sort_by_key(|cell| (cell.row, cell.col));
         cells.dedup_by_key(|cell| (cell.row, cell.col));
         let areas_json = serde_json::to_string(&areas).expect("areas json");
-        let cells_json = Workbook::encode_cells_compact(&cells);
+        let cells_json = Sheets::encode_cells_compact(&cells);
         let removed_json = serde_json::to_string(&removed).expect("removed json");
         let mut out =
             String::with_capacity(areas_json.len() + cells_json.len() + removed_json.len() + 32);

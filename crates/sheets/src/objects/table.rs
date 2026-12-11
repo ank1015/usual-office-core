@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use super::{check_id, value_text};
 use crate::format::normalize_color;
 use crate::formula::{Rename, converted_input};
-use crate::{CellRef, Error, MAX_INPUT_LEN, Range, Value, Workbook};
+use crate::{CellRef, Error, MAX_INPUT_LEN, Range, Sheets, Value};
 
 /// A table as it is kept (and written in the file).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -381,7 +381,7 @@ struct Found {
     table: usize,
 }
 
-impl Workbook {
+impl Sheets {
     fn find_table(&self, id: &str) -> Result<Found, Error> {
         self.sheets
             .iter()
@@ -823,7 +823,7 @@ pub(crate) fn column_names(
     }
 }
 
-impl Workbook {
+impl Sheets {
     /// The tables on a sheet, in the order they were added.
     ///
     /// # Errors

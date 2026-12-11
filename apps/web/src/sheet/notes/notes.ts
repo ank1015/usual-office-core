@@ -4,7 +4,7 @@
 // person's view, not the file's: kept outside React, as the comment request is, so that the
 // ribbon, the grid's menu and the search can ask, and `NoteBoxes` shows them.
 
-import type { CellNote, CellRef, Op, Workbook } from '@usual-office/core/sheets';
+import type { CellNote, CellRef, Op, Sheets } from '@usual-office/core/sheets';
 import { useSyncExternalStore } from 'react';
 
 import { currentAuthor } from '../../editor/comments/author.ts';
@@ -14,7 +14,7 @@ import { contains, type Selection } from '../gridSelection.ts';
 
 const EMPTY_NOTES: CellNote[] = [];
 // The notes of the open sheet, read once per change.
-let cached: { workbook: Workbook; sheet: string; version: number; notes: CellNote[] } | undefined;
+let cached: { workbook: Sheets; sheet: string; version: number; notes: CellNote[] } | undefined;
 
 /** The open sheet's notes, in reading order (row by row). */
 export function notesOf(

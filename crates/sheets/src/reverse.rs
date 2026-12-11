@@ -33,7 +33,7 @@ use crate::structure::{Move, Shift};
 use crate::style_table::{StyleId, StyleTable};
 use crate::{
     CalculationMode, CellRef, DefinedName, DeleteShift, Error, InsertShift, MAX_COLS, MAX_ROWS, Op,
-    Range, Workbook,
+    Range, Sheets,
 };
 
 /// What applying a change gave: the operations that reverse it, to apply in order, and what it
@@ -561,7 +561,7 @@ pub(crate) fn separate_moves(ops: &[Op]) -> bool {
         })
 }
 
-impl Workbook {
+impl Sheets {
     /// Applies an operation, and gives back the operations that reverse it and what it
     /// changed. Refused, it changes nothing.
     ///
@@ -587,14 +587,14 @@ impl Workbook {
         Ok(joined(self.apply_in_parts(ops, &mut |_, _| {})?))
     }
 
-    /// Applies operations as one change, as [`Workbook::apply_ops_with_reverse`] does, and gives
+    /// Applies operations as one change, as [`Sheets::apply_ops_with_reverse`] does, and gives
     /// back what each part of it reverses and changed: one part for all of them, or, when one
     /// of them moves cells (and there are several), one part for each, in order. `observe` is
     /// shown the workbook as each part leaves it (when one is refused after, none is kept).
     pub(crate) fn apply_in_parts(
         &mut self,
         ops: Vec<Op>,
-        observe: &mut dyn FnMut(&Workbook, &Applied),
+        observe: &mut dyn FnMut(&Sheets, &Applied),
     ) -> Result<Vec<Applied>, Error> {
         // Replaying inputs cannot reproduce a volatile result or a stale manual result.
         // Preserve only those cached values when an earlier operation may need rolling back.
@@ -619,7 +619,7 @@ impl Workbook {
     fn apply_parts(
         &mut self,
         ops: Vec<Op>,
-        observe: &mut dyn FnMut(&Workbook, &Applied),
+        observe: &mut dyn FnMut(&Sheets, &Applied),
     ) -> Result<Vec<Applied>, Error> {
         if separate_moves(&ops) {
             return match <[Op; 1]>::try_from(ops) {
@@ -658,7 +658,7 @@ impl Workbook {
     fn apply_each(
         &mut self,
         ops: Vec<Op>,
-        observe: &mut dyn FnMut(&Workbook, &Applied),
+        observe: &mut dyn FnMut(&Sheets, &Applied),
     ) -> Result<Vec<Applied>, Error> {
         let mut done: Vec<Applied> = Vec::new();
         for op in ops {
@@ -832,8 +832,8 @@ impl Workbook {
 
     /// A copy of the workbook's sheets and names that works nothing out: to try an operation
     /// on, to see what it leaves.
-    fn shadow(&self) -> Workbook {
-        Workbook {
+    fn shadow(&self) -> Sheets {
+        Sheets {
             sheets: self.sheets.clone(),
             styles: self.styles.clone(),
             formulas: self.formulas.shadow(),
@@ -849,7 +849,7 @@ impl Workbook {
     }
 
     /// A copy of the workbook's metadata and objects with empty `CellStore`s.
-    fn shadow_without_cells(&self) -> Workbook {
+    fn shadow_without_cells(&self) -> Sheets {
         let sheets = self
             .sheets
             .iter()
@@ -874,7 +874,7 @@ impl Workbook {
                 objects: s.objects.clone(),
             })
             .collect();
-        Workbook {
+        Sheets {
             sheets,
             styles: self.styles.clone(),
             formulas: self.formulas.shadow(),

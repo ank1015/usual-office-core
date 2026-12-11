@@ -4,7 +4,7 @@ use super::{
 };
 use crate::{
     Chart, ChartAnchor, ChartKind, DataRange, DrawingContent, DrawingPlacement, Error, ImageFormat,
-    LegendPosition, ObjectKind, Stacking, Workbook,
+    LegendPosition, ObjectKind, Sheets, Stacking,
     xlsx::{
         Omissions,
         drawings::{CHART, DML, EMU, XDR},
@@ -38,7 +38,7 @@ fn end(xml: &mut Writer) {
 }
 fn series_ref(
     xml: &mut Writer,
-    book: &Workbook,
+    book: &Sheets,
     tag: &str,
     r: &DataRange,
     numeric: bool,
@@ -64,7 +64,7 @@ fn series_ref(
     xml.close(tag);
     Ok(())
 }
-fn chart_xml(book: &Workbook, c: &Chart) -> Result<Option<Vec<u8>>, Error> {
+fn chart_xml(book: &Sheets, c: &Chart) -> Result<Option<Vec<u8>>, Error> {
     use ChartKind as K;
     let spec = &c.spec;
     let mut groups = Vec::<(ChartKind, bool, Vec<usize>)>::new();
@@ -233,7 +233,7 @@ fn chart_tag(kind: ChartKind) -> Option<&'static str> {
 }
 fn plot_group(
     xml: &mut Writer,
-    book: &Workbook,
+    book: &Sheets,
     spec: &crate::ChartSpec,
     kind: ChartKind,
     right: bool,
@@ -282,7 +282,7 @@ fn plot_group(
 }
 pub(super) fn write(
     xml: &mut Writer,
-    book: &Workbook,
+    book: &Sheets,
     index: usize,
     package: &mut Package,
     sheet_rels: &mut Relations,
@@ -376,7 +376,7 @@ pub(super) fn write(
 
 fn series(
     xml: &mut Writer,
-    book: &Workbook,
+    book: &Sheets,
     spec: &crate::ChartSpec,
     scatter: bool,
     indices: &[usize],
@@ -449,7 +449,7 @@ fn image_type(format: ImageFormat) -> (&'static str, &'static str) {
 fn picture(
     drawing_xml: &mut Writer,
     d: &crate::Drawing,
-    book: &Workbook,
+    book: &Sheets,
     package: &mut Package,
     rels: &mut Relations,
     omitted: &mut Omissions,

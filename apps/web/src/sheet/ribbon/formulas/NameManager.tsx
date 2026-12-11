@@ -458,7 +458,7 @@ function DefineName({
       <p className="x-name-scope">
         <Icon icon="layout:info" size={14} />
         <span>
-          Currently, Scope cannot be edited on Excel for the web. Names are scoped to Workbook by
+          Currently, Scope cannot be edited on Excel for the web. Names are scoped to Sheets by
           default.
         </span>
       </p>

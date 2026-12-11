@@ -1,6 +1,6 @@
 //! Core Word `.docx` import/export roundtrip tests across all shipped fixtures.
 
-use usual_core::{Document, Op, doc_from_docx};
+use usual_docs::{Document, Op, doc_from_docx};
 
 const DOCX_FIXTURES: &[(&str, &[u8])] = &[
     ("1-resume.docx", include_bytes!("../fixtures/1-resume.docx")),

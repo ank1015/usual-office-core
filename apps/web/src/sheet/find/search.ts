@@ -1,4 +1,4 @@
-import type { CellView, Range, Workbook } from '@usual-office/core/sheets';
+import type { CellView, Range, Sheets } from '@usual-office/core/sheets';
 
 import { isFormula } from '../formula/tokens.ts';
 import { contains } from '../gridSelection.ts';
@@ -133,7 +133,7 @@ function compareCells(a: Match | Place, b: Match | Place, order: Order) {
 
 /** Returns one match per cell, including annotations on empty cells. */
 export function sheetMatches(
-  workbook: Workbook,
+  workbook: Sheets,
   sheet: string,
   matcher: Matcher,
   lookIn: LookIn,

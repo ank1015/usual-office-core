@@ -1,5 +1,5 @@
 //! Versioned compact binary codec (`BinWriter`, `BinReader`) and chunked checkpoint primitives
-//! shared across all Usual Office engines (`Document`, `Workbook`, `Canvas`, `Deck`).
+//! shared across all Usual Office engines (`Document`, `Sheets`, `Canvas`, `Deck`).
 //!
 //! Zero external dependencies, zero `unsafe`, zero Serde overhead.
 

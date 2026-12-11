@@ -43,7 +43,7 @@ import initSheets, {
   translateFormula as rawTranslateFormula,
   transposeFormula as rawTransposeFormula,
   SheetAccess as WasmAccess,
-  Workbook as WasmWorkbook,
+  Sheets as WasmSheets,
 } from '../wasm-sheets/usual_wasm_sheets.js';
 
 let sheetsLoading: Promise<void> | undefined;
@@ -75,7 +75,7 @@ export function isSheetsLoaded(): boolean {
 // The opt-in boundary profiler (`boundaryPerf.ts`): Vite folds this away in ordinary builds.
 declare const UOC_BOUNDARY_PERF: boolean;
 const perf = typeof UOC_BOUNDARY_PERF !== 'undefined' && UOC_BOUNDARY_PERF;
-if (perf) instrument(WasmWorkbook);
+if (perf) instrument(WasmSheets);
 const timed = <T extends unknown[], R>(name: string, fn: (...args: T) => R) =>
   perf ? measure(name, fn) : fn;
 const wasmCellStyleCatalog = timed('cellStyleCatalog', rawCellStyleCatalog);
@@ -484,13 +484,13 @@ export class Access implements Disposable {
   }
 }
 
-export class Workbook implements Disposable {
-  #inner: WasmWorkbook;
+export class Sheets implements Disposable {
+  #inner: WasmSheets;
   #lentAssets: Set<string>;
   /** The sheet whose cells `openCells` keeps in step, and its cells as last read. */
   #open: { sheet: string; cells: CellView[] } | undefined;
 
-  private constructor(inner: WasmWorkbook, syncAssets = false) {
+  private constructor(inner: WasmSheets, syncAssets = false) {
     this.#inner = inner;
     if (syncAssets) {
       this.#lentAssets = mirrorHeldAssets(inner);
@@ -501,29 +501,29 @@ export class Workbook implements Disposable {
   }
 
   /** A new workbook, with one empty sheet. */
-  static create(): Workbook {
-    return new Workbook(new WasmWorkbook()).#clocked();
+  static create(): Sheets {
+    return new Sheets(new WasmSheets()).#clocked();
   }
 
   /** The workbook a native snapshot holds. */
-  static fromJson(json: string): Workbook {
-    return new Workbook(
-      call(() => WasmWorkbook.fromJson(json)),
+  static fromJson(json: string): Sheets {
+    return new Sheets(
+      call(() => WasmSheets.fromJson(json)),
       true,
     ).#clocked();
   }
 
-  static fromCheckpointPacked(bytes: Uint8Array): Workbook {
-    return new Workbook(
-      call(() => WasmWorkbook.fromCheckpointPacked(bytes)),
+  static fromCheckpointPacked(bytes: Uint8Array): Sheets {
+    return new Sheets(
+      call(() => WasmSheets.fromCheckpointPacked(bytes)),
       true,
     ).#clocked();
   }
 
-  static fromCheckpoint(manifest: Uint8Array, chunks: ChunkSource): Workbook {
+  static fromCheckpoint(manifest: Uint8Array, chunks: ChunkSource): Sheets {
     const { keys, data, lengths } = packChunks(chunks);
-    return new Workbook(
-      call(() => WasmWorkbook.fromCheckpoint(manifest, keys, data, lengths)),
+    return new Sheets(
+      call(() => WasmSheets.fromCheckpoint(manifest, keys, data, lengths)),
       true,
     ).#clocked();
   }
@@ -801,7 +801,7 @@ export class Workbook implements Disposable {
 
   /** Reopen the authoritative local storage record, expiring session-only grants. */
   reloadSnapshot(file: string) {
-    const next = call(() => WasmWorkbook.fromJson(file));
+    const next = call(() => WasmSheets.fromJson(file));
     this.#inner.free();
     this.#inner = next;
     this.#open = undefined;

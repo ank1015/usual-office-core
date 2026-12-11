@@ -17,7 +17,7 @@ import {
   type SheetInfo,
   type SheetLayout,
   CoreError,
-  Workbook,
+  Sheets,
 } from '@usual-office/core/sheets';
 import { type RefObject, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -50,23 +50,23 @@ const HISTORY = 100;
 /** How often the engine's clock is moved on. */
 const TICK_MS = 60_000;
 
-const bookEpochs = new WeakMap<Workbook, number>();
-const chartEpochs = new WeakMap<Workbook, number>();
-const changeLogs = new WeakMap<Workbook, { epoch: number; changed: Changed | 'all' }[]>();
+const bookEpochs = new WeakMap<Sheets, number>();
+const chartEpochs = new WeakMap<Sheets, number>();
+const changeLogs = new WeakMap<Sheets, { epoch: number; changed: Changed | 'all' }[]>();
 const MAX_CHANGE_LOG = 32;
 
 /** Synchronous mutation count for an in-place workbook, updated before React commits state. */
-export function workbookEpoch(book: Workbook): number {
+export function workbookEpoch(book: Sheets): number {
   return bookEpochs.get(book) ?? 0;
 }
 
 /** Synchronous chart-list mutation count for an in-place workbook. */
-export function chartsEpoch(book: Workbook): number {
+export function chartsEpoch(book: Sheets): number {
   return chartEpochs.get(book) ?? 0;
 }
 
 function markWorkbookMutated(
-  book: Workbook,
+  book: Sheets,
   chartsChanged: boolean,
   changed: Changed | 'all' = 'all',
 ) {
@@ -87,7 +87,7 @@ function markWorkbookMutated(
  * for recalculated formula values on `openSheet`) may have touched any of `targets`.
  */
 export function rangesTouchedSince(
-  book: Workbook,
+  book: Sheets,
   openSheet: string,
   fromEpoch: number,
   toEpoch: number,
@@ -406,7 +406,7 @@ export type Editor = {
   /** Forgets every undo and redo step: what they would put back no longer fits. */
   forgetHistory: () => void;
   /** The workbook. Read it freely; change it only with `apply`. */
-  workbook: Workbook;
+  workbook: Sheets;
   workbookId: string | undefined;
   /** The open sheet's ID. */
   sheet: string;
@@ -455,7 +455,7 @@ export type Editor = {
     | ((range: Range, size: { width: number; height: number }, centered: boolean) => ChartAnchor)
     | null
   >;
-  exportExcel: () => ReturnType<Workbook['toXlsx']>;
+  exportExcel: () => ReturnType<Sheets['toXlsx']>;
   /** The formula bar's input, which holds the keyboard while the cells have it. */
   cellInput: RefObject<HTMLTextAreaElement | null>;
   /** Selects a cell of the open sheet and scrolls it into view. Set by the grid. */
@@ -486,7 +486,7 @@ export {
 export const cellKey = (row: number, col: number) => `${row}:${col}`;
 
 /** `version` is only for memoizing: the same workbook reads differently after a change. */
-function readView(workbook: Workbook, sheet: string, _version: number, open = true): SheetView {
+function readView(workbook: Sheets, sheet: string, _version: number, open = true): SheetView {
   // The open sheet's cells are kept in step: after an edit only what it changed is read.
   const cells = open ? workbook.openCells(sheet) : workbook.cells(sheet);
   const regions = workbook.formatRegions(sheet);
@@ -505,27 +505,27 @@ function readView(workbook: Workbook, sheet: string, _version: number, open = tr
 
 const EMPTY_UNLOCKED: Range[] = [];
 
-function readFormats(book: Workbook, sheet: string, _v: number) {
+function readFormats(book: Sheets, sheet: string, _v: number) {
   return new CellFormats(book.formatRegions(sheet));
 }
-function readBorders(book: Workbook, sheet: string, _v: number) {
+function readBorders(book: Sheets, sheet: string, _v: number) {
   return new CellBorders(book.borderRegions(sheet));
 }
-function readMerges(book: Workbook, sheet: string, _v: number) {
+function readMerges(book: Sheets, sheet: string, _v: number) {
   return book.merges(sheet);
 }
-function readLayout(book: Workbook, sheet: string, _v: number) {
+function readLayout(book: Sheets, sheet: string, _v: number) {
   return book.layout(sheet);
 }
-function readPageLayout(book: Workbook, sheet: string, _v: number) {
+function readPageLayout(book: Sheets, sheet: string, _v: number) {
   return book.pageLayout(sheet);
 }
-function readUnlocked(book: Workbook, sheet: string, _v: number, guarded: boolean) {
+function readUnlocked(book: Sheets, sheet: string, _v: number, guarded: boolean) {
   return guarded ? book.unlockedAreas(sheet) : EMPTY_UNLOCKED;
 }
 
 function useSheetView(
-  book: Workbook,
+  book: Sheets,
   sheet: string,
   parts: PartVersions,
   guarded: boolean,
@@ -570,7 +570,7 @@ function useSheetView(
     [unlockedAreas, layout, pageLayout, viewport, formats, borders, merges],
   );
 }
-function readSheets(book: Workbook, _version: number) {
+function readSheets(book: Sheets, _version: number) {
   return book.sheets();
 }
 
@@ -580,7 +580,7 @@ function firstShown(sheets: SheetInfo[]) {
 
 /** The editor's state for a workbook, which it changes in place. */
 export function useEditorState(
-  book: Workbook,
+  book: Sheets,
   handlers: ChangeHandlers,
   requested: string | undefined,
   revision: number,
@@ -682,7 +682,7 @@ export function useEditorState(
         : [{ type: 'setWorksheetView', sheet: id, view: { zoom: level, gridlines } }];
     });
     if (!ops.length) return book.toXlsx();
-    using copy = Workbook.fromCheckpointPacked(book.checkpointPacked());
+    using copy = Sheets.fromCheckpointPacked(book.checkpointPacked());
     copy.apply(ops);
     return copy.toXlsx();
   }

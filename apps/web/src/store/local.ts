@@ -35,7 +35,7 @@ import {
   type Tab,
 } from '@usual-office/core/book';
 import { Canvas, loadCanvas, type Op as CanvasOp } from '@usual-office/core/canvas';
-import { Access, loadSheets, type Op as SheetOp, Workbook } from '@usual-office/core/sheets';
+import { Access, loadSheets, type Op as SheetOp, Sheets } from '@usual-office/core/sheets';
 import {
   type Context as SlidesContext,
   Deck,
@@ -691,7 +691,7 @@ function trim(
 }
 
 /** Applies the sheets parts of accepted changes to grids, as their authors did. */
-export function applySheets(grids: Workbook, changes: readonly Accepted[]): void {
+export function applySheets(grids: Sheets, changes: readonly Accepted[]): void {
   const batch: { id: string; time: Change['time']; ops: SheetOp[] }[] = [];
   for (const { change } of changes)
     for (const part of change.parts)
@@ -731,7 +731,7 @@ export async function checkpointToJson(cp: StoredCheckpoint): Promise<string> {
   }
   if (cp.engine === 'sheets') {
     if (cp.assetIds?.length) await loadPictureAssetIds(cp.book, cp.assetIds);
-    using wb = Workbook.fromCheckpoint(cp.manifest, chunks);
+    using wb = Sheets.fromCheckpoint(cp.manifest, chunks);
     return wb.toJson();
   }
   if (cp.engine === 'slides') {
@@ -2210,8 +2210,8 @@ export async function latestGrids(book: string): Promise<StoredDocument | undefi
   ];
   if (assetIds.length) await loadPictureAssetIds(book, assetIds);
   using grids = storedCp.manifest
-    ? Workbook.fromCheckpoint(storedCp.manifest, chunkMap)
-    : Workbook.fromJson(storedCp.json ?? '');
+    ? Sheets.fromCheckpoint(storedCp.manifest, chunkMap)
+    : Sheets.fromJson(storedCp.json ?? '');
   applySheets(grids, read.log);
   const history = [
     ...read.log
@@ -2310,7 +2310,7 @@ export async function openLatestDocument(
  * `applyAccepted` replay of trailing log), avoiding `checkpointToJson()` -> `Workbook.fromJson()`.
  * Caller owns and must `free()`.
  */
-export async function openLatestGrids(book: string): Promise<Workbook | undefined> {
+export async function openLatestGrids(book: string): Promise<Sheets | undefined> {
   const owner = sheetsId(book);
   const read = await run(
     'readonly',
@@ -2350,8 +2350,8 @@ export async function openLatestGrids(book: string): Promise<Workbook | undefine
   ];
   if (assetIds.length) await loadPictureAssetIds(book, assetIds);
   const grids = cp.manifest
-    ? Workbook.fromCheckpoint(cp.manifest, chunkMap)
-    : Workbook.fromJson(cp.json ?? '');
+    ? Sheets.fromCheckpoint(cp.manifest, chunkMap)
+    : Sheets.fromJson(cp.json ?? '');
   try {
     if (read.log.length) applySheets(grids, read.log);
   } catch (error) {

@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::objects::value_text;
-use crate::{CellRef, Error, MAX_COLS, MAX_INPUT_LEN, MAX_ROWS, Range, Value, Workbook};
+use crate::{CellRef, Error, MAX_COLS, MAX_INPUT_LEN, MAX_ROWS, Range, Sheets, Value};
 
 const MAX_WRITES: usize = 100_000;
 
@@ -363,7 +363,7 @@ fn check_options(delimiters: &[SplitDelimiter], options: &SplitOptions) -> Resul
     Ok(())
 }
 
-impl Workbook {
+impl Sheets {
     /// The cell writes and first occupied destination for Split Text to Columns.
     ///
     /// # Errors

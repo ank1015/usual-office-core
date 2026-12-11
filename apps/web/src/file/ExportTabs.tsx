@@ -2,7 +2,7 @@
 // hold every ticked tab in one file.
 
 import { Document as LocalDocument, loadDocs, loadIo, pageAssets } from '@usual-office/core';
-import { loadSheets, Workbook } from '@usual-office/core/sheets';
+import { loadSheets, Sheets } from '@usual-office/core/sheets';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import {
@@ -107,7 +107,7 @@ export async function exportTabs(
     }
     case 'xlsx': {
       const [json] = await Promise.all([grids(file), loadIo(), loadSheets()]);
-      using shown = Workbook.fromJson(json);
+      using shown = Sheets.fromJson(json);
       const keep = new Set(tabs.flatMap((t) => (t.sheet ? [t.sheet] : [])));
       const { bytes, leftOut } = chosenSheetsXlsx(json, keep, sheetViewOps(shown, file.book));
       saveBlob(
@@ -121,7 +121,7 @@ export async function exportTabs(
     }
     case 'csv': {
       const [json] = await Promise.all([grids(file), loadSheets()]);
-      using workbook = Workbook.fromJson(json);
+      using workbook = Sheets.fromJson(json);
       const text = sheetCsv({ workbook, sheet: first.sheet ?? '' });
       saveBlob(new Blob([text], { type: 'text/csv;charset=utf-8' }), fileName(name, 'csv'));
       return;

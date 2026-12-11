@@ -4,7 +4,7 @@ import { Canvas } from '../src/canvas.ts';
 import { unpackCheckpoint, unpackCheckpointBatch } from '../src/checkpoint.ts';
 import { docToDocx, importDocxSnapshotWithAssets, importXlsxWithAssets } from '../src/io.ts';
 import { loadCoreNode, loadWorkerNode } from '../src/node.ts';
-import { formatNumber, Workbook, type NumberFormat } from '../src/sheets.ts';
+import { formatNumber, Sheets, type NumberFormat } from '../src/sheets.ts';
 import { Deck, type Font, type Measured } from '../src/slides.ts';
 import { WorkerRuntime } from '../src/worker.ts';
 
@@ -214,7 +214,7 @@ describe('Phase 3 Step 1 — Slides Boundary Overhaul', () => {
 
 describe('Phase 3 Step 1 — Sheets Boundary Overhaul', () => {
   test('applySetCellSummarized, conditionalFormats.shown, SheetInfo flags, formatNumber WeakMap cache', () => {
-    using wb = Workbook.create();
+    using wb = Sheets.create();
 
     // Empty-feature flags start false on a fresh sheet.
     const emptyInfo = wb.sheets()[0];
@@ -370,7 +370,7 @@ describe('Phase 3 Step 1 — Canvas, Docs, Shared Assets & Standalone I/O', () =
     expect(importedDocx.content).toContain('Hello binary snapshot');
     expect(typeof importedDocx.assets).toBe('object');
 
-    using wb = Workbook.create();
+    using wb = Sheets.create();
     wb.apply({ type: 'setCell', sheet: 'sheet-1', row: 0, col: 0, input: '777' }, CLOCK);
     const { bytes: xlsxBytes } = wb.toXlsx();
     const importedXlsx = importXlsxWithAssets(xlsxBytes);

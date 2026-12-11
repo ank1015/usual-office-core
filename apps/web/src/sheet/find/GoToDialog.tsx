@@ -1,4 +1,4 @@
-import type { Workbook } from '@usual-office/core/sheets';
+import type { Sheets } from '@usual-office/core/sheets';
 import { useRef, useState } from 'react';
 
 import { useEditor } from '../editor.tsx';
@@ -11,7 +11,7 @@ import { openDialog } from '../ribbon/hosts.tsx';
 import { RibbonDialog } from '../ribbon/RibbonDialog.tsx';
 
 type History = { input: string; entries: string[] };
-const recent = new WeakMap<Workbook, History>();
+const recent = new WeakMap<Sheets, History>();
 const LIMIT = 10;
 
 function GoToDialog({ close }: { close: () => void }) {

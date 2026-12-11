@@ -33,7 +33,7 @@ Word export carries the family names and lets Word substitute when a family is u
 
 ## Spreadsheet engine
 
-The shared wasm module exposes both `Document` and `Workbook`. The latter owns every grid
+The shared wasm module exposes both `Document` and `Sheets`. The latter owns every grid
 in one workbook, including the dependency graph for cross-sheet formulas. The two engines
 have independent native files and operation types.
 
@@ -42,9 +42,9 @@ browser, first await `loadCore()` from `@usual-office/core`. In Node, call `load
 from `@usual-office/core/node`. Both loaders initialize the same module.
 
 ```ts
-import { Workbook, type Op } from '@usual-office/core/sheets';
+import { Sheets, type Op } from '@usual-office/core/sheets';
 
-using book = Workbook.create();
+using book = Sheets.create();
 const [sheet] = book.sheets();
 if (sheet) {
   const op: Op = { type: 'setCell', sheet: sheet.id, row: 0, col: 0, input: '=6*7' };
@@ -53,7 +53,7 @@ if (sheet) {
   const snapshot = book.toJson();
   const redo = book.apply(reverse).reverse;
   book.apply(redo);
-  using reopened = Workbook.fromJson(snapshot);
+  using reopened = Sheets.fromJson(snapshot);
 }
 ```
 

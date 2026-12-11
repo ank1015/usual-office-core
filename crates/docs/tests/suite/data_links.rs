@@ -1,5 +1,5 @@
 use serde_json::{Value, json};
-use usual_core::{Document, Op};
+use usual_docs::{Document, Op};
 
 fn op(v: Value) -> Op {
     serde_json::from_value(v).unwrap()
@@ -46,7 +46,7 @@ fn cached_links_round_trip_and_reverse() {
     assert_eq!(object["cached"], cached);
     d.apply(restore).unwrap();
     assert_eq!(d, linked);
-    let read = usual_core::doc_from_docx(&d.docx("Test").unwrap()).unwrap();
+    let read = usual_docs::doc_from_docx(&d.docx("Test").unwrap()).unwrap();
     assert_eq!(
         serde_json::to_value(read.doc.blocks[0].paragraph().unwrap()).unwrap()["runs"][0]["object"],
         state
@@ -82,7 +82,7 @@ fn table_value_and_linked_block() {
         .unwrap();
     let saved = consumer.clone();
     assert_eq!(Document::from_json(&saved.to_json()).unwrap(), saved);
-    let word = usual_core::doc_from_docx(&saved.docx("Table").unwrap()).unwrap();
+    let word = usual_docs::doc_from_docx(&saved.docx("Table").unwrap()).unwrap();
     let block = serde_json::to_value(&word.doc.blocks[0]).unwrap();
     assert_eq!(block["kind"], "linked");
     assert_eq!(block["cached"], v);
@@ -91,7 +91,7 @@ fn table_value_and_linked_block() {
         .apply(vec![op(json!({"type":"breakLink","block":"linked"}))])
         .unwrap();
     let body = consumer.view();
-    assert!(matches!(body.blocks[0], usual_core::DocBlock::Table(_)));
+    assert!(matches!(body.blocks[0], usual_docs::DocBlock::Table(_)));
     consumer.apply(back).unwrap();
     assert_eq!(consumer, saved);
     consumer.apply(undo).unwrap();
@@ -115,7 +115,7 @@ fn a_table_without_a_header_row_links_only_its_rows() {
     );
     let rows_of = |doc: &Document| {
         let view = doc.view();
-        let usual_core::DocBlock::Table(t) = &view.blocks[0] else {
+        let usual_docs::DocBlock::Table(t) = &view.blocks[0] else {
             panic!("a table");
         };
         t.rows
@@ -162,7 +162,7 @@ fn a_table_without_a_header_row_links_only_its_rows() {
             }
         }
         for file in [bytes.clone(), out.finish()] {
-            let word = usual_core::doc_from_docx(&file).unwrap();
+            let word = usual_docs::doc_from_docx(&file).unwrap();
             let block = serde_json::to_value(&word.doc.blocks[0]).unwrap();
             assert_eq!(block["kind"], "linked");
             assert_eq!(
@@ -203,7 +203,7 @@ fn bookmarked_value_uses_reviewed_text_and_survives_word() {
         json!({"type":"text","paragraphs":[
         {"text":"Start kept","style":"Normal"},{"text":"End","style":"Heading 1"}]})
     );
-    let imported = usual_core::doc_from_docx(&doc.docx("Source").unwrap()).unwrap();
+    let imported = usual_docs::doc_from_docx(&doc.docx("Source").unwrap()).unwrap();
     assert_eq!(imported.doc.bookmarks[0].id, "stable-id");
     assert_eq!(imported.doc.bookmarks[0].name, "_Ref123");
 }

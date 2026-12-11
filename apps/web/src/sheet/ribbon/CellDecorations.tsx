@@ -5,7 +5,7 @@ import {
   type ConditionalRule,
   formatNumber,
   type Range,
-  type Workbook,
+  type Sheets,
 } from '@usual-office/core/sheets';
 import { useMemo, useState } from 'react';
 
@@ -17,7 +17,7 @@ const EMPTY_CONDITIONS = new Map<string, ConditionalFormat>();
 const EMPTY_RULES: ConditionalRule[] = [];
 
 type CachedRules = {
-  workbook: Workbook;
+  workbook: Sheets;
   sheet: string;
   rulesVersion: number;
   rules: ConditionalRule[];
@@ -43,7 +43,7 @@ function ruleMayReadOutside(rule: ConditionalRule): boolean {
   return false;
 }
 
-function cachedRules(workbook: Workbook, sheet: string, rulesVersion: number): CachedRules {
+function cachedRules(workbook: Sheets, sheet: string, rulesVersion: number): CachedRules {
   if (
     rulesCache &&
     rulesCache.workbook === workbook &&
@@ -63,7 +63,7 @@ function cachedRules(workbook: Workbook, sheet: string, rulesVersion: number): C
 }
 
 type WindowCache = {
-  workbook: Workbook;
+  workbook: Sheets;
   sheet: string;
   rulesVersion: number;
   cellsVersion: number;
@@ -81,7 +81,7 @@ function createConditionalWindowReader() {
   return (
     hasRules: boolean,
     rulesInfo: ReturnType<typeof cachedRules>,
-    workbook: Workbook,
+    workbook: Sheets,
     sheet: string,
     rulesVersion: number,
     cellsVersion: number,
@@ -146,7 +146,7 @@ function createConditionalWindowReader() {
 }
 
 const EMPTY_RULES_INFO: CachedRules = {
-  workbook: undefined as unknown as Workbook,
+  workbook: undefined as unknown as Sheets,
   sheet: '',
   rulesVersion: -1,
   rules: EMPTY_RULES,
@@ -201,7 +201,7 @@ export function useConditionalWindow(window: Range | undefined) {
 }
 
 function readConditions(
-  workbook: Workbook,
+  workbook: Sheets,
   sheet: string,
   startRow: number | undefined,
   endRow: number | undefined,

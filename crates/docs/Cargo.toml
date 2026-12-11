@@ -1,5 +1,5 @@
 [package]
-name = "usual-core"
+name = "usual-docs"
 description = "The office suite's engine: its documents, the operations that change them, and their file format."
 version.workspace = true
 edition.workspace = true
@@ -33,7 +33,7 @@ wasm-bindgen = { version = "=0.2.130", optional = true }
 
 [dev-dependencies]
 # The engine itself, with every operation its tests apply checked to be reversed exactly.
-usual-core = { path = ".", features = ["verify-reverse"] }
+usual-docs = { path = ".", features = ["verify-reverse"] }
 
 [lints]
 workspace = true

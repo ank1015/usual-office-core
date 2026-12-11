@@ -11,7 +11,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 usual-base = { path = "../base" }
-usual-core = { path = "../core", default-features = false, features = ["files", "json-snapshots"] }
+usual-docs = { path = "../docs", default-features = false, features = ["files", "json-snapshots"] }
 usual-sheets = { path = "../sheets", default-features = false, features = ["files", "json-snapshots"] }
 usual-slides = { path = "../slides", default-features = false, features = ["files", "json-snapshots"] }
 serde = { version = "1", features = ["derive"] }

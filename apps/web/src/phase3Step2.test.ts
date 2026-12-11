@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { addAsset, clearPageAssets } from '@usual-office/core';
 import { Canvas } from '@usual-office/core/canvas';
-import { Workbook } from '@usual-office/core/sheets';
+import { Sheets } from '@usual-office/core/sheets';
 import { Deck, type Op as SlidesOp } from '@usual-office/core/slides';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
@@ -90,7 +90,7 @@ describe('Phase 3 Step 2 — Boundary & Worker Optimizations', () => {
   });
 
   test('formulaTables caches definedNames by version and tables by parts.tables + skips sheets without tables', () => {
-    using wb = Workbook.create();
+    using wb = Sheets.create();
     const sheet = wb.sheets()[0];
     if (!sheet) throw new Error('expected first sheet');
     wb.apply({
@@ -157,7 +157,7 @@ describe('Phase 3 Step 2 — Boundary & Worker Optimizations', () => {
   });
 
   test('withConditionalNumber uses pre-formatted condition.shown directly (zero formatNumber WASM calls)', () => {
-    using wb = Workbook.create();
+    using wb = Sheets.create();
     const sheet = wb.sheets()[0];
     if (!sheet) throw new Error('expected first sheet');
     wb.apply([

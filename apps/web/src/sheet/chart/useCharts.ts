@@ -8,7 +8,7 @@ import type {
   InsertChartData,
   NumberFormat,
   SheetInfo,
-  Workbook,
+  Sheets,
 } from '@usual-office/core/sheets';
 
 import { useMemo } from 'react';
@@ -37,7 +37,7 @@ type FormatContext = {
 
 /** The number format of a range's first value (after its header). */
 function formatOf(
-  workbook: Workbook,
+  workbook: Sheets,
   data: DataRange | undefined,
   header: boolean,
   context?: FormatContext,
@@ -64,7 +64,7 @@ function formatOf(
 const EMPTY_CHARTS: ChartView[] = [];
 let listCache:
   | {
-      workbook: Workbook;
+      workbook: Sheets;
       sheet: string;
       chartsVersion: number;
       epoch: number;
@@ -74,7 +74,7 @@ let listCache:
   | undefined;
 let viewsCache:
   | {
-      workbook: Workbook;
+      workbook: Sheets;
       sheet: string;
       chartsVersion: number;
       cellsVersion: number;
@@ -101,7 +101,7 @@ function chartTargets(list: readonly Chart[]): { sheet: string; range: DataRange
 
 /** `_version` is only for memoizing: the same workbook reads differently after a change. */
 export function readCharts(
-  workbook: Workbook,
+  workbook: Sheets,
   sheet: string,
   _version = 0,
   charts?: Chart[],
@@ -143,7 +143,7 @@ export function readCharts(
 }
 
 function cachedCharts(
-  workbook: Workbook,
+  workbook: Sheets,
   sheet: string,
   sheets: SheetInfo[],
   view: SheetView,

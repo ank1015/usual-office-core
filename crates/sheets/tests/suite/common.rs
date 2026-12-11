@@ -2,15 +2,15 @@
 
 #![allow(dead_code)]
 
-use usual_sheets::{CellRef, Clock, FormulaError, Op, Value, Workbook};
+use usual_sheets::{CellRef, Clock, FormulaError, Op, Sheets, Value};
 
 pub const FIRST: &str = "sheet-1";
 
-pub fn set(workbook: &mut Workbook, address: &str, input: &str) {
+pub fn set(workbook: &mut Sheets, address: &str, input: &str) {
     set_on(workbook, FIRST, address, input);
 }
 
-pub fn set_on(workbook: &mut Workbook, sheet: &str, address: &str, input: &str) {
+pub fn set_on(workbook: &mut Sheets, sheet: &str, address: &str, input: &str) {
     let CellRef { row, col } = CellRef::from_a1(address).unwrap();
     workbook
         .apply(Op::SetCell {
@@ -23,8 +23,8 @@ pub fn set_on(workbook: &mut Workbook, sheet: &str, address: &str, input: &str) 
 }
 
 /// A workbook whose first sheet has these inputs.
-pub fn book(inputs: &[(&str, &str)]) -> Workbook {
-    let mut workbook = Workbook::new();
+pub fn book(inputs: &[(&str, &str)]) -> Sheets {
+    let mut workbook = Sheets::new();
     for (address, input) in inputs {
         set(&mut workbook, address, input);
     }
@@ -32,11 +32,11 @@ pub fn book(inputs: &[(&str, &str)]) -> Workbook {
 }
 
 /// What a cell shows: `Empty` when it has nothing.
-pub fn value(workbook: &Workbook, address: &str) -> Value {
+pub fn value(workbook: &Sheets, address: &str) -> Value {
     value_on(workbook, FIRST, address)
 }
 
-pub fn value_on(workbook: &Workbook, sheet: &str, address: &str) -> Value {
+pub fn value_on(workbook: &Sheets, sheet: &str, address: &str) -> Value {
     let CellRef { row, col } = CellRef::from_a1(address).unwrap();
     workbook
         .cell(sheet, row, col)

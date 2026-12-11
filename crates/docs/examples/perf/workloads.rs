@@ -1,5 +1,5 @@
 use serde_json::{Value, json};
-use usual_core::Document;
+use usual_docs::Document;
 
 fn paragraph(id: &str, style: &str, text: &str) -> Value {
     json!({"id":id, "style":style, "runs":[{"text":text}]})
@@ -71,7 +71,7 @@ pub fn workload(long: bool) -> Document {
         }
         if long && page % 12 == 0 {
             let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=";
-            let png_id = usual_core::asset::id(&usual_core::asset::from_base64(png).unwrap());
+            let png_id = usual_docs::asset::id(&usual_docs::asset::from_base64(png).unwrap());
             runs.push(object(
                 &json!({"kind":"picture","format":"png","width":12,"height":12,"asset":png_id}),
             ));
@@ -100,7 +100,7 @@ pub fn workload(long: bool) -> Document {
     file["comments"] = json!(comments);
     if long {
         let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=";
-        let png_id = usual_core::asset::id(&usual_core::asset::from_base64(png).unwrap());
+        let png_id = usual_docs::asset::id(&usual_docs::asset::from_base64(png).unwrap());
         file["assets"] = json!({ png_id: png });
     }
     Document::from_json(&file.to_string()).unwrap()

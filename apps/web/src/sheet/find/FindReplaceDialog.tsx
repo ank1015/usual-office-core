@@ -1,4 +1,4 @@
-import type { Op, Workbook } from '@usual-office/core/sheets';
+import type { Op, Sheets } from '@usual-office/core/sheets';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { useFileInfo } from '../../editor/fileInfo.ts';
@@ -31,7 +31,7 @@ type Options = Omit<FindOptions, 'query' | 'lookIn'> & {
 };
 
 const NO_RESULTS = "We couldn't find what you were looking for.";
-const expanded = new WeakSet<Workbook>();
+const expanded = new WeakSet<Sheets>();
 
 function scan(
   source: Pick<Editor, 'workbook' | 'sheets' | 'sheet'>,
@@ -359,7 +359,7 @@ export function FindReplaceDialog({ panel, opened }: { panel: Tab | 'find-all'; 
                 onChange={(e) => chooseScope(e.currentTarget.value as Scope)}
               >
                 <option value="sheet">Sheet</option>
-                <option value="workbook">Workbook</option>
+                <option value="workbook">Sheets</option>
                 <option value="range">Specific range</option>
               </Select>
             </label>

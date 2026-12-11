@@ -342,7 +342,7 @@ test('[DOCS-BOOK-006] add a Word file, report loss and deduplicate its tab name'
     await button(page, 'Add Document').click();
     const picker = page.waitForEvent('filechooser');
     await item(page, 'Upload From Device…').click();
-    await (await picker).setFiles('crates/core/tests/fixtures/unresolved-link.docx');
+    await (await picker).setFiles('crates/docs/tests/fixtures/unresolved-link.docx');
     await expect(tab(page, name)).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByRole('alert')).toHaveText('Kept as text: 1 link.');
     expect(bookUrl(page)).toBe(book);
