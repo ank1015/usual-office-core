@@ -8,7 +8,7 @@ import { createContext, useCallback, useContext, useMemo, useRef, useState } fro
 import { docView } from '../doc/docState.ts';
 import type { DocSelection } from '../doc/model.ts';
 import { useLatest } from '../sheet/useLatest.ts';
-import { canUndoAdded, undoAdded } from '../store/addedTab.ts';
+import { canUndoAdded, undoAdded } from '@usual-office/session';
 import { EditorPosition } from './editorPosition.ts';
 export type TravelPosition = DocSelection & { marks?: MarkChanges | undefined };
 type TravelSelection = { from: TravelPosition; to: TravelPosition };

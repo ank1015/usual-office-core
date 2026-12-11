@@ -14,8 +14,6 @@
     "./canvas": "./src/canvas.ts",
     "./slides": "./src/slides.ts",
     "./book": "./src/book.ts",
-    "./backend": "./src/backend.ts",
-    "./copy": "./src/copy.ts",
-    "./memoryBackend": "./src/memoryBackend.ts"
+    "./backend": "./src/backend.ts"
   }
 }

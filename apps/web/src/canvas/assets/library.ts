@@ -11,8 +11,8 @@ import {
   type Publication,
 } from '@usual-office/core/canvas';
 
-import { readFile } from '../../storage.ts';
-import { loggedOps, withWorkbook } from '../../store/workbook.ts';
+import { readFile } from '@usual-office/session/indexeddb';
+import { loggedOps, withWorkbook } from '@usual-office/session';
 import { useCanvasLibraryState, useCanvasMirror } from '../mirror.ts';
 import { type CanvasSession } from '../session.ts';
 import {

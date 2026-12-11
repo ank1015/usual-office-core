@@ -20,8 +20,14 @@ import type { FileInfo } from '../editor/fileInfo.ts';
 import { showToast } from '../editor/toast.tsx';
 import { sheetCsv } from '../sheet/csv.ts';
 import type { RibbonDialog as SheetDialog } from '../sheet/ribbon/RibbonDialog.tsx';
-import { canvasKind, type FileRecord, loadPictureAssets, readFile, sheetsId } from '../storage.ts';
-import { workbookAssets } from '../store/assets.ts';
+import {
+  canvasKind,
+  type FileRecord,
+  loadPictureAssets,
+  readFile,
+  sheetsId,
+} from '@usual-office/session/indexeddb';
+import { workbookAssets } from '@usual-office/session';
 import { DOCX_TYPE } from './docx.ts';
 import { startPdf } from './pdfState.ts';
 import { chosenSheetsXlsx, sheetViewOps, valuesSaved } from './exportSheets.ts';

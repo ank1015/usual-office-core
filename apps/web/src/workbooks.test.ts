@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 
-import { relinked } from './storage.ts';
+import { relinked } from '@usual-office/session/indexeddb';
 
 test('CANVAS-IO-011: a workbook opened or copied keeps its canvases library links on the new tab ids', () => {
   const ids = new Map([

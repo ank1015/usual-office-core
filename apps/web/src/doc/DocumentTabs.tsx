@@ -47,7 +47,7 @@ import {
   renameDocument,
   renameGroup,
   ungroup,
-} from '../storage.ts';
+} from '@usual-office/session/indexeddb';
 
 const report = (e: unknown) => showToast(e instanceof Error ? e.message : String(e));
 /** A tab's icon in the tab list and its menus. */

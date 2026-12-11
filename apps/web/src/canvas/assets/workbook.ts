@@ -7,8 +7,8 @@
 import { Canvas, type Library, type LibraryAsset } from '@usual-office/core/canvas';
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 
-import { type FileRecord, readCanvasAssets, watchSaves } from '../../storage.ts';
-import { openLatestCanvas } from '../../store/local.ts';
+import { type FileRecord, readCanvasAssets, watchSaves } from '@usual-office/session/indexeddb';
+import { openLatestCanvas } from '@usual-office/session/indexeddb';
 import type { CanvasSession } from '../session.ts';
 
 export type CanvasWorkbook = {

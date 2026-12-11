@@ -14,9 +14,13 @@ import { allParagraphs } from '../doc/parts/indexes.ts';
 import { documentHeadings } from '../doc/headings.ts';
 import { Canvas } from '@usual-office/core/canvas';
 import { Sheets } from '@usual-office/core/sheets';
-import { readCanvasAssets, readFile, sheetsId } from '../storage.ts';
-import { workbookAssets } from '../store/assets.ts';
-import { openLatestCanvas, openLatestDocument, openLatestGrids } from '../store/local.ts';
+import { readCanvasAssets, readFile, sheetsId } from '@usual-office/session/indexeddb';
+import { workbookAssets } from '@usual-office/session';
+import {
+  openLatestCanvas,
+  openLatestDocument,
+  openLatestGrids,
+} from '@usual-office/session/indexeddb';
 import { resolveSheet, sheetPlaces, type SheetTab } from './sheetSources.ts';
 
 export type Place = {

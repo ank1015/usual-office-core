@@ -5,12 +5,13 @@ import { Sheets } from '@usual-office/core/sheets';
 import { Deck } from '@usual-office/core/slides';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
-import { CanvasBook } from '../canvas/shell/canvasBook.ts';
-import { DocumentBook } from '../doc/DocumentBook.ts';
-import { shouldReloadOnSaveNotice } from '../file/FilePage.tsx';
-import type { Plugins, Snapshot, Upstream } from '../plugins.ts';
-import { SheetBook } from '../sheet/SheetBook.ts';
-import { SlidesBook } from '../slides/slidesBook.ts';
+import { CanvasBook } from './canvas/shell/canvasBook.ts';
+import { DocumentBook } from './doc/DocumentBook.ts';
+import { shouldReloadOnSaveNotice } from './file/FilePage.tsx';
+import type { Snapshot, Upstream } from '@usual-office/core/backend';
+import { configure, sessionOptions } from '@usual-office/session';
+import { SheetBook } from './sheet/SheetBook.ts';
+import { SlidesBook } from './slides/slidesBook.ts';
 import {
   addCanvas,
   addSlides,
@@ -22,7 +23,7 @@ import {
   readFile,
   sheetsId,
   storeAsset,
-} from '../storage.ts';
+} from '@usual-office/session/indexeddb';
 import {
   ASSETS,
   CHECKPOINTS,
@@ -33,10 +34,14 @@ import {
   TABS,
   VERSIONS,
   WORKBOOKS,
-} from './db.ts';
-import { openLatestDocument, openLatestGrids, type CheckpointRecord } from './local.ts';
-import { openAssetBytes, workbookAssets } from './assets.ts';
-import { OpenWorkbook } from './workbook.ts';
+} from '@usual-office/session/indexeddb';
+import {
+  openLatestDocument,
+  openLatestGrids,
+  type CheckpointRecord,
+} from '@usual-office/session/indexeddb';
+import { openAssetBytes, workbookAssets } from '@usual-office/session';
+import { OpenWorkbook } from '@usual-office/session';
 
 // ─── Minimal in-memory IndexedDB + BroadcastChannel harness for Node Vitest ───────────────────
 
@@ -660,8 +665,7 @@ describe('IndexedDB v2 chunked binary checkpoints & FilePage notice filtering', 
       changes: [],
     };
 
-    const g = globalThis as { usualOfficePlugins?: Plugins | undefined };
-    const prevPlugins = g.usualOfficePlugins;
+    const prevUpstream = sessionOptions().upstream;
     const up: Upstream = {
       snapshot: async () => snap,
       seed: async () => true,
@@ -675,7 +679,7 @@ describe('IndexedDB v2 chunked binary checkpoints & FilePage notice filtering', 
       },
       close: () => undefined,
     };
-    g.usualOfficePlugins = { upstream: (id) => (id === bookId ? up : undefined) };
+    configure({ upstream: (id) => (id === bookId ? up : undefined) });
     try {
       const wb = await OpenWorkbook.open(bookId);
       // Verify IDB stored binary manifests + chunks (NOT JSON!).
@@ -705,7 +709,7 @@ describe('IndexedDB v2 chunked binary checkpoints & FilePage notice filtering', 
 
       await wb[Symbol.asyncDispose]();
     } finally {
-      g.usualOfficePlugins = prevPlugins;
+      configure({ upstream: prevUpstream });
     }
   });
 
@@ -765,9 +769,8 @@ describe('IndexedDB v2 chunked binary checkpoints & FilePage notice filtering', 
       close: () => undefined,
     };
 
-    const g = globalThis as { usualOfficePlugins?: Plugins | undefined };
-    const prevPlugins = g.usualOfficePlugins;
-    g.usualOfficePlugins = { upstream: (id) => (id === created.book ? up : undefined) };
+    const prevUpstream = sessionOptions().upstream;
+    configure({ upstream: (id) => (id === created.book ? up : undefined) });
     try {
       const wb = await OpenWorkbook.open(created.book);
       const docBook = await DocumentBook.open(wb, created.id);
@@ -824,7 +827,7 @@ describe('IndexedDB v2 chunked binary checkpoints & FilePage notice filtering', 
       if (!firstAsset) throw new Error('expected first asset id');
       expect(openAssetBytes(firstAsset)).toBeUndefined();
     } finally {
-      g.usualOfficePlugins = prevPlugins;
+      configure({ upstream: prevUpstream });
     }
   });
 });

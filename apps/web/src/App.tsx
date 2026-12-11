@@ -1,7 +1,7 @@
 import { lazy, Suspense, useSyncExternalStore } from 'react';
 
 import { useRoute } from './route.ts';
-import { isUpgradeBlocked, subscribeToUpgrade } from './store/db.ts';
+import { isUpgradeBlocked, subscribeToUpgrade } from '@usual-office/session/indexeddb';
 import { EditorShellSkeleton, HomeShellSkeleton } from './ui/Skeleton.tsx';
 
 const Workspace = lazy(() =>

@@ -1,8 +1,12 @@
 import type { Accepted } from '@usual-office/core/backend';
 import type { BookOp, Change, Part } from '@usual-office/core/book';
 import type { Op, Summary, Sheets } from '@usual-office/core/sheets';
-import { saveSheetVersion, type HistoryEntry, type SheetVersion } from '../storage.ts';
-import { VERSION_MS } from '../store/local.ts';
+import {
+  saveSheetVersion,
+  type HistoryEntry,
+  type SheetVersion,
+} from '@usual-office/session/indexeddb';
+import { VERSION_MS } from '@usual-office/session/indexeddb';
 import {
   bookOpsForGrids,
   GONE,
@@ -10,7 +14,7 @@ import {
   type Envelope,
   type LoadedGrids,
   type OpenWorkbook,
-} from '../store/workbook.ts';
+} from '@usual-office/session';
 import { showToast } from '../editor/toast.tsx';
 import { currentAuthor } from '../editor/comments/author.ts';
 import { rangeText } from './ribbon/data/region.ts';

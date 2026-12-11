@@ -1,10 +1,17 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 
+import { configure } from '@usual-office/session';
+
 import { App } from './App.tsx';
+import { currentAuthor } from './editor/comments/author.ts';
 import './fonts.css';
+import { revokeImageUrls } from './image.ts';
 import { parseRoute } from './route.ts';
 import './styles.css';
+
+// Changes are made under the name the person gave; pictures no open workbook shows are let go.
+configure({ authorName: currentAuthor, assetsReleased: (live) => void revokeImageUrls(live) });
 
 const root = document.getElementById('root');
 if (root === null) throw new Error('index.html has no #root');

@@ -1,0 +1,15 @@
+{
+  "name": "@usual-office/session",
+  "description": "An open workbook: its log, sync, saving, folding, kept changes and assets, over any backend.",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./indexeddb": "./src/indexeddb/index.ts",
+    "./memory": "./src/memory.ts"
+  },
+  "dependencies": {
+    "@usual-office/core": "workspace:*"
+  }
+}

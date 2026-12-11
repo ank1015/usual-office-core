@@ -9,7 +9,7 @@ import { useEffect, useRef, useState } from 'react';
 import { RibbonDialog } from '../../editor/ribbon/controls.tsx';
 import { openDialog } from '../../editor/ribbon/hosts.tsx';
 import { isWorkbookFile } from '../../file/workbookFile.ts';
-import { listFiles, readCanvasAssets, readFile } from '../../storage.ts';
+import { listFiles, readCanvasAssets, readFile } from '@usual-office/session/indexeddb';
 import type { CanvasSession } from '../session.ts';
 import { newId } from '../stage/frames.ts';
 import { Check, DIALOG, Select } from '../ui/index.ts';

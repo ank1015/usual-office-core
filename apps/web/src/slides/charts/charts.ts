@@ -4,7 +4,7 @@
 import type { ChartLink, ChartSpec, ChartView, Op } from '@usual-office/core/slides';
 import { useEffect } from 'react';
 
-import { addSheet, renameDocument } from '../../storage.ts';
+import { addSheet, renameDocument } from '@usual-office/session/indexeddb';
 import { idMaker, run } from '../commands.ts';
 import type { SlidesBook } from '../slidesBook.ts';
 import type { SlidesView } from '../view.ts';

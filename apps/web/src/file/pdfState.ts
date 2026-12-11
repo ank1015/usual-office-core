@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
 import type { PrintPage as CanvasPage } from '../canvas/io/PrintPreview.tsx';
-import { canvasKind, type FileRecord } from '../storage.ts';
+import { canvasKind, type FileRecord } from '@usual-office/session/indexeddb';
 
 /** A document's print pages as drawn: the section's style and its pages' markup. */
 export type DocPages = { style: string; html: string };

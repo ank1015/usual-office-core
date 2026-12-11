@@ -6,7 +6,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { CanvasMirror } from './canvas/mirror.ts';
 import { blobUrlForAsset, dataUrlForImage, revokeImageUrls } from './image.ts';
-import { retainWorkbookAssets, workbookAssets } from './store/assets.ts';
+import { retainWorkbookAssets, workbookAssets } from '@usual-office/session';
 import { EditStore } from './sheet/formula/editStore.ts';
 import { cachedDefinedNames, formulaTables, refContext } from './sheet/formula/formulaTables.ts';
 import { withConditionalNumber } from './sheet/ribbon/CellDecorations.tsx';

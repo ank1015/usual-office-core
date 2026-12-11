@@ -26,23 +26,21 @@ import {
   type Time,
 } from '@usual-office/core/book';
 import { Canvas, type Op as CanvasOp } from '@usual-office/core/canvas';
-import { WorkbookCopy } from '@usual-office/core/copy';
+import { WorkbookCopy } from './copy.ts';
 import { Access, Sheets, type Op as SheetOp } from '@usual-office/core/sheets';
 import { Deck, type Op as SlidesOp } from '@usual-office/core/slides';
 
-import { withEdit } from '../doc/changes/history.ts';
-import { revokeImageUrls } from '../image.ts';
+import { withEdit } from './history.ts';
 import { forgetAdded } from './addedTab.ts';
 import { retainWorkbookAssets, workbookAssets } from './assets.ts';
-import { currentAuthor } from '../editor/comments/author.ts';
 import {
   loadPictureAssetIds,
   loadPictureAssets,
   readCanvasAssets,
   type HistoryEntry,
   type SheetVersion,
-} from '../storage.ts';
-import { awaitPluginsReady, plugins } from '../plugins.ts';
+} from './indexeddb/storage.ts';
+import { awaitReady, sessionOptions } from './options.ts';
 import {
   addedAssets,
   applySheets,
@@ -51,7 +49,7 @@ import {
   LocalSession,
   slidesEngine,
   type StoredCheckpoint,
-} from './local.ts';
+} from './indexeddb/local.ts';
 
 const offsetFormatters = new Map<string, Intl.DateTimeFormat>();
 
@@ -101,7 +99,7 @@ export function author(): Change['author'] {
   } catch {
     id ??= 'device';
   }
-  return { id, kind: 'person', name: currentAuthor() };
+  return { id, kind: 'person', name: sessionOptions().authorName?.() ?? 'You' };
 }
 
 /** A change's envelope without its parts: what an editor applies its operations under. */
@@ -322,7 +320,7 @@ function withPictures(
     async commit(revision, changes, notes) {
       const result = await session.commit(revision, changes, notes);
       if ('behind' in result) {
-        await Promise.all([ready(result.behind), awaitPluginsReady()]);
+        await Promise.all([ready(result.behind), awaitReady()]);
       }
       return result;
     },
@@ -330,7 +328,7 @@ function withPictures(
       const after = await session.changesAfter(revision);
       if (after) await ready(after);
       // A catch-up moves own changes past these: a hosted build's move needs its plugins.
-      if (after?.length && hasPending()) await awaitPluginsReady();
+      if (after?.length && hasPending()) await awaitReady();
       return after;
     },
     accepted: (ids) => session.accepted(ids),
@@ -339,7 +337,7 @@ function withPictures(
         chain = chain
           .then(async () => {
             await ready(accepted);
-            if (hasPending()) await awaitPluginsReady();
+            if (hasPending()) await awaitReady();
           })
           .then(
             () => listener(accepted),
@@ -601,9 +599,9 @@ export class OpenWorkbook {
           each('dropped', change, GONE);
         },
         // A hosted build moves own changes past others' (CHANGE-LOG-003).
-        ...((plugins().move || plugins().ready) && {
+        ...((sessionOptions().move || sessionOptions().ready) && {
           move: (h, own, past) => {
-            const fn = plugins().move;
+            const fn = sessionOptions().move;
             if (!fn) throw new Error('move unavailable');
             return fn(h, own, past);
           },
@@ -1189,8 +1187,9 @@ export class OpenWorkbook {
     // open here again, and those of others read without opening them.
     const live = [...liveWorkbooks];
     retainWorkbookAssets(live.map((wb) => wb.id));
-    if (live.length === 0) revokeImageUrls();
-    else revokeImageUrls(new Set(live.flatMap((wb) => wb.assets.ids())));
+    sessionOptions().assetsReleased?.(
+      live.length === 0 ? undefined : new Set(live.flatMap((wb) => wb.assets.ids())),
+    );
   }
 }
 

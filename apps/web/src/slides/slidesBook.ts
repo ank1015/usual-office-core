@@ -8,14 +8,14 @@ import type { Change, Part } from '@usual-office/core/book';
 import type { Deck, Op } from '@usual-office/core/slides';
 
 import { showToast } from '../editor/toast.tsx';
-import { canUndoAdded, undoAdded } from '../store/addedTab.ts';
-import type { SheetVersion } from '../storage.ts';
+import { canUndoAdded, undoAdded } from '@usual-office/session';
+import type { SheetVersion } from '@usual-office/session/indexeddb';
 import { loadDeckFonts } from './deckFonts.ts';
 import { disposeDeckImages } from './images.ts';
 import { subscribeMeasures } from './measure.ts';
 import { changeStarts } from './perf.ts';
-import { GONE, slidesAssets, type OpenWorkbook, type OpenedTab } from '../store/workbook.ts';
-import { addedAssets, slidesEngine, VERSION_MS } from '../store/local.ts';
+import { GONE, slidesAssets, type OpenWorkbook, type OpenedTab } from '@usual-office/session';
+import { addedAssets, slidesEngine, VERSION_MS } from '@usual-office/session/indexeddb';
 
 export type SaveStatus = 'saved' | 'saving' | 'failed';
 

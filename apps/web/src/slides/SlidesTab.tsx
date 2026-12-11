@@ -17,8 +17,8 @@ import {
 import { type FileInfo, getFileStatus, publishFileStatus } from '../editor/fileInfo.ts';
 import { showToast } from '../editor/toast.tsx';
 import { hrefOf, navigate, parseRoute } from '../route.ts';
-import { deleteWorkbook, renameWorkbook, type FileRecord } from '../storage.ts';
-import { acquire, release } from '../store/workbook.ts';
+import { deleteWorkbook, renameWorkbook, type FileRecord } from '@usual-office/session/indexeddb';
+import { acquire, release } from '@usual-office/session';
 import { downloadPowerPoint } from './newSlides.ts';
 import { SlidesBook, type SaveStatus } from './slidesBook.ts';
 

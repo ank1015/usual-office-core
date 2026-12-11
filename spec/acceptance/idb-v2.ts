@@ -5,7 +5,11 @@
 
 import type { Page } from '@playwright/test';
 
-import type { HistoryEntry, StoredDocument, TabRecord } from '../../apps/web/src/storage.ts';
+import type {
+  HistoryEntry,
+  StoredDocument,
+  TabRecord,
+} from '../../packages/session/src/indexeddb/storage.ts';
 import { Canvas } from '../../packages/core/src/canvas.ts';
 import { Document, load, Sheets } from '../../packages/core/src/node.ts';
 import { Deck } from '../../packages/core/src/slides.ts';

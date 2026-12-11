@@ -22,7 +22,7 @@ import {
   renameWorkbook,
   setSheetAppearance,
   type FileRecord,
-} from '../storage.ts';
+} from '@usual-office/session/indexeddb';
 import { navigate } from '../route.ts';
 import { type FileInfo, publishFileStatus, type SaveState } from '../editor/fileInfo.ts';
 import { saveBlob, fileName } from '../editor/ribbon/download.ts';

@@ -17,8 +17,8 @@ import {
 } from '@usual-office/core/sheets';
 import { Deck } from '@usual-office/core/slides';
 
-import { noteAdded } from './store/addedTab.ts';
-import { workbookAssets } from './store/assets.ts';
+import { noteAdded } from '../addedTab.ts';
+import { workbookAssets } from '../assets.ts';
 import {
   ALL_STORES,
   ASSETS,
@@ -33,7 +33,7 @@ import {
   TABS,
   VERSIONS,
   WORKBOOKS,
-} from './store/db.ts';
+} from './db.ts';
 import {
   engineForKind,
   isBook,
@@ -47,10 +47,10 @@ import {
   type DeletedBook,
   type LogRecord,
   type VersionRecord,
-} from './store/local.ts';
-import { bookOpsBetween, withWorkbook } from './store/workbook.ts';
+} from './local.ts';
+import { bookOpsBetween, withWorkbook } from '../workbook.ts';
 
-export { isUpgradeBlocked, subscribeToUpgrade } from './store/db.ts';
+export { isUpgradeBlocked, subscribeToUpgrade } from './db.ts';
 
 /** A named group of a workbook's documents (DOCS-BOOK-008). */
 export type DocGroup = { id: string; name: string };

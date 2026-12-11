@@ -1,6 +1,6 @@
 import type { ImageFormat } from '@usual-office/core';
 
-import { openAssetBytes } from './store/assets.ts';
+import { openAssetBytes } from '@usual-office/session';
 
 export const IMAGE_MIME: Record<ImageFormat, string> = {
   png: 'image/png',

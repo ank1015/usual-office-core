@@ -9,7 +9,7 @@ import { Icon } from '../../editor/ribbon/Icon.tsx';
 import { Dropdown, MenuEntries, useDropdown } from '../../editor/ribbon/menu.tsx';
 import { showToast } from '../../editor/toast.tsx';
 import { navigate } from '../../route.ts';
-import { addSlides, readCanvasAssets, type SheetVersion } from '../../storage.ts';
+import { addSlides, readCanvasAssets, type SheetVersion } from '@usual-office/session/indexeddb';
 import { useRepaint } from '../hooks.ts';
 import { downloadPowerPoint } from '../newSlides.ts';
 import { SlidesEditor } from '../SlidesEditor.tsx';

@@ -1,7 +1,7 @@
 import type { DocRange, LinkReference } from '@usual-office/core';
 import { toA1 } from '@usual-office/core/sheets';
 import { docView } from '../doc/docState.ts';
-import { readFile, watchSaves } from '../storage.ts';
+import { readFile, watchSaves } from '@usual-office/session/indexeddb';
 import { exactAnchor, places, shown, type Place, type Query, type Resolution } from './sources.ts';
 import { liveBook, liveSheet, onLiveSheets } from './live.ts';
 import { parseRange, resolveSheet, sheetPlaces } from './sheetSources.ts';

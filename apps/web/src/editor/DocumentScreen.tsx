@@ -24,7 +24,12 @@ import type { SheetFrame } from '../sheet/SheetChunk.tsx';
 import type { SlidesFrame } from '../slides/SlidesChunk.tsx';
 import type { SheetBook } from '../sheet/SheetBook.ts';
 import { EditorStoreContext as SheetStoreContext } from '../sheet/editorContext.ts';
-import { canvasKind, dismissImportNote, type FileRecord, type StoredDocument } from '../storage.ts';
+import {
+  canvasKind,
+  dismissImportNote,
+  type FileRecord,
+  type StoredDocument,
+} from '@usual-office/session/indexeddb';
 import { getCanvasChunk, getDocChunk, getSheetChunk, getSlidesChunk } from './chunks.ts';
 import type { WorkbookUndo } from './editor.tsx';
 import { EditorFocus } from './editorFocus.ts';

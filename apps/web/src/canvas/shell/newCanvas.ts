@@ -4,7 +4,7 @@ import { load } from '@usual-office/core';
 // tab.
 import { Canvas } from '@usual-office/core/canvas';
 
-import { addCanvas, addHtmlTab } from '../../storage.ts';
+import { addCanvas, addHtmlTab } from '@usual-office/session/indexeddb';
 import { localAuthor } from '../session.ts';
 
 export async function addBlankCanvas(book: string) {

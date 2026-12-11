@@ -1,6 +1,6 @@
 import { Sheets } from '@usual-office/core/sheets';
 import { useContext, useEffect, useState, useSyncExternalStore } from 'react';
-import type { SheetVersion } from '../../storage.ts';
+import type { SheetVersion } from '@usual-office/session/indexeddb';
 import { VersionContext } from './context.ts';
 export { VersionContext };
 import { fileName, saveBlob } from '../../editor/ribbon/download.ts';

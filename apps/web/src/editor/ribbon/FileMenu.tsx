@@ -35,7 +35,7 @@ import {
   listFiles,
   sheetsId,
   workbookByteSize,
-} from '../../storage.ts';
+} from '@usual-office/session/indexeddb';
 import { currentAuthor, setAuthor } from '../comments/author.ts';
 import { type Editor, EditorContext } from '../editor.tsx';
 import { type FileInfo, useFileInfo, useFileStatus } from '../fileInfo.ts';

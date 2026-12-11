@@ -2,7 +2,7 @@
 // canvas's tab, which then shows. The frame stays on the canvas; the two are not linked.
 import { showToast } from '../../editor/toast.tsx';
 import { navigate } from '../../route.ts';
-import { addHtmlTab } from '../../storage.ts';
+import { addHtmlTab } from '@usual-office/session/indexeddb';
 import { workbookOf } from '../assets/workbook.ts';
 import type { CanvasSession } from '../session.ts';
 

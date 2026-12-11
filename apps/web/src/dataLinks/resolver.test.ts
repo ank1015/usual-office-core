@@ -2,7 +2,7 @@ import { expect, test, vi } from 'vitest';
 import { Document, type LinkReference } from '@usual-office/core';
 import { resolveBatch, shown } from './sources.ts';
 import { localResolver } from './resolver.ts';
-import type { StoredDocument } from '../storage.ts';
+import type { StoredDocument } from '@usual-office/session/indexeddb';
 
 function ref(file: string, anchor = 'p1'): LinkReference {
   return { file: 'workbook', part: file, at: { anchor }, shown: shown(file, anchor) };

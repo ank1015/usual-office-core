@@ -13,7 +13,7 @@ import {
 } from '@usual-office/core/canvas';
 import { useState, useSyncExternalStore } from 'react';
 
-import { canUndoAdded, undoAdded } from '../store/addedTab.ts';
+import { canUndoAdded, undoAdded } from '@usual-office/session';
 import { CanvasMirror } from './mirror.ts';
 import { UndoHistory, type Step } from './undo.ts';
 

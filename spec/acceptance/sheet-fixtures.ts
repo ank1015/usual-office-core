@@ -65,7 +65,7 @@ export async function openSheetFixture(page: Page, native: string) {
                   id: string;
                   kind: string;
                   name: string;
-                  sheet?: string;
+                  part?: string;
                   color?: string;
                   hidden?: boolean;
                 }[];
@@ -81,7 +81,7 @@ export async function openSheetFixture(page: Page, native: string) {
             id,
             kind: 'sheet',
             name: sheet.name,
-            sheet: sheet.id,
+            part: sheet.id,
             ...(sheet.color && { color: sheet.color }),
             ...(sheet.hidden && { hidden: true }),
           });

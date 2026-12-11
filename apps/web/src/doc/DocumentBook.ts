@@ -1,10 +1,10 @@
 import type { Document, Op } from '@usual-office/core';
 import type { Accepted } from '@usual-office/core/backend';
 import type { Change } from '@usual-office/core/book';
-import type { HistoryEntry } from '../storage.ts';
-import { GONE, type OpenWorkbook, type OpenedTab } from '../store/workbook.ts';
+import type { HistoryEntry } from '@usual-office/session/indexeddb';
+import { GONE, type OpenWorkbook, type OpenedTab } from '@usual-office/session';
 import { showToast } from '../editor/toast.tsx';
-import { ShownUpdates } from '../store/shown.ts';
+import { ShownUpdates } from '@usual-office/session';
 import { withEdit } from './changes/history.ts';
 
 /** The document part's operations of a change, for one tab. */

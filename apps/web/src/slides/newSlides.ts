@@ -4,7 +4,7 @@ import { load } from '@usual-office/core';
 
 import { Deck } from '@usual-office/core/slides';
 
-import { addSlides, createSlidesWorkbook } from '../storage.ts';
+import { addSlides, createSlidesWorkbook } from '@usual-office/session/indexeddb';
 import { leftOutNote } from './export/leftOut.ts';
 
 /** The file name endings a PowerPoint file opens from (SLIDES-PPTX-001). */

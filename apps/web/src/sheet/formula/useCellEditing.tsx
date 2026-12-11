@@ -28,7 +28,7 @@ import type { Editor } from '../editor.tsx';
 import { withTypedLink } from '../links/linkUrl.ts';
 import { typedLinks } from '../links/dataLinks.ts';
 import { liveTabOf } from '../../dataLinks/live.ts';
-import { listFiles, workbookDocuments } from '../../storage.ts';
+import { listFiles, workbookDocuments } from '@usual-office/session/indexeddb';
 import { topLeft, type Dimension, type Selection, type SelectionKind } from '../gridSelection.ts';
 import { columnData, tableAt } from '../table/tableModel.ts';
 import { functionNamed, suggestionsFor, type Suggestion } from './catalog.ts';

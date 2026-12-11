@@ -5,7 +5,7 @@ import { load } from '@usual-office/core';
 
 import { Canvas } from '@usual-office/core/canvas';
 
-import { type FileRecord, readCanvasAssets, readFile } from '../../storage.ts';
+import { type FileRecord, readCanvasAssets, readFile } from '@usual-office/session/indexeddb';
 import { MAX_PDF_FRAMES, pdfPageSize } from './exportNames.ts';
 import { renderWithData } from './frameImage.ts';
 import { printableHtml } from './printReady.ts';

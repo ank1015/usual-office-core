@@ -2,7 +2,7 @@ import { sheetMode } from './sheetMode.ts';
 import { intersects, firstSelectable, resolvedPolicy } from './protection/policy.ts';
 import { clampZoom, readSheetZoom, saveSheetZoom } from './bottom/zoom.ts';
 import type { BookOp } from '@usual-office/core/book';
-import type { Envelope } from '../store/workbook.ts';
+import type { Envelope } from '@usual-office/session';
 import {
   type Applied,
   type DataLink,
@@ -43,7 +43,7 @@ import {
   type TableExpansion,
 } from './table/tableActions.ts';
 import { showProtectionToast } from './toast.tsx';
-import { canUndoAdded, undoAdded } from '../store/addedTab.ts';
+import { canUndoAdded, undoAdded } from '@usual-office/session';
 
 /** How many changes can be undone. */
 const HISTORY = 100;

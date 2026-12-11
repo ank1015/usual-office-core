@@ -10,8 +10,8 @@ import type {
   Content,
   WorkbookSession,
   WorkbookSummary,
-} from './backend.ts';
-import type { BookValue } from './book.ts';
+} from '@usual-office/core/backend';
+import type { BookValue } from '@usual-office/core/book';
 
 type Kept = {
   summary: WorkbookSummary;

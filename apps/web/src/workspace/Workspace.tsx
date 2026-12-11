@@ -9,7 +9,7 @@ import {
   renameWorkbook,
   deleteWorkbook,
   type FileRecord,
-} from '../storage.ts';
+} from '@usual-office/session/indexeddb';
 import { navigate } from '../route.ts';
 import { DeleteDialog } from '../file/DeleteDialog.tsx';
 import { HomeListSkeleton } from '../ui/Skeleton.tsx';

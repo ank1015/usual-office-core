@@ -8,7 +8,10 @@ export type DocumentRow = {
   id: string;
   name: string;
   opened: number;
-  docs: Pick<import('../storage.ts').FileRecord, 'id' | 'name' | 'sheet' | 'kind'>[];
+  docs: Pick<
+    import('@usual-office/session/indexeddb').FileRecord,
+    'id' | 'name' | 'sheet' | 'kind'
+  >[];
 };
 
 type Actions = {

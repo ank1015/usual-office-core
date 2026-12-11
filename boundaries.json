@@ -71,7 +71,7 @@
       "external": []
     },
     "@usual-office/web": {
-      "workspace": ["@usual-office/core"],
+      "workspace": ["@usual-office/core", "@usual-office/session"],
       "external": [
         "react",
         "react-dom",
@@ -81,6 +81,10 @@
         "vite",
         "vite-plugin-pwa"
       ]
+    },
+    "@usual-office/session": {
+      "workspace": ["@usual-office/core"],
+      "external": []
     }
   }
 }

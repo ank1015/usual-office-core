@@ -6,7 +6,7 @@ import { closePanel } from '../panels.ts';
 import { RibbonField, type MenuEntry } from '../../editor/ribbon/controls.tsx';
 import { ObjectMenu, useObjectMenu } from '../ribbon/insert/ObjectMenu.tsx';
 import { Select } from '../ribbon/Select.tsx';
-import { addSheet } from '../../storage.ts';
+import { addSheet } from '@usual-office/session/indexeddb';
 import { navigate } from '../../route.ts';
 import { canPasteChart, copyChart, pasteChart } from './chartClipboard.ts';
 import { editChart, revealChart, selectChart } from './chartStore.ts';

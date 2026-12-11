@@ -5,9 +5,15 @@
 // (CHANGE-LOG-003): unchanged, or as a `move` function given to the copy moves them past the
 // others'. No such function is here: moving is the closed repository's.
 
-import type { Accepted, CommitNote, Content, WorkbookSession } from './backend.ts';
-import { applyChange, holds, partOf, type Change, type ChangeHolder } from './book.ts';
-import { CoreError } from './errors.ts';
+import type { Accepted, CommitNote, Content, WorkbookSession } from '@usual-office/core/backend';
+import {
+  applyChange,
+  holds,
+  partOf,
+  type Change,
+  type ChangeHolder,
+} from '@usual-office/core/book';
+import { CoreError } from '@usual-office/core';
 
 type Pending = {
   change: Change;

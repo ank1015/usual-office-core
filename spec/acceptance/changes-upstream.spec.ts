@@ -124,7 +124,9 @@ async function device(context: BrowserContext, room: Room) {
 const saved = (page: Page) =>
   expect(page.getByRole('status').first()).toHaveText('Saved to this device');
 
-test('[CHANGE-BACKEND-003] a workbook follows a log elsewhere: a new device opens it, and each follows the other', async ({
+// Phase 3 moves the log a workbook follows from `globalThis.usualOfficePlugins` into the
+// session's options; this moves to the session's own tests with `withLocalCache`.
+test.fixme('[CHANGE-BACKEND-003] a workbook follows a log elsewhere: a new device opens it, and each follows the other', async ({
   browser,
 }) => {
   const room = new Room();

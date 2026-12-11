@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { docFromDocx, load } from '../../../packages/core/src/node.ts';
 import { newDocument, paragraphs } from '../../../spec/acceptance/doc-fixtures.ts';
 import { readStoredTab } from '../../../spec/acceptance/idb-v2.ts';
-import type { StoredDocument } from '../src/storage.ts';
+import type { StoredDocument } from '@usual-office/session/indexeddb';
 
 /** The stored record, read the way another tab would, with the database's version. */
 function stored(page: Page, id: string) {

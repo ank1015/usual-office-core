@@ -4,12 +4,11 @@
 
 import type { Op } from '@usual-office/core';
 
-import type { HistoryEntry } from '../../storage.ts';
+import { withEdit } from '@usual-office/session';
+import type { HistoryEntry } from '@usual-office/session/indexeddb';
 
-/** How many entries a file keeps. */
-const KEPT = 200;
-/** A run of the same edit in one paragraph, each within this of the last, is one entry. */
-const RUN = 2 * 60_000;
+export { withEdit };
+
 /** Edits in one paragraph, each within this of the last, are one card. */
 const CARD = 10 * 60_000;
 
@@ -24,21 +23,6 @@ export function paragraphOf(ops: readonly Op[]): string | undefined {
     }
   }
   return undefined;
-}
-
-/** The history with one more edit, folded into the last entry when it runs on from it. */
-export function withEdit(history: readonly HistoryEntry[], edit: HistoryEntry): HistoryEntry[] {
-  const last = history.at(-1);
-  if (
-    last !== undefined &&
-    last.action === edit.action &&
-    last.paragraph === edit.paragraph &&
-    last.author === edit.author &&
-    edit.at - last.at <= RUN
-  ) {
-    return [...history.slice(0, -1), { ...last, at: edit.at, count: (last.count ?? 1) + 1 }];
-  }
-  return [...history, edit].slice(-KEPT);
 }
 
 const KINDS: Record<string, string> = {

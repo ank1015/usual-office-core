@@ -14,7 +14,7 @@ import {
 import { setFocusView, useFocusView } from '../../doc/focusView.ts';
 import { FocusExit } from '../../editor/FocusExit.tsx';
 import type { MenuEntry as AppEntry } from '../../editor/ribbon/menu.tsx';
-import type { FileRecord } from '../../storage.ts';
+import type { FileRecord } from '@usual-office/session/indexeddb';
 import { actions, offInPage, type ActionContext, type ContextItem } from '../actions.ts';
 import { pageViewOf, usePageView } from '../page/pageView.ts';
 import { useCanvasView, type CanvasSession } from '../session.ts';

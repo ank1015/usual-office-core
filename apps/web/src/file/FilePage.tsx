@@ -21,8 +21,8 @@ import {
   type FileRecord,
   type SaveNotice,
   type StoredDocument,
-} from '../storage.ts';
-import { acquire, type OpenWorkbook, release } from '../store/workbook.ts';
+} from '@usual-office/session/indexeddb';
+import { acquire, type OpenWorkbook, release } from '@usual-office/session';
 import { EditorShellSkeleton } from '../ui/Skeleton.tsx';
 
 /** Content folds never change a workbook's tab list or metadata, so FilePage ignores them. */

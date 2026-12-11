@@ -14,7 +14,7 @@ import { navigate } from '../route.ts';
 import { PrintPage } from '../sheet/print/PrintPage.tsx';
 import { paperRules, plannedPages } from '../sheet/print/pages.ts';
 import '../sheet/print/print.css';
-import type { FileRecord } from '../storage.ts';
+import type { FileRecord } from '@usual-office/session/indexeddb';
 import { type DocPages, getPdfJob, type PdfJob, setPdfJob, subscribePdf } from './pdfState.ts';
 import './export.css';
 

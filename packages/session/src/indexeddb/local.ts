@@ -21,6 +21,9 @@ import type {
   CommitNote,
   CommitResult,
   Content,
+  Snapshot,
+  SnapshotContent,
+  Upstream,
   WorkbookSession,
 } from '@usual-office/core/backend';
 import {
@@ -36,14 +39,8 @@ import { Canvas, type Op as CanvasOp } from '@usual-office/core/canvas';
 import { Access, type Op as SheetOp, Sheets } from '@usual-office/core/sheets';
 import { Deck, type Op as SlidesOp } from '@usual-office/core/slides';
 
-import { workbookAssets } from './assets.ts';
-import {
-  awaitPluginsReady,
-  plugins,
-  type Snapshot,
-  type SnapshotContent,
-  type Upstream,
-} from '../plugins.ts';
+import { workbookAssets } from '../assets.ts';
+import { awaitReady, sessionOptions } from '../options.ts';
 import {
   announce,
   assetTabKind,
@@ -68,7 +65,7 @@ import {
   type SheetVersion,
   type StoredDocument,
   type TabRecord,
-} from '../storage.ts';
+} from './storage.ts';
 import {
   ASSETS,
   bookKey,
@@ -853,10 +850,10 @@ export class LocalSession implements WorkbookSession {
   }
 
   async open() {
-    this.#up ??= plugins().upstream?.(this.id);
-    if (!this.#up && plugins().ready) {
-      await awaitPluginsReady();
-      this.#up ??= plugins().upstream?.(this.id);
+    this.#up ??= sessionOptions().upstream?.(this.id);
+    if (!this.#up && sessionOptions().ready) {
+      await awaitReady();
+      this.#up ??= sessionOptions().upstream?.(this.id);
     }
     if (this.#up) {
       this.#fetchFrom(this.#up);

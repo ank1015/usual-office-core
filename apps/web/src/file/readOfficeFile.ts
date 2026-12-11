@@ -44,7 +44,8 @@ export async function importFromDevice(
   }
   const result = await readOfficeFile(file, progress);
   if (!result) throw new Error('This file could not be opened as a Word document.');
-  const { createWorkbook, addDocument, importExcelWorkbook } = await import('../storage.ts');
+  const { createWorkbook, addDocument, importExcelWorkbook } =
+    await import('@usual-office/session/indexeddb');
   const excel = file.name.toLowerCase().endsWith('.xlsx');
   const name = file.name.replace(/\.(docx|xlsx)$/i, '').trim() || (excel ? 'Workbook' : 'Document');
   progress?.(excel ? 'Saving workbook…' : 'Saving document…');

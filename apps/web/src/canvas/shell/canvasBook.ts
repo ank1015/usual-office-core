@@ -17,10 +17,10 @@ import {
   type Envelope,
   type OpenWorkbook,
   type OpenedTab,
-} from '../../store/workbook.ts';
-import { addedAssets } from '../../store/local.ts';
-import { readAsset } from '../../storage.ts';
-import { ShownUpdates, type ShownBatch } from '../../store/shown.ts';
+} from '@usual-office/session';
+import { addedAssets } from '@usual-office/session/indexeddb';
+import { readAsset } from '@usual-office/session/indexeddb';
+import { ShownUpdates, type ShownBatch } from '@usual-office/session';
 import { canvasContext, type Canvas } from '@usual-office/core/canvas';
 import { CanvasSession, localAuthor, type LogEnvelope, type SessionOptions } from '../session.ts';
 

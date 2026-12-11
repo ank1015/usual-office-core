@@ -13,7 +13,7 @@ import {
 } from '@usual-office/core/io';
 
 import { fileName, saveBlob } from '../editor/ribbon/download.ts';
-import { openWorkbookFile, workbookFile } from '../storage.ts';
+import { openWorkbookFile, workbookFile } from '@usual-office/session/indexeddb';
 import { chosenSheetsJson } from './exportSheets.ts';
 
 export const WORKBOOK_EXTENSION = WORKBOOK_FILE_EXTENSION;

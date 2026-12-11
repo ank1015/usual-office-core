@@ -21,7 +21,7 @@ export async function undoAdded(tab: string | undefined): Promise<boolean> {
   if (!tab || !canUndoAdded(tab) || !added) return false;
   const { book, tab: id } = added;
   added = undefined;
-  const { removeDocument } = await import('../storage.ts');
+  const { removeDocument } = await import('./indexeddb/storage.ts');
   await removeDocument(book, id);
   return true;
 }

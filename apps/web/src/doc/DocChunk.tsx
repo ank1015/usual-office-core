@@ -36,7 +36,7 @@ import {
   type FileRecord,
   renameWorkbook,
   type StoredDocument,
-} from '../storage.ts';
+} from '@usual-office/session/indexeddb';
 import { paragraphOf } from './changes/history.ts';
 import { resetDocView, useDocView } from './docState.ts';
 import { DocTabBody, DocTabRibbon, DocTabStatus } from './DocTab.tsx';
