@@ -27,6 +27,10 @@ struct FileAsset {
     font: Option<FontFace>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     data: Option<String>,
+    /// The SHA-256 of the bytes, written when `data` is left out: bytes kept apart from the
+    /// content are found by it (decision 0037).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    asset: Option<String>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -83,6 +87,8 @@ struct FileAssetRef<'a> {
     font: Option<&'a FontFace>,
     #[serde(skip_serializing_if = "Option::is_none")]
     data: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    asset: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -218,6 +224,9 @@ pub fn to_json(state: &State, asset_data: bool) -> String {
                 mime: &a.mime,
                 font: a.font.as_ref(),
                 data: asset_data.then(|| base64_encode(&a.bytes)),
+                // A loading video has no bytes yet, so no SHA-256 to name.
+                asset: (!asset_data && !a.bytes.is_empty())
+                    .then(|| usual_base::asset::id(&a.bytes)),
             })
             .collect(),
         components: &state.components.components,
@@ -425,8 +434,25 @@ fn read(
                 base64_decode(data)
                     .ok_or_else(|| bad(format!("asset {:?}: its data is not base64", asset.id)))?,
             ),
-            None => asset_data.and_then(|map| map.get(&asset.id)).cloned(),
+            // Bytes kept apart are given by their SHA-256, or by the asset's ID in the canvas.
+            None => asset_data
+                .and_then(|map| {
+                    asset
+                        .asset
+                        .as_ref()
+                        .and_then(|sha| map.get(sha))
+                        .or_else(|| map.get(&asset.id))
+                })
+                .cloned(),
         };
+        if let (Some(sha), Some(bytes)) = (&asset.asset, &given)
+            && usual_base::asset::id(bytes) != *sha
+        {
+            return Err(bad(format!(
+                "asset {:?}: its bytes are not the ones its SHA-256 names",
+                asset.id
+            )));
+        }
         crate::util::check_text_len(&asset.name, 255, "file name")
             .map_err(|e| bad(format!("asset {:?}: {}", asset.id, e.message())))?;
         // A video may be taken loading: no bytes until they are filled in. Every asset's bytes

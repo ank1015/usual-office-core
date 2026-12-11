@@ -42,21 +42,16 @@ fn the_canvas_conforms() {
             "nextVersion",
         ]);
     let png = fixture.asset(&PNG);
-    // FIXME: the canvas's `JsonSnapshot` loses asset bytes. `to_json` writes an asset as its
-    // canvas ID, name and type only (no SHA-256, decision 0037), and `from_json` looks the bytes
-    // up in the given map by that canvas ID, while the trait's map is keyed by SHA-256. A canvas
-    // with an asset named anything but its own SHA-256 (say "a1") is refused by `from_json` of
-    // its own `to_json`: `asset "a1": its bytes are missing`. Until the canvas file names an
-    // asset's SHA-256, the asset here is named by it.
     let fixture = pages_and_frames(fixture, &png);
     let fixture = elements(fixture);
-    let fixture = design_and_history(fixture, &png);
+    let fixture = design_and_history(fixture, "a1");
     run::<usual_canvas::Canvas>(&fixture);
 }
 
 /// Pages, a picture, frames and guides.
 fn pages_and_frames(fixture: Fixture, png: &str) -> Fixture {
-    let a1 = png;
+    // The canvas names the asset on its own, apart from its bytes' SHA-256.
+    let a1 = "a1";
     fixture
         .batch(Batch::new(
             "add pages",
