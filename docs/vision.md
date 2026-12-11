@@ -466,7 +466,7 @@ forbid the app from touching IndexedDB directly.
   stacks, and the link resolver worker stays in the app; both move onto `Session` with the
   editors. The closed repository must implement `RemoteBackend` and call `start`.
 
-### Phase 4: The editor as a component
+### Phase 4: The editor as a component ✓
 
 The editors are a package that knows nothing about the app around it.
 
@@ -486,6 +486,24 @@ The editors are a package that knows nothing about the app around it.
 **Done when** a test mounts two editors for two workbooks on one page and they do not interfere,
 `apps/web` is a few hundred lines, and the boundary checks forbid `editor` from importing from
 `apps/`.
+
+**Done** (decision 0043):
+
+- `packages/editor` holds the editors, the workspace and their assets; subpaths `/docs`,
+  `/sheets`, `/canvas`, `/slides`, `/workspace`, `/vite`, `/style.css`, `/fonts.css`.
+  `boundaries.json` forbids it importing from `apps/`.
+- `WorkbookEditor` takes `book`, `tab`, `mode`, `chrome`, `services` (`fonts`, `openLink`,
+  `print`, `linkTo`), events (`onTabChange` with `replace`, `onOpenWorkbook`, `onClose`) and a
+  handle (`focus`, `address`, `selection`, `export`). The editors never touch the page's URL.
+- Every editor keeps its own state and listens only inside its root; two editors on one page
+  pass `two-editors.spec.ts` and `two-editors-tabs.spec.ts` for every kind of tab.
+- `googleFonts()` is the one font provider, off unless a host passes it.
+- Styles are `--uo-*` and scoped under `.uo-editor` and `.uo-workspace`.
+- `apps/web/src` is under 150 lines: the hash address, the workspace, a `WorkbookEditor`, the
+  start.
+- Left for later: the editors still open through `OpenWorkbook`, not `Session` (no `session`
+  prop yet); no `upload` service or other font providers; commands, `on('selection')`, viewers
+  and extensions are phase 5.
 
 ### Phase 5: Extensions, viewers and presence
 
