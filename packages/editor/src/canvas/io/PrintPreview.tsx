@@ -9,20 +9,12 @@ import { printDocument } from '../../doc/print.ts';
 import { openDialog } from '../../editor/ribbon/hosts.tsx';
 import type { CanvasSession } from '../session.ts';
 import { exportSource, tabName } from './context.ts';
-import { MAX_PDF_FRAMES, pdfPageSize } from './exportNames.ts';
-import { renderWithData } from './frameImage.ts';
-import { lateFrames, printableHtml, usePrintReady } from './printReady.ts';
+import { MAX_PDF_FRAMES } from './exportNames.ts';
+import { lateFrames, usePrintReady } from './printReady.ts';
+import { FrameOnPage, framePages, PrintedFrames, type PrintPage } from './printedFrames.tsx';
 import './io.css';
 
-export type PrintPage = {
-  id: string;
-  name: string;
-  width: number;
-  height: number;
-  /** The page's size, the frame scaled down to fit when larger than a PDF page. */
-  page: { width: number; height: number; scale: number };
-  html: string;
-};
+export type { PrintPage };
 
 export const tooLargeForPage = (name: string) => `${name} is too large for a PDF page.`;
 
@@ -66,29 +58,10 @@ function CanvasPrintPreview({
   useEffect(() => {
     let live = true;
     void (async () => {
-      const source = exportSource(session);
-      const made: PrintPage[] = [];
-      const out: string[] = [];
-      for (const id of frames) {
-        const entry = session.canvas.frame(id);
-        const page = pdfPageSize(entry);
-        if (!page) {
-          out.push(entry.name);
-          continue;
-        }
-        const rendered = await renderWithData(source, id);
-        made.push({
-          id,
-          name: entry.name,
-          width: entry.width,
-          height: entry.height,
-          page,
-          html: printableHtml(rendered.html),
-        });
-      }
+      const made = await framePages(exportSource(session), frames);
       if (!live) return;
-      setPages(made);
-      setLeft(out);
+      setPages(made.pages);
+      setLeft(made.left);
     })();
     return () => {
       live = false;
@@ -152,48 +125,12 @@ function CanvasPrintPreview({
               role="document"
               aria-label="Printed pages"
             >
-              <style>
-                {pages
-                  .map(
-                    (page, i) =>
-                      `@page uo-canvas-${i} { size: ${page.page.width}px ${page.page.height}px; margin: 0 }`,
-                  )
-                  .join('\n')}
-              </style>
-              {pages.map((page, i) => (
-                <div
-                  key={page.id}
-                  className="canvas-print-page"
-                  style={{
-                    page: `uo-canvas-${i}`,
-                    width: page.page.width,
-                    height: page.page.height,
-                  }}
-                >
-                  <FrameOnPage page={page} title={page.name} />
-                </div>
-              ))}
+              <PrintedFrames pages={pages} names="uo-canvas-" />
             </div>,
             document.body,
           )
         : null}
     </>
-  );
-}
-
-/** The frame's render form at its own size, scaled to its page. */
-export function FrameOnPage({ page, title }: { page: PrintPage; title: string }) {
-  return (
-    <iframe
-      title={title}
-      sandbox="allow-scripts"
-      srcDoc={page.html}
-      style={{
-        width: page.width,
-        height: page.height,
-        transform: page.page.scale === 1 ? undefined : `scale(${page.page.scale})`,
-      }}
-    />
   );
 }
 

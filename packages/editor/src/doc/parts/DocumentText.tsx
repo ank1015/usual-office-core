@@ -18,11 +18,14 @@ export const DocumentText = memo(function DocumentText({
   part,
   flowRef,
   bodyRef,
+  readOnly = false,
 }: {
   drawing: PartsDrawing & { tableStyles: DocTableStyle[] };
   part: Part | undefined;
   flowRef: Ref<HTMLDivElement>;
   bodyRef: Ref<HTMLDivElement>;
+  /** Drawn to be measured only (`DocumentView`): nothing in it is edited. */
+  readOnly?: boolean;
 }) {
   const docState = useDocState();
   const { body, layout, styles, commands, redrawn } = drawing;
@@ -66,12 +69,12 @@ export const DocumentText = memo(function DocumentText({
           <div
             ref={bodyRef}
             className="doc-body-input"
-            contentEditable={!part}
+            contentEditable={!part && !readOnly}
             suppressContentEditableWarning
-            role="textbox"
-            aria-label="Document"
-            aria-multiline="true"
-            spellCheck
+            role={readOnly ? undefined : 'textbox'}
+            aria-label={readOnly ? undefined : 'Document'}
+            aria-multiline={readOnly ? undefined : 'true'}
+            spellCheck={!readOnly}
             lang="en-US"
             onKeyDownCapture={(e) => {
               if (e.target !== e.currentTarget || e.shiftKey || e.altKey || e.metaKey || e.ctrlKey)

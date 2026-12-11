@@ -7,6 +7,8 @@ on `@usual-office/core` and `@usual-office/session`, never on `apps/` (boundarie
   (`src/docs.tsx`, `sheets.tsx`, `canvas.tsx`, `slides.tsx`). Everything the editor needs of the
   page comes through its props and reaches its parts as the host (`src/host.tsx`):
   `useEditorHost()`, `useRoute()`, `useNavigate()`; `hostOf(element)` outside React.
+- The read-only viewers (`DocumentView`, `SheetView`, `CanvasView`, `SlidesView`: `src/view/`)
+  draw a stored tab with the renderer Print and PDF use, under `.uo-view`, with no editor.
 - Several editors may be on one page, and they share nothing:
   - Keep what one editor shows or does in that editor: `useInstance`/`instanceOf`, a context
     under the editor, or its session objects. A module-level value is only for what every

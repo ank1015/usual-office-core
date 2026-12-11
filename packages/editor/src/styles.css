@@ -12,8 +12,8 @@
 
 @layer reset {
   /* Only the editor's own boxes and the workspace's: the host's page keeps its own. */
-  :where(.uo-editor, .uo-workspace),
-  :where(.uo-editor, .uo-workspace) * {
+  :where(.uo-editor, .uo-workspace, .uo-view),
+  :where(.uo-editor, .uo-workspace, .uo-view) * {
     box-sizing: border-box;
   }
 }
@@ -28,7 +28,7 @@
     --uo-head: #f8f9fa;
   }
 
-  :where(.uo-editor, .uo-workspace) {
+  :where(.uo-editor, .uo-workspace, .uo-view) {
     font-family: 'UI Ellipsis', Inter, system-ui, sans-serif;
     font-feature-settings: 'cv11', 'ss01';
     -webkit-font-smoothing: antialiased;

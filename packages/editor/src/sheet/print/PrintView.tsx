@@ -24,7 +24,8 @@ import { closePanel } from '../panels.ts';
 import { Icon, type IconRef } from '../../editor/ribbon/Icon.tsx';
 import { Dropdown, type MenuEntry, MenuEntries, useDropdown } from '../../editor/ribbon/menu.tsx';
 import './print.css';
-import { marginInches, paperRules, plannedPages } from './pages.ts';
+import { marginInches } from './pages.ts';
+import { printedPages, SheetPages } from './SheetPages.tsx';
 import { setViewOptions } from '../viewOptions.ts';
 import { PrintPage } from './PrintPage.tsx';
 import { openDialog } from '../ribbon/hosts.tsx';
@@ -125,22 +126,15 @@ export function PrintView() {
   const [now] = useState(() => new Date());
   const result = (() => {
     try {
-      const planned = workbook.printPlan({
+      const pages = printedPages(workbook, {
         sheet,
         scope,
         ignorePrintArea: ignore,
-        ...(scope === 'selection' ? { selection: selection.last } : {}),
-        fields: {
-          fileName: file?.bookName ?? '',
-          date: now.toLocaleDateString(),
-          time: now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }),
-        },
+        selection: selection.last,
+        fileName: file?.bookName ?? '',
+        names: (id) => sheets.find((entry) => entry.id === id)?.name ?? '',
+        now,
       });
-      const pages = plannedPages(
-        workbook,
-        planned,
-        (id) => sheets.find((entry) => entry.id === id)?.name ?? '',
-      );
       return { pages };
     } catch (error) {
       return { pages: [], error: error instanceof Error ? error.message : String(error) };
@@ -358,12 +352,9 @@ export function PrintView() {
           />
         </aside>
       </div>
-      <style>{paperRules(pages)}</style>
       {createPortal(
         <div className="sheet-print-root" role="document" aria-label="Printed pages">
-          {pages.map(({ plan, page, pageName, sides }, i) => (
-            <PrintPage key={i} page={page} plan={plan} sides={sides} pageName={pageName} />
-          ))}
+          <SheetPages pages={pages} />
         </div>,
         document.body,
       )}

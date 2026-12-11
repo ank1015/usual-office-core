@@ -67,6 +67,10 @@
     --uo-presence-8: #4f6bed;
     --uo-presence-highlight: 22%;
     --uo-presence-tag-text: #fff;
+    /* The read-only viewers (view/view.css): their ground, the gap between pages, a page's edge */
+    --uo-view-ground: transparent;
+    --uo-view-gap: 16px;
+    --uo-view-page-shadow: 0 0 0 1px #d2d2d2, 0 1px 3px rgb(0 0 0 / 12%);
   }
 
   /* Docs accent contract (Word blue) */

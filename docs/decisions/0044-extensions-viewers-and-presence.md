@@ -29,6 +29,7 @@ the built-in features use, and lets it show other people working in the same wor
   `insertText`, which types at the selection of a document as the person would: one undo step,
   and a suggestion while suggesting. A host passes its extensions as `WorkbookEditor`'s
   `extensions`; the editor's handle has `commands` and `on('selection' | 'change')`.
+
 - **The built-in features are extensions a host replaces by name.** `extensions/builtIns.ts`
   names comments, find, version history, the link dialogs and Show Changes
   (`usual-office.comments`, …). An extension a host gives with one of those names takes its

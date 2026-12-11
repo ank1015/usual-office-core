@@ -313,6 +313,21 @@ function listen(): BroadcastChannel {
   return channel;
 }
 
+/**
+ * Follows the changes accepted into a workbook's log, from this page or another, without
+ * opening it: for what only reads the stored content (a viewer). Answers the stop.
+ */
+export function followLog(book: string, listener: (accepted: readonly Accepted[]) => void) {
+  listen();
+  const follower: Follower = { session: {}, listener };
+  const all = followers.get(book) ?? new Set();
+  followers.set(book, all);
+  all.add(follower);
+  return () => {
+    all.delete(follower);
+  };
+}
+
 function kindOf(record: Pick<FileRecord, 'kind' | 'sheet'>): Tab['kind'] {
   return bookKind(record);
 }

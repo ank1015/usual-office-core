@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 
-import type { PrintPage as CanvasPage } from '../canvas/io/PrintPreview.tsx';
+import type { PrintPage as CanvasPage } from '../canvas/io/printedFrames.tsx';
 import { canvasKind, type FileRecord } from '@usual-office/session/indexeddb';
 import { currentEditor, type EditorInstance, instanceOf, useEditorInstance } from '../host.tsx';
 

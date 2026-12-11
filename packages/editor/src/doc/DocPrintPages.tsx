@@ -1,26 +1,18 @@
-import { LinkedContent } from '../dataLinks/LinkedContent.tsx';
-import { DrawingFlow, positionDrawings } from './picture/DrawingFlow.tsx';
+import { positionDrawings } from './picture/DrawingFlow.tsx';
 import type { DocPage } from '@usual-office/core';
 import type { DocTableStyle } from '@usual-office/core';
-import { TableBlock } from './table/TableBlock.tsx';
-import { tablePages } from './table/pagination.ts';
-import { memo, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 
-import { sectionsOf } from './sections.ts';
 import type { PrintMode } from './docState.ts';
 import { printDocument, printingEditor } from './print.ts';
 import { useEditorInstance } from '../host.tsx';
 import { usePdfCapture, usePdfOpen } from '../file/pdfState.ts';
-import { person, ReviewAppearance } from './review/appearance.ts';
-import { borderHidden, ColumnRules, PageLineNumbers, pageStyles } from './DocPages.tsx';
-import { paragraphLayoutKey } from './parts/Fields.tsx';
+import { pageStyles } from './DocPages.tsx';
+import { DocumentPaper } from './DocumentPaper.tsx';
 
-import { type DocIndex, type Styles, styleOf } from './model.ts';
-import { Contents, tocRow } from './parts/Contents.tsx';
-import { FieldPage, DocumentFields } from './parts/Fields.tsx';
-import { Endnotes, Footnotes, pageMargins } from './parts/Surfaces.tsx';
-import { type PageLayout, Piece, piecesOf } from './Piece.tsx';
+import { type DocIndex, type Styles } from './model.ts';
+import { type PageLayout } from './Piece.tsx';
 
 type PrintProps = Parameters<typeof PrintPages>[0];
 
@@ -80,109 +72,19 @@ function PrintPages({
   layout: PageLayout;
   page: DocPage;
 }) {
-  const fields = useMemo(
-    () => ({ body: index, styles, layout, pages: layout.pages }),
-    [index, styles, layout],
-  );
-  const pages = useMemo(() => {
-    const byPage: ReactNode[][] = Array.from({ length: layout.pages }, () => []);
-    for (const block of index.doc.blocks) {
-      if (block.kind === 'linked') {
-        byPage[layout.pieces.get(block.id)?.[0]?.page ?? 0]?.push(
-          <LinkedContent key={block.id} state={block} target={{ block: block.id }} print />,
-        );
-        continue;
-      }
-      if (block.kind === 'toc') {
-        const tocPages = new Set(
-          [undefined, ...(block.entries ?? [])].map(
-            (_, i) => layout.pieces.get(tocRow(block, i))?.[0]?.page ?? 0,
-          ),
-        );
-        for (const number of tocPages)
-          byPage[number]?.push(
-            <Contents key={block.id} toc={block} layout={layout} printPage={number} />,
-          );
-        continue;
-      }
-      if (block.kind === 'table') {
-        const grid = index.tables.get(block.id);
-        if (!grid) continue;
-        const look = tableStyles.find((s) => s.name === (grid.table.style ?? 'Table Grid'));
-        for (const part of tablePages(grid.table, layout.pieces))
-          byPage[part.page]?.push(
-            <TableBlock
-              fields={fields}
-              key={block.id + part.start}
-              grid={grid}
-              part={part}
-              styles={styles}
-              look={look}
-              print
-            />,
-          );
-        continue;
-      }
-      const paragraph = index.paragraph(block.id) ?? block;
-      const style = styleOf(styles, paragraph);
-      const json = paragraphLayoutKey(paragraph, index, layout);
-      for (const piece of piecesOf(paragraph, layout, json)) {
-        byPage[piece.page]?.push(
-          <FieldPage key={`${paragraph.id}:${piece.from}`} value={piece.page}>
-            <Piece paragraph={paragraph} json={json} style={style} {...piece} margin={0} />
-          </FieldPage>,
-        );
-      }
-    }
-    return byPage;
-  }, [index, styles, layout, tableStyles, fields]);
-
   useLayoutEffect(() => {
     document
       .querySelectorAll<HTMLElement>('.doc-print-page')
       .forEach((el) => positionDrawings(el, index, 1));
   });
   const paper = (
-    <ReviewAppearance value={{ markup: 'No Markup', textMarkup: 'No Markup', person }}>
-      <DocumentFields value={fields}>
-        {pages.map((pieces, i) => {
-          const sheet =
-            sectionsOf(index.doc)[layout.sections?.sheets[i]?.section ?? 0]?.page ?? page;
-          const drawing = { body: index, styles, layout, printPage: i };
-          return (
-            <div
-              key={i}
-              style={{
-                ...pageStyles(sheet),
-                ['--uo-doc-page-stride' as string]: '0px',
-                page: 'sheet-' + i,
-              }}
-              className="doc-print-page"
-              data-border-hidden={
-                borderHidden(
-                  sheet,
-                  i - (layout.sections?.starts[layout.sections.sheets[i]?.section ?? 0] ?? 0),
-                ) || undefined
-              }
-              role="group"
-              aria-label={`Page ${i + 1}`}
-            >
-              <style>{`@page sheet-${i} { size: ${sheet.width}pt ${sheet.height}pt; margin: 0; }`}</style>
-              <ColumnRules page={sheet} layout={layout} number={i} />
-              <PageLineNumbers page={sheet} layout={layout} number={i} />
-              <div className="doc-text" data-columns={(sheet.columns?.count ?? 1) > 1 || undefined}>
-                <DrawingFlow body={index} layout={layout}>
-                  <FieldPage value={i}>{pieces}</FieldPage>
-                </DrawingFlow>
-                <Endnotes drawing={drawing} />
-              </div>
-              {pageMargins(drawing, fields, i)}
-              <Footnotes drawing={drawing} />
-            </div>
-          );
-        })}
-      </DocumentFields>
-    </ReviewAppearance>
+    <DocumentPaper
+      index={index}
+      tableStyles={tableStyles}
+      styles={styles}
+      layout={layout}
+      page={page}
+    />
   );
   return (
     <>
