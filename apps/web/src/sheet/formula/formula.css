@@ -1,270 +1,272 @@
-@scope (body:has(.sheet-active)) {
-  /* Editing formulas: the coloured formula bar, the references' outlines in the grid, and the
+@layer editor {
+  @scope (body.sheet-active) {
+    /* Editing formulas: the coloured formula bar, the references' outlines in the grid, and the
    suggestions and function help under the edit (frame 5 of the mock). */
 
-  .cell-input-box {
-    position: relative;
-    display: flex;
-    flex: 1;
-    min-width: 0;
-    height: 100%;
-  }
+    .cell-input-box {
+      position: relative;
+      display: flex;
+      flex: 1;
+      min-width: 0;
+      height: 100%;
+    }
 
-  .cell-input-box .cell-input {
-    position: relative;
-    background: transparent;
-  }
+    .cell-input-box .cell-input {
+      position: relative;
+      background: transparent;
+    }
 
-  /* The input's text is transparent over its coloured copy; the caret and selection stay. */
-  .cell-input-box.coloured .cell-input {
-    color: transparent;
-    caret-color: var(--ink, #1f1f1f);
-  }
+    /* The input's text is transparent over its coloured copy; the caret and selection stay. */
+    .cell-input-box.coloured .cell-input {
+      color: transparent;
+      caret-color: var(--ink, #1f1f1f);
+    }
 
-  .cell-input-mirror {
-    position: absolute;
-    inset: 0 8px;
-    display: flex;
-    align-items: center;
-    overflow: hidden;
-    white-space: pre;
-    pointer-events: none;
-  }
+    .cell-input-mirror {
+      position: absolute;
+      inset: 0 8px;
+      display: flex;
+      align-items: center;
+      overflow: hidden;
+      white-space: pre;
+      pointer-events: none;
+    }
 
-  /* In the cell, the references run on in the text being edited. */
-  .grid-cell .formula-ref {
-    display: inline;
-  }
+    /* In the cell, the references run on in the text being edited. */
+    .grid-cell .formula-ref {
+      display: inline;
+    }
 
-  .grid-editor-completion {
-    background: Highlight;
-    color: HighlightText;
-  }
+    .grid-editor-completion {
+      background: Highlight;
+      color: HighlightText;
+    }
 
-  .formula-range {
-    position: absolute;
-    z-index: 2;
-    border: 2px solid;
-    pointer-events: none;
-  }
+    .formula-range {
+      position: absolute;
+      z-index: 2;
+      border: 2px solid;
+      pointer-events: none;
+    }
 
-  .formula-range.pointed {
-    border-style: dashed;
-  }
+    .formula-range.pointed {
+      border-style: dashed;
+    }
 
-  .formula-range-edge,
-  .formula-range-handle {
-    position: absolute;
-    pointer-events: auto;
-    touch-action: none;
-  }
+    .formula-range-edge,
+    .formula-range-handle {
+      position: absolute;
+      pointer-events: auto;
+      touch-action: none;
+    }
 
-  .formula-range-edge {
-    cursor: move;
-  }
+    .formula-range-edge {
+      cursor: move;
+    }
 
-  .formula-range-edge:is(.n, .s) {
-    inset-inline: 0;
-    height: 4px;
-  }
+    .formula-range-edge:is(.n, .s) {
+      inset-inline: 0;
+      height: 4px;
+    }
 
-  .formula-range-edge:is(.w, .e) {
-    inset-block: 0;
-    width: 4px;
-  }
+    .formula-range-edge:is(.w, .e) {
+      inset-block: 0;
+      width: 4px;
+    }
 
-  .formula-range-handle {
-    z-index: 1;
-    width: 6px;
-    height: 6px;
-    background: currentcolor;
-  }
+    .formula-range-handle {
+      z-index: 1;
+      width: 6px;
+      height: 6px;
+      background: currentcolor;
+    }
 
-  .formula-range-handle:is(.nw, .se) {
-    cursor: nwse-resize;
-  }
-  .formula-range-handle:is(.ne, .sw) {
-    cursor: nesw-resize;
-  }
-  .formula-range-edge.n,
-  .formula-range-handle:is(.nw, .ne) {
-    top: -3px;
-  }
-  .formula-range-edge.s,
-  .formula-range-handle:is(.sw, .se) {
-    bottom: -3px;
-  }
-  .formula-range-edge.w,
-  .formula-range-handle:is(.nw, .sw) {
-    left: -3px;
-  }
-  .formula-range-edge.e,
-  .formula-range-handle:is(.ne, .se) {
-    right: -3px;
-  }
+    .formula-range-handle:is(.nw, .se) {
+      cursor: nwse-resize;
+    }
+    .formula-range-handle:is(.ne, .sw) {
+      cursor: nesw-resize;
+    }
+    .formula-range-edge.n,
+    .formula-range-handle:is(.nw, .ne) {
+      top: -3px;
+    }
+    .formula-range-edge.s,
+    .formula-range-handle:is(.sw, .se) {
+      bottom: -3px;
+    }
+    .formula-range-edge.w,
+    .formula-range-handle:is(.nw, .sw) {
+      left: -3px;
+    }
+    .formula-range-edge.e,
+    .formula-range-handle:is(.ne, .se) {
+      right: -3px;
+    }
 
-  /* Greyed as Excel's: the formula belongs to the array's first cell and cannot be edited here. */
-  .x-formula-bar .cell-input[data-spill-ghost] {
-    color: var(--x-disabled, #bdbdbd);
-  }
+    /* Greyed as Excel's: the formula belongs to the array's first cell and cannot be edited here. */
+    .x-formula-bar .cell-input[data-spill-ghost] {
+      color: var(--x-disabled, #bdbdbd);
+    }
 
-  .spill-outline {
-    position: absolute;
-    z-index: 1;
-    box-sizing: border-box;
-    border: 1px solid #2b62c8;
-    pointer-events: none;
-  }
+    .spill-outline {
+      position: absolute;
+      z-index: 1;
+      box-sizing: border-box;
+      border: 1px solid #2b62c8;
+      pointer-events: none;
+    }
 
-  .spill-outline[data-blocked] {
-    border-style: dashed;
-  }
+    .spill-outline[data-blocked] {
+      border-style: dashed;
+    }
 
-  .formula-assist {
-    position: fixed;
-    z-index: 20;
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 4px;
-    font-size: 13px;
-    color: var(--ink, #1f1f1f);
-  }
+    .formula-assist {
+      position: fixed;
+      z-index: 20;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 4px;
+      font-size: 13px;
+      color: var(--ink, #1f1f1f);
+    }
 
-  .formula-help,
-  .formula-suggestions {
-    background: white;
-    border: 1px solid var(--line, #e3e3e3);
-    border-radius: 4px;
-    box-shadow: 0 4px 12px rgb(0 0 0 / 8%);
-  }
+    .formula-help,
+    .formula-suggestions {
+      background: white;
+      border: 1px solid var(--line, #e3e3e3);
+      border-radius: 4px;
+      box-shadow: 0 4px 12px rgb(0 0 0 / 8%);
+    }
 
-  .formula-help {
-    width: 320px;
-    padding: 12px 14px;
-  }
+    .formula-help {
+      width: 320px;
+      padding: 12px 14px;
+    }
 
-  .formula-help-head {
-    display: flex;
-    align-items: flex-start;
-    gap: 8px;
-  }
+    .formula-help-head {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+    }
 
-  .formula-help code {
-    flex: 1;
-    font-family: ui-monospace, 'SF Mono', Menlo, monospace;
-    font-size: 12px;
-    overflow-wrap: anywhere;
-  }
+    .formula-help code {
+      flex: 1;
+      font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+      font-size: 12px;
+      overflow-wrap: anywhere;
+    }
 
-  .formula-help p {
-    margin: 10px 0 0;
-    color: var(--muted, #5f6368);
-    font-size: 12px;
-  }
+    .formula-help p {
+      margin: 10px 0 0;
+      color: var(--muted, #5f6368);
+      font-size: 12px;
+    }
 
-  .formula-help p > strong {
-    display: block;
-    margin-bottom: 3px;
-  }
+    .formula-help p > strong {
+      display: block;
+      margin-bottom: 3px;
+    }
 
-  .formula-help-arguments {
-    margin: 8px -4px 0;
-    font-size: 12px;
-  }
+    .formula-help-arguments {
+      margin: 8px -4px 0;
+      font-size: 12px;
+    }
 
-  .formula-help-arguments > div {
-    display: grid;
-    grid-template-columns: minmax(95px, max-content) 1fr;
-    gap: 6px;
-    align-items: baseline;
-    padding: 4px;
-  }
+    .formula-help-arguments > div {
+      display: grid;
+      grid-template-columns: minmax(95px, max-content) 1fr;
+      gap: 6px;
+      align-items: baseline;
+      padding: 4px;
+    }
 
-  .formula-help-arguments > div[data-current] {
-    background: color-mix(in srgb, var(--x-green) 12%, transparent);
-  }
+    .formula-help-arguments > div[data-current] {
+      background: color-mix(in srgb, var(--x-green) 12%, transparent);
+    }
 
-  .formula-help-arguments dd {
-    margin: 0;
-    color: var(--muted, #5f6368);
-  }
+    .formula-help-arguments dd {
+      margin: 0;
+      color: var(--muted, #5f6368);
+    }
 
-  .formula-help-toggle {
-    display: inline-flex;
-    margin: -4px -6px 0 0;
-    padding: 2px;
-    border: 0;
-    border-radius: 4px;
-    background: none;
-    color: var(--muted, #5f6368);
-    cursor: pointer;
-  }
+    .formula-help-toggle {
+      display: inline-flex;
+      margin: -4px -6px 0 0;
+      padding: 2px;
+      border: 0;
+      border-radius: 4px;
+      background: none;
+      color: var(--muted, #5f6368);
+      cursor: pointer;
+    }
 
-  .formula-help-toggle:hover {
-    background: var(--hover, #f2f2f2);
-  }
+    .formula-help-toggle:hover {
+      background: var(--hover, #f2f2f2);
+    }
 
-  .formula-suggestions {
-    width: min(340px, calc(100vw - 8px));
-  }
+    .formula-suggestions {
+      width: min(340px, calc(100vw - 8px));
+    }
 
-  .formula-suggestions[data-autosum] {
-    width: min(320px, calc(100vw - 8px));
-  }
+    .formula-suggestions[data-autosum] {
+      width: min(320px, calc(100vw - 8px));
+    }
 
-  .formula-suggestions [role='option'] > .x-icon {
-    flex: none;
-  }
+    .formula-suggestions [role='option'] > .x-icon {
+      flex: none;
+    }
 
-  .formula-suggestion-scroll {
-    max-height: 224px;
-    overflow-y: auto;
-  }
+    .formula-suggestion-scroll {
+      max-height: 224px;
+      overflow-y: auto;
+    }
 
-  .formula-assist a {
-    color: var(--x-green-text, #107c41);
-  }
+    .formula-assist a {
+      color: var(--x-green-text, #107c41);
+    }
 
-  .formula-feedback {
-    display: block;
-    width: fit-content;
-    margin: 6px 12px 6px auto;
-  }
+    .formula-feedback {
+      display: block;
+      width: fit-content;
+      margin: 6px 12px 6px auto;
+    }
 
-  .formula-help-links {
-    display: flex;
-    justify-content: space-between;
-    gap: 8px;
-    margin-top: 10px;
-  }
+    .formula-help-links {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      margin-top: 10px;
+    }
 
-  .formula-suggestions [role='option'] {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    height: 32px;
-    padding: 0 14px;
-    cursor: pointer;
-  }
+    .formula-suggestions [role='option'] {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      height: 32px;
+      padding: 0 14px;
+      cursor: pointer;
+    }
 
-  .formula-suggestions [role='option']:hover,
-  .formula-suggestions [role='option'][aria-selected='true'] {
-    background: var(--hover, #f2f2f2);
-  }
+    .formula-suggestions [role='option']:hover,
+    .formula-suggestions [role='option'][aria-selected='true'] {
+      background: var(--hover, #f2f2f2);
+    }
 
-  .formula-suggestion-name {
-    flex: none;
-  }
+    .formula-suggestion-name {
+      flex: none;
+    }
 
-  /* One line, as Excel's: a description longer than the row ends in an ellipsis. */
-  .formula-suggestion-about {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    color: var(--muted, #5f6368);
-    font-size: 12px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    /* One line, as Excel's: a description longer than the row ends in an ellipsis. */
+    .formula-suggestion-about {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      color: var(--muted, #5f6368);
+      font-size: 12px;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
   }
 }

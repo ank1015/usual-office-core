@@ -162,7 +162,7 @@
 
 .doc-help-empty {
   margin: 16px 0;
-  color: var(--x-icon);
+  color: var(--uo-text-muted);
   font-size: 13px;
 }
 

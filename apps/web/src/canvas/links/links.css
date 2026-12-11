@@ -20,7 +20,7 @@
 }
 
 .lk-mark[data-error] {
-  background: #c42b1c;
+  background: var(--uo-danger);
 }
 
 .ln-source-text {
@@ -39,7 +39,7 @@
 .ln-source-error {
   margin: 0;
   padding: 0 16px 8px;
-  color: #b3261e;
+  color: var(--uo-danger);
   font-size: 11px;
 }
 

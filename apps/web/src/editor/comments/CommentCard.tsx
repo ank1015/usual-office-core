@@ -20,6 +20,7 @@ import { RibbonDialog } from '../ribbon/controls.tsx';
 import { IS_MAC } from '../ribbon/menu.tsx';
 import { currentAuthor } from './author.ts';
 import { commentTime } from './time.ts';
+import '../../ui/comments.css';
 import './comments.css';
 
 export function NewComment({

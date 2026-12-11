@@ -41,6 +41,11 @@ export function CopyMark({
       role="img"
       aria-label="Copied cells"
       style={{ left: l, top: t, width: r - l + 1, height: b - t + 1 }}
-    />
+    >
+      <span className="copy-mark-edge copy-mark-top" aria-hidden="true" />
+      <span className="copy-mark-edge copy-mark-bottom" aria-hidden="true" />
+      <span className="copy-mark-edge copy-mark-left" aria-hidden="true" />
+      <span className="copy-mark-edge copy-mark-right" aria-hidden="true" />
+    </div>
   );
 }

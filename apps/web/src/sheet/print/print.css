@@ -475,7 +475,7 @@
 
 .print-cell.print-error {
   background: #fce8e6;
-  color: #a50e0e;
+  color: var(--uo-danger);
 }
 
 .print-cell span {

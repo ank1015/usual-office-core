@@ -1,7 +1,9 @@
-@media (max-width: 540px) {
-  @scope (body:has(.sheet-active)) {
-    [aria-label='Review tools'] button[aria-label='Show Comments'] .x-btn-text {
-      display: none;
+@layer editor {
+  @media (max-width: 540px) {
+    @scope (body.sheet-active) {
+      [aria-label='Review tools'] button[aria-label='Show Comments'] .x-btn-text {
+        display: none;
+      }
     }
   }
 }

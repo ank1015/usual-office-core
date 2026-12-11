@@ -1,4 +1,5 @@
 import { useChartRangePicking, useSelectedChart } from './chart/chartStore.ts';
+import { useObjects } from './ribbon/insert/objectStore.ts';
 import { PageBreakGuides } from './print/PageBreakGuides.tsx';
 import {
   type CellFormat,
@@ -250,6 +251,15 @@ function selectionStyle(segments: RowSelection, col: number) {
   };
 }
 
+function hasDrawingId(
+  workbook: Workbook,
+  sheet: string,
+  _drawingsVersion: number,
+  selectedIds: readonly string[],
+) {
+  return selectedIds.length > 0 && workbook.drawings(sheet).some((d) => selectedIds.includes(d.id));
+}
+
 /**
  * The grid's scroll extent, its headers and its panes. Each part of the cells is drawn by a
  * `GridPane`, the same way: the main pane scrolls both ways; with frozen rows or columns, the
@@ -288,6 +298,7 @@ export function GridWindow({
     [workbook, sheet, drawingsVersion],
   );
   const selectedChart = useSelectedChart();
+  const { drawings: selectedDrawings } = useObjects();
   const pickingChartRange = useChartRangePicking();
   const hasSelectedChart = useMemo(
     () =>
@@ -295,6 +306,10 @@ export function GridWindow({
       selectedChart !== undefined &&
       hasChartId(workbook, sheet, chartsVersion, selectedChart),
     [pickingChartRange, selectedChart, workbook, sheet, chartsVersion],
+  );
+  const hasSelectedDrawing = useMemo(
+    () => hasDrawingId(workbook, sheet, drawingsVersion, selectedDrawings),
+    [workbook, sheet, drawingsVersion, selectedDrawings],
   );
   const { active, prior, last } = selection;
   const ranges = useMemo(() => [...prior, last], [prior, last]);
@@ -450,6 +465,7 @@ export function GridWindow({
       className="grid-stage"
       data-chart-picking={pickingChartRange || undefined}
       data-chart-selected={hasSelectedChart ? '' : undefined}
+      data-drawing-selected={hasSelectedDrawing ? '' : undefined}
       style={{ width: viewport.stageWidth, height: viewport.stageHeight, zoom: viewport.zoom }}
     >
       <GridGuides

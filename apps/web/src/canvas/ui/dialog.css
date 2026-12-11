@@ -3,9 +3,6 @@
    dialog (RibbonDialog) is sized for the documents' ribbons; `cv-dialog` brings it down. */
 
 .x-dialog.editor-dialog.cv-dialog {
-  --x-green: var(--cv-accent, #7719aa);
-  --x-green-hover: #66158f;
-  --x-green-pressed: #561278;
   width: auto;
   min-width: 320px;
   max-width: min(480px, calc(100vw - 32px));
@@ -13,7 +10,7 @@
   border-radius: 12px;
   font-size: 12px;
   line-height: 16px;
-  accent-color: var(--cv-accent, #7719aa);
+  accent-color: var(--uo-accent);
 }
 
 .x-dialog.cv-dialog .x-dialog-header {
@@ -54,12 +51,12 @@
 
 .editor-dialog.cv-dialog .editor-dialog-buttons .primary:not(:disabled) {
   border-color: transparent;
-  background: var(--cv-accent, #7719aa);
+  background: var(--uo-accent);
   color: #fff;
 }
 
 .editor-dialog.cv-dialog .editor-dialog-buttons .primary:hover:not(:disabled) {
-  background: #66158f;
+  background: var(--uo-accent-hover);
 }
 
 .x-dialog.cv-dialog :is(p, li, label, legend, span) {

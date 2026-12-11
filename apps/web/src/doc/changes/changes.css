@@ -63,5 +63,5 @@ button.doc-change:focus-visible {
 
 .doc-changes-empty {
   margin: 8px 0;
-  color: var(--x-text-2);
+  color: var(--uo-text-muted);
 }

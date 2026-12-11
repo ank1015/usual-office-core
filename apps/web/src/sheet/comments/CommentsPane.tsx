@@ -11,6 +11,7 @@ import { Icon } from '../../editor/ribbon/Icon.tsx';
 import { Thread } from './CommentCard.tsx';
 import { COMMENTS_PANE } from './navigate.ts';
 import { insertComment, threadsOf } from './threads.ts';
+import '../../ui/comments.css';
 import './comments.css';
 import { openPane } from '../ribbon/hosts.tsx';
 

@@ -24,6 +24,7 @@ import {
   useCommentRequest,
 } from './threads.ts';
 import { commentTime } from './time.ts';
+import '../../ui/comments.css';
 import './comments.css';
 import { usePaneId } from '../ribbon/hosts.tsx';
 import { showToast } from '../toast.tsx';

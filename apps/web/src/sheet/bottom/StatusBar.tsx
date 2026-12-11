@@ -64,7 +64,7 @@ export const StatusBar = memo(function StatusBar() {
         <button
           type="button"
           className="x-bar-button"
-          aria-label="Zoom out"
+          aria-label="Zoom Out"
           data-tip="Zoom Out"
           onPointerDown={(e) => e.preventDefault()}
           onClick={() => changeZoom(percent - 10)}
@@ -126,7 +126,7 @@ export const StatusBar = memo(function StatusBar() {
         <button
           type="button"
           className="x-bar-button"
-          aria-label="Zoom in"
+          aria-label="Zoom In"
           data-tip="Zoom In"
           onPointerDown={(e) => e.preventDefault()}
           onClick={() => changeZoom(percent + 10)}

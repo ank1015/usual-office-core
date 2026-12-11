@@ -38,7 +38,7 @@
 
 .cv-ed-html .cv-field-error {
   margin: 0 16px 16px;
-  color: #c42b1c;
+  color: var(--uo-danger);
   font-size: 11px;
 }
 
@@ -50,7 +50,7 @@
 .cv-de-note {
   padding: 8px 16px;
   border-bottom: 1px solid var(--cv-ui-line, #e6e6e6);
-  color: #8a8a8a;
+  color: var(--uo-text-muted);
   font-size: 11px;
 }
 
@@ -107,12 +107,12 @@
 
 .cv-de-label {
   margin-bottom: 4px;
-  color: #8a8a8a;
+  color: var(--uo-text-muted);
   font-size: 11px;
 }
 
 .cv-de-hint {
-  color: #8a8a8a;
+  color: var(--uo-text-muted);
   font-size: 11px;
 }
 
@@ -348,7 +348,7 @@
 .cv-de-font-search {
   gap: 6px;
   margin: 0 8px 4px;
-  color: #8a8a8a;
+  color: var(--uo-text-muted);
 }
 
 .cv-de-font-search > input {
@@ -386,7 +386,7 @@
 
 .cv-de-font-heading {
   padding-left: 30px;
-  color: #8a8a8a;
+  color: var(--uo-text-muted);
 }
 
 .cv-de-font-option {

@@ -35,8 +35,9 @@ import { Icon } from './ribbon/Icon.tsx';
 import { Tooltips } from './ribbon/Tooltips.tsx';
 import { displayChord, shortcutForLabel } from './shortcuts.ts';
 import { showToast, Toasts } from './toast.tsx';
+import '../ui/chrome.css';
+import '../ui/ribbon-shared.css';
 import './editor.css';
-import './ribbon/ribbon.css';
 import './chrome.css';
 
 const LazyPdfExport = lazy(() =>
@@ -173,11 +174,23 @@ export function DocumentScreen(props: {
     },
     [props.file.sheet, sheetChunk],
   );
+  // Sync active editor kind and `sheet-active` onto `document.body` so portaled sheet dialogs,
+  // popovers, and per-editor accent tokens apply without expensive `body:has(...)` selectors.
+  const editorKind = sheet ? 'sheet' : canvas ? 'canvas' : slides ? 'slides' : 'doc';
+  useLayoutEffect(() => {
+    document.body.dataset.editor = editorKind;
+    document.body.classList.toggle('sheet-active', sheet);
+    return () => {
+      delete document.body.dataset.editor;
+      document.body.classList.remove('sheet-active');
+    };
+  }, [editorKind, sheet]);
+
   const ribbonEnv = useMemo<RibbonEnv>(
     () =>
       sheet
         ? {
-            iconPrefix: '/sheet/ribbon',
+            iconPrefix: '/ribbon',
             undo: () => sheetStore.current?.get().undo(),
             redo: () => sheetStore.current?.get().redo(),
           }
@@ -215,6 +228,7 @@ export function DocumentScreen(props: {
                       ? ' slides-active'
                       : '')
               }
+              data-editor={editorKind}
               data-focus={focus || undefined}
             >
               {frame && (

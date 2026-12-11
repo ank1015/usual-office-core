@@ -3,12 +3,6 @@
   text-decoration: none;
 }
 
-.doc-insert-dialog {
-  --x-green: #185abd;
-  --x-green-hover: #124a9d;
-  --x-green-pressed: #0f3c80;
-}
-
 .doc-emoji-picker .x-tile {
   justify-content: center;
   min-width: 32px;
@@ -225,7 +219,7 @@
 }
 
 .doc-eq-preview small {
-  color: #c50f1f;
+  color: var(--uo-danger);
   font-size: 12px;
 }
 

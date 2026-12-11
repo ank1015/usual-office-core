@@ -3,12 +3,14 @@
 import { type FormEvent, type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 
 import { Icon } from '../../editor/ribbon/Icon.tsx';
+import { isDialogBackdrop, trapDialogTab, useDialogDrag } from '../../ui/dialogBehavior.ts';
 import { useEditor } from '../editor.tsx';
 
 /**
  * Excel's dialog: a centred modal card over a dimmed page, its title in green, ✕ at its top
- * right, then the fields, then the buttons: the primary one (`action`, running `submit`) green.
- * Escape and ✕ cancel (`close`). Without `submit`, it has one button, Close.
+ * right, draggable header, backdrop click-to-close, Tab focus trap, then the fields and actions:
+ * the primary one (`action`, running `submit`) green. Escape and ✕ cancel (`close`). Without
+ * `submit`, it has one button, Close.
  */
 export function RibbonDialog({
   title,
@@ -41,17 +43,22 @@ export function RibbonDialog({
   const { cellInput, focusGrid, error } = useEditor();
   const [previousError] = useState(error);
   const ref = useRef<HTMLDialogElement>(null);
+  const dragHandlers = useDialogDrag(ref);
+  /** A press that began on the backdrop, outside the dialog's box. */
+  const outside = useRef(false);
+
   useLayoutEffect(() => {
     const dialog = ref.current;
     const input = cellInput.current;
     if (modeless) dialog?.show();
     else dialog?.showModal();
     // The keyboard starts in the first field, as Excel's dialogs do, not on ✕.
-    dialog
-      ?.querySelector<HTMLElement>(
-        '.ribbon-dialog-fields :is(input:not([type=hidden]), [role=combobox], textarea), .sheet-dialog-buttons .primary',
-      )
-      ?.focus();
+    const first =
+      dialog?.querySelector<HTMLElement>('[data-dialog-initial]') ??
+      dialog?.querySelector<HTMLElement>(
+        '.ribbon-dialog-fields :is(input:not([type=hidden]), [role=combobox], textarea):not(:disabled), .sheet-dialog-buttons .primary:not(:disabled)',
+      );
+    first?.focus();
     return () => {
       if (dialog?.open) dialog.close();
       // Chromium can restore the input as active when a modal is removed without
@@ -90,15 +97,29 @@ export function RibbonDialog({
         event.preventDefault();
         dismiss();
       }}
-      // Not modal, it has no Escape of its own.
+      onPointerDown={(event) => {
+        outside.current = !modeless && isDialogBackdrop(event);
+      }}
+      onPointerUp={(event) => {
+        const began = outside.current;
+        outside.current = false;
+        if (began && isDialogBackdrop(event)) dismiss();
+      }}
       onKeyDown={(event) => {
-        if (!modeless || event.key !== 'Escape' || event.defaultPrevented) return;
+        if (event.defaultPrevented) return;
+        if (!modeless && trapDialogTab(event)) return;
+        if (event.key === 'Enter' && !submit && !(event.target instanceof HTMLButtonElement)) {
+          event.preventDefault();
+          dismiss();
+          return;
+        }
+        if (!modeless || event.key !== 'Escape') return;
         event.preventDefault();
         dismiss();
       }}
     >
       <form onSubmit={onSubmit}>
-        <header className="x-dialog-header">
+        <header className="x-dialog-header" {...dragHandlers}>
           <h2>{title}</h2>
           <button type="button" className="x-dialog-close" aria-label="Close" onClick={dismiss}>
             <Icon icon="dismiss" />

@@ -326,6 +326,7 @@ export const ParagraphText = memo(
         data-to={to}
         data-label={first ? paragraph.label : undefined}
         data-has-objects={runs.some((run) => run.marks.object !== undefined) || undefined}
+        data-break-caret={breakEnd && cellCaret === to ? '' : undefined}
         style={css}
       >
         <WrapSpace id={paragraph.id} from={from} />

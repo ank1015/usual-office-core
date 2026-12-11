@@ -1,0 +1,129 @@
+/* Shared ribbon dialog fields, lists, previews, and menu helpers used by Docs, Slides, Canvas, and Sheets. */
+
+@layer chrome {
+  .ribbon-dialog-fields {
+    display: grid;
+    gap: 12px;
+  }
+
+  .ribbon-dialog-actions {
+    margin-top: 18px;
+  }
+
+  .ribbon-field {
+    display: grid;
+    gap: 5px;
+    min-width: 0;
+  }
+
+  .ribbon-field > span {
+    color: var(--ribbon-muted);
+    font-size: 12px;
+  }
+
+  .ribbon-field > :is(input, .x-select, textarea),
+  .ribbon-dialog-fields [type='search'] {
+    min-height: 32px;
+    min-width: 0;
+    width: 100%;
+    padding: 4px 8px;
+    border: 1px solid var(--line);
+    border-radius: var(--uo-radius-md);
+    font: inherit;
+    color: var(--ink);
+    background: var(--uo-surface);
+  }
+
+  .ribbon-dialog-fields textarea {
+    resize: vertical;
+  }
+
+  .ribbon-checks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px 12px;
+  }
+
+  .ribbon-checks label {
+    display: inline-flex;
+    gap: 4px;
+    align-items: center;
+  }
+
+  .ribbon-checks input {
+    accent-color: var(--accent);
+  }
+
+  .ribbon-dialog-fields .ribbon-grid-two {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .ribbon-list {
+    display: grid;
+    max-height: 240px;
+    overflow: auto;
+    gap: 2px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--uo-border) transparent;
+  }
+
+  .ribbon-list button {
+    text-align: start;
+    padding: 6px 8px;
+    border: 0;
+    border-radius: 5px;
+    font: inherit;
+    background: transparent;
+    color: inherit;
+  }
+
+  .ribbon-list button:hover,
+  .ribbon-list button[aria-pressed='true'] {
+    background: var(--accent-soft);
+  }
+
+  .ribbon-info {
+    margin: 0;
+    color: var(--ribbon-muted);
+  }
+
+  .ribbon-error {
+    color: var(--uo-danger);
+    margin: 0;
+  }
+
+  .ribbon-preview {
+    border: 1px solid var(--line);
+    border-radius: var(--uo-radius-md);
+    padding: 8px;
+    max-height: 180px;
+    overflow: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--uo-border) transparent;
+  }
+
+  .ribbon-preview table {
+    border-collapse: collapse;
+    width: 100%;
+  }
+
+  .ribbon-preview td {
+    padding: 4px;
+    border: 1px solid var(--line);
+  }
+
+  .ribbon-function-menu {
+    max-height: min(390px, 56dvh);
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--uo-border) transparent;
+  }
+
+  .ribbon-menu-heading {
+    padding: 5px 9px;
+    color: var(--ribbon-muted);
+    font-size: 11px;
+  }
+}

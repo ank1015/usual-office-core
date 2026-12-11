@@ -24,7 +24,7 @@
 .canvas-export-frames legend,
 .canvas-export-row > span:first-child {
   padding: 0 0 8px;
-  color: #8a8a8a;
+  color: var(--uo-text-muted);
   font-size: 12px;
   font-weight: 500;
 }
@@ -69,7 +69,7 @@
 }
 
 .canvas-export-size {
-  color: #8a8a8a;
+  color: var(--uo-text-muted);
   font-variant-numeric: tabular-nums;
 }
 
@@ -127,7 +127,7 @@
   height: 24px;
   padding: 0 10px;
   border-radius: 5px;
-  color: #8a8a8a;
+  color: var(--uo-text-muted);
   font-weight: 500;
   cursor: default;
 }
@@ -174,7 +174,7 @@
 }
 
 .canvas-export-scale input[aria-invalid='true'] {
-  border-color: #c42b1c;
+  border-color: var(--uo-danger);
 }
 
 .canvas-export-note {
@@ -192,7 +192,7 @@
   max-height: 96px;
   overflow: auto;
   overflow-wrap: anywhere;
-  color: #8a8a8a;
+  color: var(--uo-text-muted);
 }
 
 .canvas-export-dialog .editor-dialog-buttons .primary:not(:disabled) {
@@ -250,7 +250,7 @@
 }
 
 .canvas-print-toolbar .canvas-print-button:hover:not(:disabled) {
-  background: #66158f;
+  background: var(--uo-accent-hover);
 }
 
 .canvas-print-note {
@@ -345,7 +345,7 @@
   max-width: 100%;
   overflow: hidden;
   padding: 0 0 8px;
-  color: #8a8a8a;
+  color: var(--uo-text-muted);
   font-size: 12px;
   font-weight: 500;
   text-overflow: ellipsis;

@@ -28,6 +28,8 @@ const LazyChangesPane = lazy(() =>
 import { parseSelection } from './gridSelection.ts';
 import { useFileInfo } from '../editor/fileInfo.ts';
 import { FullScreenExit } from './FullScreen.tsx';
+import '../ui/chrome.css';
+import '../ui/ribbon-shared.css';
 import './sheet.css';
 import './ribbon/ribbon.css';
 import './excel.css';

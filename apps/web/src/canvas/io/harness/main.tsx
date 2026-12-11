@@ -7,9 +7,10 @@ import { Canvas, type Op } from '@usual-office/core/canvas';
 import { type ComponentType, StrictMode, createElement, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 
+import '../../../ui/chrome.css';
+import '../../../ui/ribbon-shared.css';
 import '../../../editor/chrome.css';
 import '../../../editor/editor.css';
-import '../../../editor/ribbon/ribbon.css';
 import '../../../fonts.css';
 import '../../../styles.css';
 import { DialogHost } from '../../../editor/ribbon/hosts.tsx';
