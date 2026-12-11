@@ -28,6 +28,8 @@ export default defineConfig({
         // The browser suite runs offline against the dev engine, including its function names.
         maximumFileSizeToCacheInBytes: 32 * 1024 * 1024,
         navigateFallback: 'index.html',
+        // The harness pages are pages of their own, not the app's.
+        navigateFallbackDenylist: [/^\/harness\//],
         runtimeCaching: [
           {
             urlPattern:
@@ -62,11 +64,13 @@ export default defineConfig({
     target: 'es2024',
     rolldownOptions: {
       // Harness pages: parts of the canvas editor on their own, for the browser tests
-      // (canvas/runtime/harness.ts, canvas/io/harness/main.tsx).
+      // (canvas/runtime/harness.ts, canvas/io/harness/main.tsx), and two editors on one page
+      // (harness/twoEditors.tsx).
       input: {
         main: 'index.html',
         'canvas-runtime': 'harness/canvas-runtime.html',
         'canvas-panels': 'harness/canvas-panels.html',
+        'two-editors': 'harness/two-editors.html',
       },
     },
   },

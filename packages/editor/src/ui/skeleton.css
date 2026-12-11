@@ -91,7 +91,7 @@
 
 /* Instant Editor chrome shell skeleton */
 .uo-editor-skel {
-  height: 100dvh;
+  height: 100%;
   display: flex;
   flex-direction: column;
   background: #f8f9fa;

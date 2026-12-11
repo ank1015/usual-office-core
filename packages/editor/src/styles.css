@@ -60,3 +60,9 @@
     padding: 32px;
   }
 }
+
+/* An editor fills the box its host gives it (WorkbookEditor's root). */
+.uo-editor {
+  height: 100%;
+  min-height: 0;
+}

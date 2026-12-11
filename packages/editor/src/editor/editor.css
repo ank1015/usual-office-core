@@ -6,7 +6,7 @@
   --accent-soft: #e8f2ec;
   display: flex;
   flex-direction: column;
-  height: 100dvh;
+  height: 100%;
   overflow: clip;
   color: var(--ink);
   font-size: 13px;

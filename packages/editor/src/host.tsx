@@ -76,6 +76,8 @@ export type EditorHost = {
   services: EditorServices;
   /** The editor's root element: keyboard shortcuts and page events act only inside it. */
   root: RefObject<HTMLElement | null>;
+  /** This editor's own values (`instanceOf`): what would otherwise be a module's singleton. */
+  instances: Map<object, unknown>;
 };
 
 export const DEFAULT_CHROME: Required<EditorChrome> = {
@@ -123,4 +125,19 @@ export function navigatorFor(book: string, events: EditorEvents): (route: Route)
       events.onOpenWorkbook?.(other, address);
     }
   };
+}
+
+/**
+ * This editor's own value for `key`, made the first time it is asked for. A store or a cache of
+ * what one editor shows lives here, not in its module, so that two editors on a page each have
+ * their own. `key` is any object the module keeps (a function, or a `Symbol`'s holder).
+ */
+export function instanceOf<T>(host: EditorHost, key: object, make: () => T): T {
+  if (!host.instances.has(key)) host.instances.set(key, make());
+  return host.instances.get(key) as T;
+}
+
+/** This editor's own value for `key` (`instanceOf`), from a component. */
+export function useInstance<T>(key: object, make: () => T): T {
+  return instanceOf(useEditorHost(), key, make);
 }

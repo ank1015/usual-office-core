@@ -10,6 +10,7 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
   type Ref,
 } from 'react';
 
@@ -105,6 +106,8 @@ export function WorkbookEditor({
   onClose,
 }: WorkbookEditorProps) {
   const root = useRef<HTMLDivElement>(null);
+  // This editor's own values (host.tsx `instanceOf`), kept as long as it is shown.
+  const [instances] = useState(() => new Map<object, unknown>());
   // The host's latest handlers, called when the editor goes elsewhere.
   const events = useRef<EditorEvents>({});
   useLayoutEffect(() => {
@@ -131,8 +134,9 @@ export function WorkbookEditor({
       chrome: shownChrome,
       services: services ?? {},
       root,
+      instances,
     }),
-    [book, address, navigate, mode, shownChrome, services],
+    [book, address, navigate, mode, shownChrome, services, instances],
   );
   useImperativeHandle(
     ref,
