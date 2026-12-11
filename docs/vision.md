@@ -49,8 +49,8 @@ usual-office-core/
 └─ spec/           requirements and acceptance tests
 ```
 
-Naming: `crates/core` becomes `crates/docs`, and the spreadsheet handle (today's `Workbook`)
-becomes `Sheets`. `Workbook` then means only the container of tabs.
+The document engine's crate is `usual-docs` and the spreadsheet engine is `Sheets`:
+`Workbook` means only the container of tabs (decision 0040).
 
 ## Engines and the workbook
 
@@ -66,20 +66,23 @@ anchor, and the workbook routes a link to its source. Engines never call each ot
 
 ## Layer 1: Rust crates
 
-Every engine implements one trait. `usual-book` knows engines only through it:
+Every engine implements one trait, in `usual-base` (decision 0040). `usual-book` knows engines
+only through it:
 
 ```rust
-pub trait TabEngine: Engine {
-    const KIND: &'static str;                       // "docs", "sheets", "canvas", "slides"
-    type Op: DeserializeOwned + Serialize;
-    fn create(ctx: &ApplyCtx) -> Self;
-    fn mount(snapshot: Snapshot) -> Result<Self>;
-    fn apply(&mut self, ops: &[Self::Op], ctx: &ApplyCtx) -> Result<Applied<Self::Op>>; // reverse + changed regions
-    fn checkpoint(&self) -> CheckpointDelta;
-    fn link_value(&self, anchor: &Anchor) -> Result<LinkValue>;
-    fn tabs(&self) -> TabSpan;                       // one tab, or many (sheets: all grids share one engine)
+pub trait TabEngine: Engine + ChunkedCheckpoint {    // Engine: apply_raw_json → reverse, asset_ids
+    const KIND: &'static str;                        // the part kind: "document", "sheets", "canvas", "slides"
+    const SPAN: TabSpan;                             // One, or Shared (sheets: one engine for every grid tab)
+    fn create() -> Result<Self>;
+    fn open_checkpoint(manifest, chunks, assets: Option<&Assets>) -> Result<Self>;
+    fn share_assets(&mut self, store: &mut Assets);  // asset bytes kept once per workbook
+    fn link_value(&self, part: Option<&str>, at: &LinkAddress) -> Result<LinkValue, LinkError>;
 }
+pub trait JsonSnapshot { fn from_json(json, assets) -> Result<Self>; fn to_json(&self) -> Result<String>; }
 ```
+
+Time, the author, the change's ID (which seeds new IDs and random numbers) and the applying
+person's access come in `ApplyCtx`, so every copy applying a change ends the same.
 
 The workbook is generic over its engines, and a change's parts are open:
 `{ kind, tab?, ops }`, dispatched by `kind`.
@@ -341,7 +344,7 @@ The core has no users to keep, so no phase keeps compatibility with the one befo
 ends with the app working and `pnpm check:full` green, adds its rules to `boundaries.json` so
 the boundary checks keep it from sliding back, and records its decision in `docs/decisions/`.
 
-### Phase 1: Engines that stand alone
+### Phase 1: Engines that stand alone ✓
 
 Each engine is a complete, independent unit with one shared contract.
 
@@ -357,6 +360,26 @@ Each engine is a complete, independent unit with one shared contract.
 **Done when** an engine conformance suite (apply and reverse round-trip, snapshot round-trip,
 deterministic IDs and time) passes for all four engines, each built alone with no other engine
 crate present.
+
+**Done** (decision 0040):
+
+- `crates/docs` (`usual-docs`) and `Sheets`, in Rust, wasm and TypeScript. Wire names stayed:
+  the part kinds `document` and `sheets`, and Excel's own (`PrintScope::Workbook`).
+- `TabEngine` and `JsonSnapshot` in `usual-base`, implemented by the four engines in each
+  crate's `src/tab.rs`. The engines already worked out link values in Rust; `link_value` makes
+  it one method for all of them, and a deck answers `wrongKind`.
+- `ApplyCtx::access`, read only by the engine that defines its type; the book runtime passes
+  access by part kind.
+- `contracts/ops/{docs,sheets,canvas,slides}.op.schema.json`, kept by each crate's
+  `tests/schema.rs`.
+- The conformance suite is `usual-base`'s `testing` feature, run by each engine's
+  `tests/conformance.rs`, and `scripts/check.sh` runs it with each engine built alone. Undo is
+  compared without edit metadata (revision counters, last-edited times, the sheets' last
+  change), and for canvases without saved versions and removed anchors, which undo keeps by the
+  canvas specification.
+- It found two engine bugs, both fixed: undoing a deck's first speaker notes kept the notes
+  master they created, and a canvas file written without its assets' bytes could not be read
+  back by their SHA-256 (it now names it).
 
 ### Phase 2: The open workbook and the headless SDK
 
