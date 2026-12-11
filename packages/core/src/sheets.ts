@@ -398,6 +398,7 @@ export type {
   SheetValidationMessage as ValidationMessage,
   SheetValidationOperator as ValidationOperator,
   SheetValidationRangeSource as ValidationRangeSource,
+  SheetChartTitlePosition as ChartTitlePosition,
 } from '../wasm-sheets/usual_wasm_sheets.js';
 
 /** Creates an Excel sheet/range password verifier with a fresh 128-bit salt. */

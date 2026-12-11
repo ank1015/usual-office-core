@@ -484,6 +484,8 @@ export type WorkbookEvents = {
   saved?(saved: boolean): void;
   /** A commit failed: the change waits for the next. */
   failed?(): void;
+  /** The host's `move` threw: own changes were applied again unchanged. */
+  moveFailed?(error: unknown): void;
   /** A tab structure function changed sheet tabs or the grids: the change's reverse, for the
    * sheet editor's undo. */
   tabs?(reverse: Change): void;
@@ -584,6 +586,7 @@ export class OpenWorkbook {
       revision,
       {
         changed: (applied) => each('changed', applied),
+        moveFailed: (error) => each('moveFailed', error),
         dropped: (change, error) => {
           forget(this.#kept.get(change.id));
           this.#kept.delete(change.id);

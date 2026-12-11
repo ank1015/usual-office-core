@@ -10,7 +10,7 @@ import { useStageOverlay, type StageController } from './controller.ts';
 import { newId, pageFrames, selectedFrames } from './frames.ts';
 import { follow, SNAP_PX } from './gestures.ts';
 import { nearestSnap, shownBox } from './geometry.ts';
-import { RULER_SIZE, rulerLabel, rulerTicks } from './rulers.ts';
+import { RULER_SIZE, rulerLabel, rulerTicks } from './rulerTicks.ts';
 
 type Axis = 'vertical' | 'horizontal';
 

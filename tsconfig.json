@@ -31,5 +31,6 @@
     "apps/*/*.ts",
     "scripts",
     "*.ts"
-  ]
+  ],
+  "exclude": ["scripts/packed-consumer"]
 }

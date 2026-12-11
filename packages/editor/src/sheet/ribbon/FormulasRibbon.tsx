@@ -21,7 +21,7 @@ import { autoSum } from './home/menus.tsx';
 import { Icon } from '../../editor/ribbon/Icon.tsx';
 import { functionsIn, MORE_CATEGORIES, RIBBON_CATEGORIES } from './formulas/functions.ts';
 import { InsertFunctionDialog, openInsertFunction } from './formulas/InsertFunction.tsx';
-import { openNameManager } from './formulas/nameManager.ts';
+import { openNameManager } from './formulas/definedNames.ts';
 import './formulas/formulas.css';
 
 /** Shown by the editor's panels: the formula bar's fx and More Functions open it. */

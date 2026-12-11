@@ -1,5 +1,6 @@
 {
   "name": "@usual-office/example-custom-extension",
+  "version": "0.1.0",
   "description": "An extension that adds a ribbon group, a context menu item and a side panel to the editor.",
   "private": true,
   "license": "AGPL-3.0-only",

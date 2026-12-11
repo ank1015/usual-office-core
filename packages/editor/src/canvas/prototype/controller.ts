@@ -23,7 +23,7 @@ import {
   screenBox,
   screenLayout,
   transitionFrames,
-} from './player.ts';
+} from './playerRules.ts';
 import { PROTO_RUNTIME } from './protoRuntime.ts';
 import { openLink } from '../../host.tsx';
 

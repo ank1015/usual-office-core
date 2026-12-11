@@ -1,13 +1,38 @@
 {
   "name": "@usual-office/session",
+  "version": "0.1.0",
   "description": "An open workbook: its log, sync, saving, folding, kept changes and assets, over any backend.",
   "private": true,
   "license": "AGPL-3.0-only",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ank1015/usual-office-core.git",
+    "directory": "packages/session"
+  },
   "type": "module",
+  "files": [
+    "dist"
+  ],
   "exports": {
     ".": "./src/index.ts",
     "./indexeddb": "./src/indexeddb/index.ts",
     "./memory": "./src/memory.ts"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "./indexeddb": {
+        "types": "./dist/indexeddb/index.d.ts",
+        "default": "./dist/indexeddb/index.js"
+      },
+      "./memory": {
+        "types": "./dist/memory.d.ts",
+        "default": "./dist/memory.js"
+      }
+    }
   },
   "dependencies": {
     "@usual-office/core": "workspace:*"

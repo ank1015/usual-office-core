@@ -21,7 +21,7 @@ import {
 } from './camera.ts';
 import type { Anchor } from './drawing.ts';
 import type { SnapLine } from './geometry.ts';
-import { RULER_SIZE } from './rulers.ts';
+import { RULER_SIZE } from './rulerTicks.ts';
 
 /** A measured distance (CANVAS-STAGE-021), in design px; `dashed` is an edge's extension. */
 export type MeasureLine = {

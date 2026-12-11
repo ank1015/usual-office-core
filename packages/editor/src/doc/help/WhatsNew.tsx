@@ -3,7 +3,7 @@
 
 import { openPane } from '../../editor/ribbon/hosts.tsx';
 import type { EditorInstance } from '../../host.tsx';
-import { WHATS_NEW } from './whatsNew.ts';
+import { WHATS_NEW } from './whatsNewEntries.ts';
 
 function WhatsNew() {
   const months = [...new Set(WHATS_NEW.map((entry) => entry.when))];

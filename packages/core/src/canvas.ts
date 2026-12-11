@@ -190,6 +190,7 @@ export type {
   CanvasTokensQuery as TokensQuery,
   CanvasTokenUsage as TokenUsage,
   CanvasVersionEntry as VersionEntry,
+  CanvasUnmarked as Unmarked,
 } from '../wasm-canvas/usual_wasm_canvas.js';
 
 /** A component definition; a component without code has `code: null`. */

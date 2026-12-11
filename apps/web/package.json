@@ -1,5 +1,6 @@
 {
   "name": "@usual-office/web",
+  "version": "0.1.0",
   "description": "The app: routing, the workspace and the workbook editor, offline.",
   "private": true,
   "license": "AGPL-3.0-only",

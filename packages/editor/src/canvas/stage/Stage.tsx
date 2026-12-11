@@ -37,7 +37,7 @@ import { layoutZoomFor, worldTransform } from './layoutZoom.ts';
 import { measure } from './measure.ts';
 import { finishPath, penHover, penPress } from './pen.ts';
 import { Rulers } from './Rulers.tsx';
-import { pixelGridStrength, RULER_SIZE } from './rulers.ts';
+import { pixelGridStrength, RULER_SIZE } from './rulerTicks.ts';
 import { held, useHeld } from './held.ts';
 import { spriteHref } from '../../ui/assets.ts';
 

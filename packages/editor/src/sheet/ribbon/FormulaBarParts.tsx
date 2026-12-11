@@ -4,7 +4,7 @@
 import { useRef } from 'react';
 
 import { useEditor } from '../editor.tsx';
-import { openNameManager } from './formulas/nameManager.ts';
+import { openNameManager } from './formulas/definedNames.ts';
 import { reachableNames } from './home/menus.tsx';
 import { Icon } from '../../editor/ribbon/Icon.tsx';
 import { Dropdown, MenuEntries, useDropdown } from '../../editor/ribbon/menu.tsx';

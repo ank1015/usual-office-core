@@ -137,6 +137,9 @@ export type {
   NoteRestart,
   NotePlacement,
   Op,
+  OriginalPicture,
+  PictureAppearance,
+  TableCondition,
   VerticalAlign,
 } from '../wasm-docs/usual_wasm_docs.js';
 // Vite folds this branch away in ordinary builds, including the timing wrappers.

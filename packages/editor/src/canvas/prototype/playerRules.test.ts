@@ -8,7 +8,7 @@ import {
   overlayPlacement,
   screenLayout,
   transitionFrames,
-} from './player.ts';
+} from './playerRules.ts';
 
 const attrs = (values: Record<string, string>) => parseInteractions((name) => values[name]);
 

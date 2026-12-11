@@ -123,6 +123,32 @@ test('a session behind applies the others first, then its own again', async () =
   expect(grid(b)).toEqual(grid(a));
 });
 
+test("a host's move that throws is told, and own changes are applied again unchanged", async () => {
+  const backend = await created();
+  const broken = new Error('move broke');
+  await using a = await openWorkbook({ backend, id: 'w1', author: ana });
+  await using b = await openWorkbook({
+    backend,
+    id: 'w1',
+    author: ben,
+    move: () => {
+      throw broken;
+    },
+  });
+  const failed: unknown[] = [];
+  b.on('moveFailed', (error) => failed.push(error));
+  a.edit(a.change().sheets({ type: 'setCell', sheet: 'sheet-1', row: 0, col: 0, input: 'A' }));
+  b.edit(b.change().sheets({ type: 'setCell', sheet: 'sheet-1', row: 1, col: 0, input: 'B' }));
+  await a.flush();
+  await b.flush();
+  await settle();
+  await b.flush();
+  await settle();
+  expect(failed).toEqual([broken]);
+  expect(grid(b)).toEqual(['A', 'B']);
+  expect(grid(a)).toEqual(grid(b));
+});
+
 test('a change that does not apply throws and changes nothing', async () => {
   const backend = await created();
   await using a = await openWorkbook({ backend, id: 'w1', author: ana });

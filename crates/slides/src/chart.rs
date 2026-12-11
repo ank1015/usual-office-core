@@ -120,6 +120,7 @@ pub struct ChartView {
     pub categories: Vec<String>,
     pub series: Vec<ChartSeriesView>,
     /// The data as `setChartData` takes it.
+    #[cfg_attr(feature = "tsify", tsify(type = "(string | number | null)[][]"))]
     pub data: Vec<Vec<Value>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub link: Option<ChartLink>,

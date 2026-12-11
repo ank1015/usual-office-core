@@ -1,3 +1,4 @@
+/// <reference path="./virtual.d.ts" />
 // The frame runtime's part of the editor: hands the built script to the frame host.
 
 import script from 'virtual:canvas-runtime';

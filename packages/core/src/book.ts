@@ -18,7 +18,7 @@ import initBook, {
 } from '../wasm-book/usual_wasm_book.js';
 import type { CanvasOp } from '../wasm-canvas/usual_wasm_canvas.js';
 import type { Op as DocOp } from '../wasm-docs/usual_wasm_docs.js';
-import type { SheetOp } from '../wasm-sheets/usual_wasm_sheets.js';
+import type { SheetOp, SheetSheetInfo } from '../wasm-sheets/usual_wasm_sheets.js';
 import type { SlidesOp } from '../wasm-slides/usual_wasm_slides.js';
 import { registerAssetHasher } from './assets.ts';
 import type { PartContext } from './engine.ts';
@@ -167,7 +167,8 @@ export type SheetsEngine = PartEngine &
     applyAccepted?(changes: readonly { id: string; time: BookTime; ops: SheetOp[] }[]): void;
     lastChange(): string | undefined;
     setLastChange(id: string | undefined): void;
-    sheets(): SharedPart[];
+    /** The sheets in order, with what each has (`hasValidations`…). */
+    sheets(): SheetSheetInfo[];
     shared: NonNullable<PartEngine['shared']>;
   };
 /** A canvas or HTML tab's engine, as a change needs it: the `Canvas` handle. */

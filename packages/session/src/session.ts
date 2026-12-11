@@ -101,6 +101,8 @@ type Events = {
   change: (change: SessionChange) => void;
   status: (status: SessionStatus) => void;
   presence: (peers: Presence[]) => void;
+  /** The `move` given to `openWorkbook` threw: own changes were applied again unchanged. */
+  moveFailed: (error: unknown) => void;
 };
 
 /** An open workbook. Close it (or `await using` it) to commit what is left and free it. */
@@ -115,6 +117,7 @@ export class Session implements AsyncDisposable {
     change: new Set(),
     status: new Set(),
     presence: new Set(),
+    moveFailed: new Set(),
   };
   readonly #channel: PresenceChannel | undefined;
   readonly #links: LinkResolver | undefined;
@@ -283,6 +286,11 @@ export class Session implements AsyncDisposable {
     if (this.#status === status) return;
     this.#status = status;
     this.#emit('status', status);
+  }
+
+  /** @internal The host's `move` threw. */
+  moveFailed(error: unknown): void {
+    this.#emit('moveFailed', error);
   }
 
   /** @internal Others' changes, applied. */
@@ -479,6 +487,7 @@ export async function openWorkbook(options: OpenWorkbookOptions): Promise<Sessio
       reversed: (change, reverse) => session?.reversed(change.id, reverse as BookChange),
       saved: (saved) => session?.setStatus(saved ? 'saved' : 'saving'),
       reopen: () => session?.setStatus('behind'),
+      moveFailed: (error) => session?.moveFailed(error),
       contents: () => [
         { of: 'book', json: book.toJson() },
         ...workbook.targets().flatMap((target) => {

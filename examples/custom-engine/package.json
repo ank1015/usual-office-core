@@ -1,5 +1,6 @@
 {
   "name": "@usual-office/example-custom-engine",
+  "version": "0.1.0",
   "description": "A toy engine the core does not know, in its own wasm bundle, driven from Node through @usual-office/core/server.",
   "private": true,
   "license": "AGPL-3.0-only",

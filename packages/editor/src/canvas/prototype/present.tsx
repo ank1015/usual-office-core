@@ -6,7 +6,7 @@ import { lazy, Suspense } from 'react';
 
 import { openDialog } from '../../editor/ribbon/hosts.tsx';
 import type { CanvasSession } from '../session.ts';
-import { presentStart } from './player.ts';
+import { presentStart } from './playerRules.ts';
 
 const LazyPlayer = lazy(() => import('./Player.tsx').then((m) => ({ default: m.Player })));
 

@@ -17,3 +17,4 @@ playwright-report/
 # Local notes, findings and test files; never committed
 .notes/
 examples/*/pkg/
+packed/

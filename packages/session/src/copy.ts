@@ -36,6 +36,8 @@ export type CopyEvents = {
   reopen?(): void;
   /** Own changes the backend accepted, oldest first (CHANGE-LOG-007). */
   accepted?(changes: Change[]): void;
+  /** The host's `move` threw: own changes are applied again unchanged, as without one. */
+  moveFailed?(error: unknown): void;
   /** An own change was moved past others' and nothing is left of it: what it changed is gone
    * (CHANGE-LOG-003). Nothing needs saying. */
   gone?(change: Change): void;
@@ -327,7 +329,7 @@ export class WorkbookCopy {
   /**
    * What each own change becomes past `others`, asked while the engines are as both started
    * from: own changes already among the others are not moved. Without a `move` function, or
-   * when it throws, own changes are applied again unchanged.
+   * when it throws (told as `moveFailed`), own changes are applied again unchanged.
    */
   #move(others: Accepted[]): Map<Pending, Moved> | undefined {
     const move = this.events.move;
@@ -341,7 +343,8 @@ export class WorkbookCopy {
         others.map((a) => a.change),
       );
       return new Map(own.flatMap((p, i) => (moved[i] ? [[p, moved[i]] as const] : [])));
-    } catch {
+    } catch (error) {
+      this.events.moveFailed?.(error);
       return undefined;
     }
   }

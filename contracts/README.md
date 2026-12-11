@@ -12,6 +12,10 @@ Their `$ref`s between files are relative, so the folder is read as a whole.
 | `book.schema.json`                                   | The workbook's structure (the book) and its operations (`$defs/BookOp`)                       | By hand             |
 | `uoffice.schema.json`                                | The `.uoffice` workbook file; each tab's content refers to `files/`                           | By hand             |
 | `checkpoint.md`                                      | The binary checkpoint format (`UOCK`), byte by byte, and each engine's chunks                 | By hand             |
+| `backend.md`                                         | The backend protocol: a workbook's log, commits and their answers, assets by SHA-256          | By hand             |
+| `presence.schema.json`                               | The presence state a copy publishes through the host's `PresenceChannel`                      | By hand             |
+| `extensions.md`                                      | The extension API, the built-ins a host may replace, chrome, modes and the `--uo-*` variables | By hand             |
+| `embed.md`                                           | The embed's options and handle, the element, the frame's messages and the files it serves     | By hand             |
 
 ## Generated from Rust
 
@@ -38,7 +42,16 @@ phase 2 shapes it (a part is `{ kind, tab?, ops, ifRevision? }` with an open `ki
 names the part of a shared engine it shows as `part`). They are kept by hand until the book's
 Rust types settle; change them in the same pull request as the types or the `.uoffice` reader
 and writer they describe. `checkpoint.md` is kept the same way, with `crates/base/src/bin.rs` and
-each engine's `src/checkpoint.rs`.
+each engine's `src/checkpoint.rs`. `backend.md`, `presence.schema.json`, `extensions.md` and
+`embed.md` describe TypeScript interfaces: change them with the code they name
+(`packages/core/src/backend.ts`, `packages/editor/src/selection.ts` and `presence/`,
+`packages/editor/src/extensions/extension.ts` and `ui/tokens.css`, `packages/embed/src/`).
+
+## Versions
+
+The four packages (`@usual-office/core`, `session`, `editor` and `embed`) share one version, and
+these contracts are versioned with them. Before 1.0 a minor version may change a contract; a
+change to one is noted in the decision that makes it.
 
 The schemas cannot say everything a reader checks: rules that span items (unique IDs and names,
 references between parts) and lengths counted in UTF-16 units are the engines'. A schema's

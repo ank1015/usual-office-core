@@ -472,7 +472,7 @@ design px, never below 1; minor ticks divide a step in tenths (1-steps), quarter
 fifths (5-steps), or halves where those would crowd, and none closer than 5 screen px or 1 design
 px. The origin is the selection's top-left, else the design origin. The selection's extent is
 shaded on each ruler with its two edge values. Labels are whole px and never "−0". (doop:
-`src/lib/rulers.ts`.)
+`src/lib/rulerTicks.ts`.)
 
 **Acceptance:**
 

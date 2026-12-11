@@ -66,6 +66,7 @@ fi
 
 if [ "$full" = true ]; then
   step "The app, built as it ships" pnpm --silent build
+  step "The packages as published, in a project of their own" scripts/check-packed.sh
   step "Browser tests" pnpm --silent playwright test
 fi
 

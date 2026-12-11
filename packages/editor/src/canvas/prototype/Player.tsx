@@ -30,7 +30,7 @@ import {
   pagerPlace,
   screenBox,
   transitionFrames,
-} from './player.ts';
+} from './playerRules.ts';
 import { PlayerComments, type ShownScreen } from '../comments/PlayerComments.tsx';
 import './player.css';
 import { openLink } from '../../host.tsx';
