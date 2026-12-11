@@ -3,7 +3,7 @@
 //! streams, each batch applied and reversed, checkpointed and applied again on another copy.
 
 use serde_json::json;
-use usual_base::conformance::{Batch, Fixture, LinkCase, Links, run};
+use usual_base::conformance::{Batch, Fixture, LinkCase, Links, keep, run};
 
 /// A 1×1 PNG.
 const PNG: [u8; 70] = [
@@ -45,6 +45,7 @@ fn the_canvas_conforms() {
     let fixture = pages_and_frames(fixture, &png);
     let fixture = elements(fixture);
     let fixture = design_and_history(fixture, "a1");
+    keep(&fixture, "canvas");
     run::<usual_canvas::Canvas>(&fixture);
 }
 

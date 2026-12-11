@@ -1,0 +1,1625 @@
+{
+  "assets": {
+    "497790947d4666760ce38f3c00e852c71fdb66cae849bae8e9ede352719e1581": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+  },
+  "author": {
+    "id": "conformance-author",
+    "kind": "person",
+    "name": "Conformance"
+  },
+  "batches": [
+    {
+      "idsFromChange": false,
+      "name": "typed values and formulas",
+      "ops": [
+        {
+          "col": 0,
+          "input": "Region",
+          "row": 0,
+          "sheet": "sheet-1",
+          "type": "setCell"
+        },
+        {
+          "col": 1,
+          "input": "Sales",
+          "row": 0,
+          "sheet": "sheet-1",
+          "type": "setCell"
+        },
+        {
+          "col": 2,
+          "input": "Double",
+          "row": 0,
+          "sheet": "sheet-1",
+          "type": "setCell"
+        },
+        {
+          "col": 3,
+          "input": "Share",
+          "row": 0,
+          "sheet": "sheet-1",
+          "type": "setCell"
+        },
+        {
+          "col": 0,
+          "input": "East",
+          "row": 1,
+          "sheet": "sheet-1",
+          "type": "setCell"
+        },
+        {
+          "col": 1,
+          "input": "120",
+          "row": 1,
+          "sheet": "sheet-1",
+          "type": "setCell"
+        },
+        {
+          "col": 2,
+          "input": "=B2*2",
+          "row": 1,
+          "sheet": "sheet-1",
+          "type": "setCell"
+        },
+        {
+          "col": 3,
+          "input": "=B2/SUM($B$2:$B$6)",
+          "row": 1,
+          "sheet": "sheet-1",
+          "type": "setCell"
+        },
+        {
+          "col": 0,
+          "input": "West",
+          "row": 2,
+          "sheet": "sheet-1",
+          "type": "setCell"
+        },
+        {
+          "col": 1,
+          "input": "80",
+          "row": 2,
+          "sheet": "sheet-1",
+          "type": "setCell"
+        },
+        {
+          "col": 2,
+          "input": "=B3*2",
+          "row": 2,
+          "sheet": "sheet-1",
+          "type": "setCell"
+        },
+        {
+          "col": 3,
+          "input": "=B3/SUM($B$2:$B$6)",
+          "row": 2,
+          "sheet": "sheet-1",
+          "type": "setCell"
+        },
+        {
+          "col": 0,
+          "input": "North",
+          "row": 3,
+          "sheet": "sheet-1",
+          "type": "setCell"
+        },
+        {
+          "col": 1,
+          "input": "$45.50",
+          "row": 3,
+          "sheet": "sheet-1",
+          "type": "setCell"
+        },
+        {
+          "col": 2,
+          "input": "=B4*2",
+          "row": 3,
+          "sheet": "sheet-1",
+          "type": "setCell"
+        },
+        {
+          "col": 3,
+          "input": "=B4/SUM($B$2:$B$6)",
+          "row": 3,
+          "sheet": "sheet-1",
+          "type": "setCell"
+        },
+        {
+          "col": 0,
+          "input": "South",
+          "row": 4,
+          "sheet": "sheet-1",
+          "type": "setCell"
+        },
+        {
+          "col": 1,
+          "input": "10%",
+          "row": 4,
+          "sheet": "sheet-1",
+          "type": "setCell"
+        },
+        {
+          "col": 2,
+          "input": "=B5*2",
+          "row": 4,
+          "sheet": "sheet-1",
+          "type": "setCell"
+        },
+        {
+          "col": 3,
+          "input": "=B5/SUM($B$2:$B$6)",
+          "row": 4,
+          "sheet": "sheet-1",
+          "type": "setCell"
+        },
+        {
+          "col": 0,
+          "input": "Total",
+          "row": 5,
+          "sheet": "sheet-1",
+          "type": "setCell"
+        },
+        {
+          "col": 1,
+          "input": "=SUM(B2:B5)",
+          "row": 5,
+          "sheet": "sheet-1",
+          "type": "setCell"
+        },
+        {
+          "col": 2,
+          "input": "=AVERAGE(C2:C5)",
+          "row": 5,
+          "sheet": "sheet-1",
+          "type": "setCell"
+        },
+        {
+          "col": 3,
+          "input": "TRUE",
+          "row": 5,
+          "sheet": "sheet-1",
+          "type": "setCell"
+        },
+        {
+          "col": 0,
+          "input": "a,b;c",
+          "row": 8,
+          "sheet": "sheet-1",
+          "type": "setCell"
+        },
+        {
+          "col": 0,
+          "input": "=CONCATENATE(A2, \" \", TEXT(B2, \"0.00\"))",
+          "row": 9,
+          "sheet": "sheet-1",
+          "type": "setCell"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "a second sheet with formulas reading the first",
+      "ops": [
+        {
+          "id": "report",
+          "name": "Report",
+          "type": "addSheet"
+        },
+        {
+          "col": 0,
+          "input": "=Sheet1!B2+1",
+          "row": 0,
+          "sheet": "report",
+          "type": "setCell"
+        },
+        {
+          "col": 0,
+          "input": "=SUM(Sheet1!B2:B5)",
+          "row": 1,
+          "sheet": "report",
+          "type": "setCell"
+        },
+        {
+          "col": 0,
+          "input": "=VLOOKUP(\"West\", Sheet1!A2:B5, 2, FALSE)",
+          "row": 2,
+          "sheet": "report",
+          "type": "setCell"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "rename the first sheet: formulas follow",
+      "ops": [
+        {
+          "name": "Data",
+          "sheet": "sheet-1",
+          "type": "renameSheet"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "move a sheet",
+      "ops": [
+        {
+          "sheet": "report",
+          "to": 0,
+          "type": "moveSheet"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "add a scratch sheet and fill it",
+      "ops": [
+        {
+          "id": "scratch",
+          "name": "Scratch",
+          "type": "addSheet"
+        },
+        {
+          "col": 0,
+          "input": "=Data!A2",
+          "row": 0,
+          "sheet": "scratch",
+          "type": "setCell"
+        },
+        {
+          "color": "#ff0000",
+          "sheet": "scratch",
+          "type": "setSheetColor"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "duplicate a sheet",
+      "ops": [
+        {
+          "id": "scratch-copy",
+          "sheet": "scratch",
+          "type": "duplicateSheet"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "insert rows",
+      "ops": [
+        {
+          "at": 2,
+          "count": 2,
+          "sheet": "sheet-1",
+          "type": "insertRows"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "delete rows",
+      "ops": [
+        {
+          "end": 3,
+          "sheet": "sheet-1",
+          "start": 2,
+          "type": "deleteRows"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "insert columns",
+      "ops": [
+        {
+          "at": 1,
+          "count": 2,
+          "sheet": "sheet-1",
+          "type": "insertColumns"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "delete columns",
+      "ops": [
+        {
+          "end": 2,
+          "sheet": "sheet-1",
+          "start": 1,
+          "type": "deleteColumns"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "insert and delete cells",
+      "ops": [
+        {
+          "range": {
+            "endCol": 0,
+            "endRow": 9,
+            "startCol": 0,
+            "startRow": 8
+          },
+          "sheet": "sheet-1",
+          "shift": "down",
+          "type": "insertCells"
+        },
+        {
+          "range": {
+            "endCol": 0,
+            "endRow": 10,
+            "startCol": 0,
+            "startRow": 10
+          },
+          "sheet": "sheet-1",
+          "shift": "up",
+          "type": "deleteCells"
+        },
+        {
+          "range": {
+            "endCol": 3,
+            "endRow": 12,
+            "startCol": 2,
+            "startRow": 12
+          },
+          "sheet": "sheet-1",
+          "shift": "right",
+          "type": "insertCells"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "merges",
+      "ops": [
+        {
+          "how": "all",
+          "range": {
+            "endCol": 2,
+            "endRow": 14,
+            "startCol": 0,
+            "startRow": 14
+          },
+          "sheet": "sheet-1",
+          "type": "merge"
+        },
+        {
+          "how": "horizontally",
+          "range": {
+            "endCol": 1,
+            "endRow": 17,
+            "startCol": 0,
+            "startRow": 16
+          },
+          "sheet": "sheet-1",
+          "type": "merge"
+        },
+        {
+          "range": {
+            "endCol": 3,
+            "endRow": 19,
+            "startCol": 0,
+            "startRow": 19
+          },
+          "sheet": "sheet-1",
+          "type": "mergeAndCenter"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "unmerge",
+      "ops": [
+        {
+          "range": {
+            "endCol": 2,
+            "endRow": 14,
+            "startCol": 0,
+            "startRow": 14
+          },
+          "sheet": "sheet-1",
+          "type": "unmerge"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "formats and borders",
+      "ops": [
+        {
+          "format": {
+            "bold": true,
+            "fillColor": "#ffeeaa"
+          },
+          "range": {
+            "endCol": 3,
+            "endRow": 0,
+            "startCol": 0,
+            "startRow": 0
+          },
+          "sheet": "sheet-1",
+          "type": "setFormat"
+        },
+        {
+          "format": {
+            "italic": true,
+            "numberFormat": {
+              "kind": "number"
+            }
+          },
+          "range": {
+            "endCol": 1,
+            "endRow": 5,
+            "startCol": 1,
+            "startRow": 1
+          },
+          "sheet": "sheet-1",
+          "type": "setFormat"
+        },
+        {
+          "format": {
+            "textColor": "#123456"
+          },
+          "range": {
+            "endCol": 0,
+            "endRow": 1048575,
+            "startCol": 0,
+            "startRow": 0
+          },
+          "sheet": "sheet-1",
+          "type": "setFormat"
+        },
+        {
+          "borders": {
+            "bottom": {
+              "color": "#112233",
+              "style": "solid"
+            },
+            "innerHorizontal": {
+              "color": "#112233",
+              "style": "solid"
+            },
+            "top": {
+              "color": "#112233",
+              "style": "solid"
+            }
+          },
+          "range": {
+            "endCol": 3,
+            "endRow": 5,
+            "startCol": 0,
+            "startRow": 0
+          },
+          "sheet": "sheet-1",
+          "type": "setBorders"
+        },
+        {
+          "pen": {
+            "color": "#112233",
+            "style": "solid"
+          },
+          "preset": "thickOutside",
+          "range": {
+            "endCol": 1,
+            "endRow": 3,
+            "startCol": 0,
+            "startRow": 1
+          },
+          "sheet": "sheet-1",
+          "type": "applyBorderPreset"
+        },
+        {
+          "range": {
+            "endCol": 1,
+            "endRow": 5,
+            "startCol": 0,
+            "startRow": 4
+          },
+          "sheet": "sheet-1",
+          "style": {
+            "type": "good"
+          },
+          "type": "applyCellStyle"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "clear a format",
+      "ops": [
+        {
+          "range": {
+            "endCol": 1,
+            "endRow": 2,
+            "startCol": 1,
+            "startRow": 1
+          },
+          "sheet": "sheet-1",
+          "type": "clearFormat"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "layout: widths, heights, hidden lines, frozen panes",
+      "ops": [
+        {
+          "end": 0,
+          "sheet": "sheet-1",
+          "start": 0,
+          "type": "setColumnWidth",
+          "width": 120
+        },
+        {
+          "end": 4,
+          "height": 30,
+          "sheet": "sheet-1",
+          "start": 3,
+          "type": "setRowHeight"
+        },
+        {
+          "end": 2,
+          "sheet": "scratch",
+          "start": 1,
+          "type": "hideColumns"
+        },
+        {
+          "end": 3,
+          "sheet": "scratch",
+          "start": 2,
+          "type": "hideRows"
+        },
+        {
+          "columns": 1,
+          "rows": 1,
+          "sheet": "sheet-1",
+          "type": "freeze"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "defined names, and formulas that use them",
+      "ops": [
+        {
+          "definition": {
+            "id": "total",
+            "name": "Total",
+            "refersTo": "=Data!$B$2:$B$5",
+            "sheet": "sheet-1"
+          },
+          "type": "setDefinedName"
+        },
+        {
+          "definition": {
+            "id": "rate",
+            "name": "Rate",
+            "refersTo": "=0.5",
+            "sheet": "sheet-1"
+          },
+          "type": "setDefinedName"
+        },
+        {
+          "col": 0,
+          "input": "=SUM(Total)*Rate",
+          "row": 22,
+          "sheet": "sheet-1",
+          "type": "setCell"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "rename and remove a defined name",
+      "ops": [
+        {
+          "definition": {
+            "id": "rate",
+            "name": "Factor",
+            "refersTo": "=0.25",
+            "sheet": "sheet-1"
+          },
+          "type": "setDefinedName"
+        },
+        {
+          "col": 0,
+          "input": "=Factor*4",
+          "row": 23,
+          "sheet": "sheet-1",
+          "type": "setCell"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "data-link anchors: a hidden link name, a table, a link to another tab",
+      "ops": [
+        {
+          "definition": {
+            "id": "h1",
+            "name": "_Link1",
+            "refersTo": "=Data!$A$1:$B$3",
+            "sheet": "sheet-1"
+          },
+          "type": "setDefinedName"
+        },
+        {
+          "hasHeader": true,
+          "id": "t1",
+          "name": "Fruit",
+          "range": {
+            "endCol": 1,
+            "endRow": 7,
+            "startCol": 0,
+            "startRow": 4
+          },
+          "sheet": "scratch",
+          "type": "addTable"
+        },
+        {
+          "col": 0,
+          "input": "Fruit",
+          "row": 4,
+          "sheet": "scratch",
+          "type": "setCell"
+        },
+        {
+          "col": 1,
+          "input": "Count",
+          "row": 4,
+          "sheet": "scratch",
+          "type": "setCell"
+        },
+        {
+          "col": 0,
+          "input": "pear",
+          "row": 5,
+          "sheet": "scratch",
+          "type": "setCell"
+        },
+        {
+          "col": 1,
+          "input": "3",
+          "row": 5,
+          "sheet": "scratch",
+          "type": "setCell"
+        },
+        {
+          "link": {
+            "cached": {
+              "type": "value",
+              "value": 3
+            },
+            "checked": 1,
+            "link": {
+              "at": {
+                "anchor": "a1"
+              },
+              "file": "book",
+              "part": "doc",
+              "shown": "Notes#Total"
+            }
+          },
+          "type": "setDataLink"
+        },
+        {
+          "col": 0,
+          "input": "=Notes#Total*2",
+          "row": 24,
+          "sheet": "sheet-1",
+          "type": "setCell"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "NOW() and TODAY(), sorted by NOW()",
+      "ops": [
+        {
+          "col": 0,
+          "input": "=NOW()",
+          "row": 26,
+          "sheet": "sheet-1",
+          "type": "setCell"
+        },
+        {
+          "col": 1,
+          "input": "=TODAY()",
+          "row": 26,
+          "sheet": "sheet-1",
+          "type": "setCell"
+        },
+        {
+          "col": 2,
+          "input": "=TEXT(NOW(), \"yyyy-mm-dd hh:mm\")",
+          "row": 26,
+          "sheet": "sheet-1",
+          "type": "setCell"
+        },
+        {
+          "col": 0,
+          "input": "row 0",
+          "row": 20,
+          "sheet": "scratch",
+          "type": "setCell"
+        },
+        {
+          "col": 1,
+          "input": "=MOD(ROUND(NOW()*1440, 0)*3, 97)",
+          "row": 20,
+          "sheet": "scratch",
+          "type": "setCell"
+        },
+        {
+          "col": 0,
+          "input": "row 1",
+          "row": 21,
+          "sheet": "scratch",
+          "type": "setCell"
+        },
+        {
+          "col": 1,
+          "input": "=MOD(ROUND(NOW()*1440, 0)*5, 97)",
+          "row": 21,
+          "sheet": "scratch",
+          "type": "setCell"
+        },
+        {
+          "col": 0,
+          "input": "row 2",
+          "row": 22,
+          "sheet": "scratch",
+          "type": "setCell"
+        },
+        {
+          "col": 1,
+          "input": "=MOD(ROUND(NOW()*1440, 0)*7, 97)",
+          "row": 22,
+          "sheet": "scratch",
+          "type": "setCell"
+        },
+        {
+          "col": 0,
+          "input": "row 3",
+          "row": 23,
+          "sheet": "scratch",
+          "type": "setCell"
+        },
+        {
+          "col": 1,
+          "input": "=MOD(ROUND(NOW()*1440, 0)*11, 97)",
+          "row": 23,
+          "sheet": "scratch",
+          "type": "setCell"
+        },
+        {
+          "col": 0,
+          "input": "row 4",
+          "row": 24,
+          "sheet": "scratch",
+          "type": "setCell"
+        },
+        {
+          "col": 1,
+          "input": "=MOD(ROUND(NOW()*1440, 0)*13, 97)",
+          "row": 24,
+          "sheet": "scratch",
+          "type": "setCell"
+        },
+        {
+          "col": 0,
+          "input": "row 5",
+          "row": 25,
+          "sheet": "scratch",
+          "type": "setCell"
+        },
+        {
+          "col": 1,
+          "input": "=MOD(ROUND(NOW()*1440, 0)*17, 97)",
+          "row": 25,
+          "sheet": "scratch",
+          "type": "setCell"
+        },
+        {
+          "col": 0,
+          "input": "row 6",
+          "row": 26,
+          "sheet": "scratch",
+          "type": "setCell"
+        },
+        {
+          "col": 1,
+          "input": "=MOD(ROUND(NOW()*1440, 0)*19, 97)",
+          "row": 26,
+          "sheet": "scratch",
+          "type": "setCell"
+        },
+        {
+          "col": 0,
+          "input": "row 7",
+          "row": 27,
+          "sheet": "scratch",
+          "type": "setCell"
+        },
+        {
+          "col": 1,
+          "input": "=MOD(ROUND(NOW()*1440, 0)*23, 97)",
+          "row": 27,
+          "sheet": "scratch",
+          "type": "setCell"
+        },
+        {
+          "hasHeader": false,
+          "keys": [
+            {
+              "ascending": true,
+              "column": 1
+            }
+          ],
+          "range": {
+            "endCol": 1,
+            "endRow": 27,
+            "startCol": 0,
+            "startRow": 20
+          },
+          "sheet": "scratch",
+          "type": "sortRange"
+        }
+      ],
+      "readsTime": true
+    },
+    {
+      "idsFromChange": true,
+      "name": "RAND(), sorted by it",
+      "ops": [
+        {
+          "col": 0,
+          "input": "row 0",
+          "row": 30,
+          "sheet": "scratch",
+          "type": "setCell"
+        },
+        {
+          "col": 1,
+          "input": "=RAND()",
+          "row": 30,
+          "sheet": "scratch",
+          "type": "setCell"
+        },
+        {
+          "col": 0,
+          "input": "row 1",
+          "row": 31,
+          "sheet": "scratch",
+          "type": "setCell"
+        },
+        {
+          "col": 1,
+          "input": "=RAND()",
+          "row": 31,
+          "sheet": "scratch",
+          "type": "setCell"
+        },
+        {
+          "col": 0,
+          "input": "row 2",
+          "row": 32,
+          "sheet": "scratch",
+          "type": "setCell"
+        },
+        {
+          "col": 1,
+          "input": "=RAND()",
+          "row": 32,
+          "sheet": "scratch",
+          "type": "setCell"
+        },
+        {
+          "col": 0,
+          "input": "row 3",
+          "row": 33,
+          "sheet": "scratch",
+          "type": "setCell"
+        },
+        {
+          "col": 1,
+          "input": "=RAND()",
+          "row": 33,
+          "sheet": "scratch",
+          "type": "setCell"
+        },
+        {
+          "col": 0,
+          "input": "row 4",
+          "row": 34,
+          "sheet": "scratch",
+          "type": "setCell"
+        },
+        {
+          "col": 1,
+          "input": "=RAND()",
+          "row": 34,
+          "sheet": "scratch",
+          "type": "setCell"
+        },
+        {
+          "col": 0,
+          "input": "row 5",
+          "row": 35,
+          "sheet": "scratch",
+          "type": "setCell"
+        },
+        {
+          "col": 1,
+          "input": "=RAND()",
+          "row": 35,
+          "sheet": "scratch",
+          "type": "setCell"
+        },
+        {
+          "col": 0,
+          "input": "row 6",
+          "row": 36,
+          "sheet": "scratch",
+          "type": "setCell"
+        },
+        {
+          "col": 1,
+          "input": "=RAND()",
+          "row": 36,
+          "sheet": "scratch",
+          "type": "setCell"
+        },
+        {
+          "col": 0,
+          "input": "row 7",
+          "row": 37,
+          "sheet": "scratch",
+          "type": "setCell"
+        },
+        {
+          "col": 1,
+          "input": "=RAND()",
+          "row": 37,
+          "sheet": "scratch",
+          "type": "setCell"
+        },
+        {
+          "hasHeader": false,
+          "keys": [
+            {
+              "ascending": true,
+              "column": 1
+            }
+          ],
+          "range": {
+            "endCol": 1,
+            "endRow": 37,
+            "startCol": 0,
+            "startRow": 30
+          },
+          "sheet": "scratch",
+          "type": "sortRange"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": true,
+      "name": "RANDBETWEEN(), sorted by it",
+      "ops": [
+        {
+          "col": 0,
+          "input": "row 0",
+          "row": 40,
+          "sheet": "scratch",
+          "type": "setCell"
+        },
+        {
+          "col": 1,
+          "input": "=RANDBETWEEN(1, 1000000)",
+          "row": 40,
+          "sheet": "scratch",
+          "type": "setCell"
+        },
+        {
+          "col": 0,
+          "input": "row 1",
+          "row": 41,
+          "sheet": "scratch",
+          "type": "setCell"
+        },
+        {
+          "col": 1,
+          "input": "=RANDBETWEEN(1, 1000000)",
+          "row": 41,
+          "sheet": "scratch",
+          "type": "setCell"
+        },
+        {
+          "col": 0,
+          "input": "row 2",
+          "row": 42,
+          "sheet": "scratch",
+          "type": "setCell"
+        },
+        {
+          "col": 1,
+          "input": "=RANDBETWEEN(1, 1000000)",
+          "row": 42,
+          "sheet": "scratch",
+          "type": "setCell"
+        },
+        {
+          "col": 0,
+          "input": "row 3",
+          "row": 43,
+          "sheet": "scratch",
+          "type": "setCell"
+        },
+        {
+          "col": 1,
+          "input": "=RANDBETWEEN(1, 1000000)",
+          "row": 43,
+          "sheet": "scratch",
+          "type": "setCell"
+        },
+        {
+          "col": 0,
+          "input": "row 4",
+          "row": 44,
+          "sheet": "scratch",
+          "type": "setCell"
+        },
+        {
+          "col": 1,
+          "input": "=RANDBETWEEN(1, 1000000)",
+          "row": 44,
+          "sheet": "scratch",
+          "type": "setCell"
+        },
+        {
+          "col": 0,
+          "input": "row 5",
+          "row": 45,
+          "sheet": "scratch",
+          "type": "setCell"
+        },
+        {
+          "col": 1,
+          "input": "=RANDBETWEEN(1, 1000000)",
+          "row": 45,
+          "sheet": "scratch",
+          "type": "setCell"
+        },
+        {
+          "col": 0,
+          "input": "row 6",
+          "row": 46,
+          "sheet": "scratch",
+          "type": "setCell"
+        },
+        {
+          "col": 1,
+          "input": "=RANDBETWEEN(1, 1000000)",
+          "row": 46,
+          "sheet": "scratch",
+          "type": "setCell"
+        },
+        {
+          "col": 0,
+          "input": "row 7",
+          "row": 47,
+          "sheet": "scratch",
+          "type": "setCell"
+        },
+        {
+          "col": 1,
+          "input": "=RANDBETWEEN(1, 1000000)",
+          "row": 47,
+          "sheet": "scratch",
+          "type": "setCell"
+        },
+        {
+          "hasHeader": false,
+          "keys": [
+            {
+              "ascending": true,
+              "column": 1
+            }
+          ],
+          "range": {
+            "endCol": 1,
+            "endRow": 47,
+            "startCol": 0,
+            "startRow": 40
+          },
+          "sheet": "scratch",
+          "type": "sortRange"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "comments",
+      "ops": [
+        {
+          "at": 1700000000000.0,
+          "author": "Ana",
+          "col": 0,
+          "id": "c1",
+          "row": 1,
+          "sheet": "sheet-1",
+          "text": "Sure?",
+          "type": "addComment"
+        },
+        {
+          "at": 1700000001000.0,
+          "author": "Ben",
+          "id": "c2",
+          "text": "Yes",
+          "thread": "c1",
+          "type": "replyComment"
+        },
+        {
+          "at": 1700000002000.0,
+          "author": "Ana",
+          "col": 3,
+          "id": "c3",
+          "row": 3,
+          "sheet": "sheet-1",
+          "text": "Here",
+          "type": "addComment"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "edit, resolve and delete comments",
+      "ops": [
+        {
+          "at": 1700000004000.0,
+          "id": "c2",
+          "text": "Yes!",
+          "type": "editComment"
+        },
+        {
+          "resolved": true,
+          "thread": "c1",
+          "type": "resolveThread"
+        },
+        {
+          "id": "c3",
+          "type": "deleteComment"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "notes and links",
+      "ops": [
+        {
+          "col": 1,
+          "row": 1,
+          "sheet": "sheet-1",
+          "text": "Check",
+          "type": "setNote"
+        },
+        {
+          "col": 0,
+          "row": 2,
+          "sheet": "sheet-1",
+          "text": null,
+          "type": "setLink",
+          "url": "https://example.com"
+        },
+        {
+          "col": 6,
+          "row": 6,
+          "sheet": "sheet-1",
+          "text": "Site",
+          "type": "setLink",
+          "url": "https://example.org"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "conditional formats and validation",
+      "ops": [
+        {
+          "rule": {
+            "border": {
+              "color": "#ff0000",
+              "style": "solid"
+            },
+            "effect": {
+              "condition": {
+                "formula": "=B2>100",
+                "type": "customFormula"
+              },
+              "format": {
+                "italic": true
+              },
+              "type": "condition"
+            },
+            "id": "big",
+            "ranges": [
+              {
+                "endCol": 1,
+                "endRow": 5,
+                "startCol": 1,
+                "startRow": 1
+              }
+            ]
+          },
+          "sheet": "sheet-1",
+          "type": "setConditionalRule"
+        },
+        {
+          "rule": {
+            "effect": {
+              "color": "#AAAA00",
+              "type": "dataBar"
+            },
+            "id": "bar",
+            "ranges": [
+              {
+                "endCol": 2,
+                "endRow": 5,
+                "startCol": 2,
+                "startRow": 1
+              }
+            ]
+          },
+          "sheet": "sheet-1",
+          "type": "setConditionalRule"
+        },
+        {
+          "range": {
+            "endCol": 3,
+            "endRow": 5,
+            "startCol": 3,
+            "startRow": 1
+          },
+          "rule": {
+            "criteria": {
+              "source": {
+                "type": "values",
+                "values": [
+                  "East",
+                  "West"
+                ]
+              },
+              "type": "list"
+            },
+            "ignoreBlank": true
+          },
+          "sheet": "sheet-1",
+          "type": "setDataValidation"
+        },
+        {
+          "enabled": true,
+          "ranges": [
+            {
+              "endCol": 0,
+              "endRow": 51,
+              "startCol": 0,
+              "startRow": 50
+            }
+          ],
+          "sheet": "scratch",
+          "type": "setCheckboxes"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "a picture in a cell and a shape over the cells",
+      "ops": [
+        {
+          "drawing": {
+            "content": {
+              "altText": "Pixel",
+              "asset": "497790947d4666760ce38f3c00e852c71fdb66cae849bae8e9ede352719e1581",
+              "format": "png",
+              "type": "picture"
+            },
+            "id": "d1",
+            "placement": {
+              "cell": {
+                "col": 0,
+                "row": 30
+              },
+              "type": "inCell"
+            }
+          },
+          "sheet": "sheet-1",
+          "type": "setDrawing"
+        },
+        {
+          "drawing": {
+            "content": {
+              "shape": "Line",
+              "text": "Box",
+              "type": "shape"
+            },
+            "id": "d2",
+            "placement": {
+              "anchor": {
+                "col": 4,
+                "dx": 0,
+                "dy": 0,
+                "row": 20
+              },
+              "height": 40,
+              "type": "overCells",
+              "width": 80
+            }
+          },
+          "sheet": "sheet-1",
+          "type": "setDrawing"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "a chart",
+      "ops": [
+        {
+          "anchor": {
+            "col": 8,
+            "dx": 0,
+            "dy": 0,
+            "row": 0
+          },
+          "height": 200,
+          "id": "ch1",
+          "sheet": "sheet-1",
+          "spec": {
+            "kind": "column",
+            "labels": {
+              "range": {
+                "endCol": 0,
+                "endRow": 4,
+                "startCol": 0,
+                "startRow": 1
+              },
+              "sheet": "sheet-1"
+            },
+            "series": [
+              {
+                "range": {
+                  "range": {
+                    "endCol": 1,
+                    "endRow": 4,
+                    "startCol": 1,
+                    "startRow": 1
+                  },
+                  "sheet": "sheet-1"
+                },
+                "rightAxis": false
+              }
+            ]
+          },
+          "type": "addChart",
+          "width": 300
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "sort, filter and outline",
+      "ops": [
+        {
+          "hasHeader": true,
+          "keys": [
+            {
+              "ascending": false,
+              "column": 1
+            }
+          ],
+          "range": {
+            "endCol": 3,
+            "endRow": 4,
+            "startCol": 0,
+            "startRow": 0
+          },
+          "sheet": "sheet-1",
+          "type": "sortRange"
+        },
+        {
+          "range": {
+            "endCol": 1,
+            "endRow": 27,
+            "startCol": 0,
+            "startRow": 19
+          },
+          "sheet": "scratch",
+          "type": "setFilter"
+        },
+        {
+          "column": 1,
+          "criteria": {
+            "condition": {
+              "type": "greaterThan",
+              "value": 10
+            }
+          },
+          "sheet": "scratch",
+          "type": "setFilterCriteria"
+        },
+        {
+          "group": {
+            "axis": "rows",
+            "collapsed": false,
+            "end": 33,
+            "id": "g1",
+            "start": 30
+          },
+          "sheet": "scratch",
+          "type": "addOutlineGroup"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "hide and show sheets",
+      "ops": [
+        {
+          "sheet": "scratch-copy",
+          "type": "hideSheet"
+        },
+        {
+          "color": "#00ff00",
+          "sheet": "report",
+          "type": "setSheetColor"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "remove a sheet that formulas read",
+      "ops": [
+        {
+          "sheet": "scratch-copy",
+          "type": "removeSheet"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "remove a defined name",
+      "ops": [
+        {
+          "id": "rate",
+          "type": "removeDefinedName"
+        }
+      ],
+      "readsTime": false
+    }
+  ],
+  "editMetadata": [
+    "lastChange"
+  ],
+  "kind": "sheets",
+  "links": {
+    "source": {
+      "missing": [
+        {
+          "at": {
+            "range": "A1"
+          },
+          "part": "nowhere"
+        },
+        {
+          "at": {
+            "range": "A1"
+          },
+          "part": null
+        },
+        {
+          "at": {
+            "anchor": "rate"
+          },
+          "part": "sheet-1"
+        },
+        {
+          "at": {
+            "anchor": "t1"
+          },
+          "part": "scratch-copy"
+        },
+        {
+          "at": {
+            "range": "not a range"
+          },
+          "part": "sheet-1"
+        }
+      ],
+      "part": "sheet-1",
+      "resolve": [
+        {
+          "at": {
+            "anchor": "h1"
+          },
+          "part": "sheet-1"
+        },
+        {
+          "at": {
+            "anchor": "total"
+          },
+          "part": "sheet-1"
+        },
+        {
+          "at": {
+            "anchor": "t1"
+          },
+          "part": "scratch"
+        },
+        {
+          "at": {
+            "range": "B2"
+          },
+          "part": "sheet-1"
+        },
+        {
+          "at": {
+            "range": "A1:D5"
+          },
+          "part": "sheet-1"
+        },
+        {
+          "at": {
+            "range": "A:A"
+          },
+          "part": "sheet-1"
+        },
+        {
+          "at": {
+            "range": "A1:A3"
+          },
+          "part": "report"
+        }
+      ]
+    }
+  },
+  "start": null,
+  "time": {
+    "startMs": 1765000000000.0,
+    "stepMs": 60000.0,
+    "utcOffsetMinutes": 60.0
+  }
+}

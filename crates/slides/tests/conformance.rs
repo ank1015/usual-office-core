@@ -3,7 +3,7 @@
 
 use serde_json::json;
 use usual_base::LinkAddress;
-use usual_base::conformance::{Batch, Fixture, LinkCase, Links, run};
+use usual_base::conformance::{Batch, Fixture, LinkCase, Links, keep, run};
 use usual_slides::Deck;
 
 /// A 1 × 1 PNG.
@@ -248,5 +248,6 @@ fn the_slides_engine_conforms() {
                 },
             },
         ]));
+    keep(&fixture, "slides");
     run::<Deck>(&fixture);
 }

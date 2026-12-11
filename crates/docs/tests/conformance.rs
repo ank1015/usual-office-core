@@ -9,7 +9,7 @@
 //! metadata of its own.
 
 use serde_json::{Value, json};
-use usual_base::conformance::{Batch, Fixture, LinkCase, Links, run};
+use usual_base::conformance::{Batch, Fixture, LinkCase, Links, keep, run};
 use usual_docs::Document;
 
 /// A 1×1 GIF (the one `tests/suite/assets.rs` uses).
@@ -241,5 +241,7 @@ fn fixture() -> Fixture {
 
 #[test]
 fn the_document_engine_conforms() {
-    run::<Document>(&fixture());
+    let fixture = fixture();
+    keep(&fixture, "docs");
+    run::<Document>(&fixture);
 }

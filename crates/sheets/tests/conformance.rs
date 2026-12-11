@@ -3,7 +3,7 @@
 //! `cargo test -p usual-sheets --test conformance`, so the engine builds with no other engine.
 
 use serde_json::{Value, json};
-use usual_base::conformance::{Batch, Fixture, LinkCase, Links, run};
+use usual_base::conformance::{Batch, Fixture, LinkCase, Links, keep, run};
 use usual_sheets::Sheets;
 
 const S: &str = "sheet-1";
@@ -304,5 +304,6 @@ fn the_sheets_conform() {
                 LinkCase::range(Some(S), "not a range"),
             ],
         });
+    keep(&fixture, "sheets");
     run::<Sheets>(&fixture);
 }

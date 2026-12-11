@@ -1,0 +1,641 @@
+{
+  "assets": {
+    "497790947d4666760ce38f3c00e852c71fdb66cae849bae8e9ede352719e1581": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+  },
+  "author": {
+    "id": "conformance-author",
+    "kind": "person",
+    "name": "Conformance"
+  },
+  "batches": [
+    {
+      "idsFromChange": false,
+      "name": "add pages",
+      "ops": [
+        {
+          "id": "p2",
+          "name": "Mobile",
+          "type": "addPage"
+        },
+        {
+          "id": "p3",
+          "index": 1,
+          "name": "Archive",
+          "type": "addPage"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "rename, move and colour pages",
+      "ops": [
+        {
+          "name": "Phone",
+          "page": "p2",
+          "type": "renamePage"
+        },
+        {
+          "page": "p3",
+          "to": 0,
+          "type": "movePage"
+        },
+        {
+          "color": "#f5f5f5",
+          "page": "p1",
+          "type": "setPageBackground"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "add a picture from the asset store",
+      "ops": [
+        {
+          "bytes": {
+            "asset": "497790947d4666760ce38f3c00e852c71fdb66cae849bae8e9ede352719e1581"
+          },
+          "id": "a1",
+          "mime": "image/png",
+          "name": "logo.png",
+          "type": "addAsset"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "add frames of HTML",
+      "ops": [
+        {
+          "height": 600,
+          "html": "<!doctype html><html><head></head><body><section><h1>Welcome</h1><p>Body text</p><ul><li>One</li><li>Two</li></ul><img src=\"asset:a1\" alt=\"Logo\"></section></body></html>",
+          "id": "f1",
+          "name": "Hero",
+          "page": "p1",
+          "type": "addFrame",
+          "width": 800,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "height": 480,
+          "html": "<!doctype html><html><body><h2>Card</h2></body></html>",
+          "id": "f2",
+          "name": "Card",
+          "page": "p2",
+          "type": "addFrame",
+          "width": 320,
+          "x": 10,
+          "y": 20
+        },
+        {
+          "height": 120,
+          "html": "<!doctype html><html><body><footer>Fine print</footer></body></html>",
+          "id": "f3",
+          "name": "Footer",
+          "page": "p1",
+          "type": "addFrame",
+          "width": 800,
+          "x": 0,
+          "y": 700
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "update, restack and place frames",
+      "ops": [
+        {
+          "frame": "f1",
+          "name": "Landing",
+          "rotation": 5,
+          "type": "updateFrame",
+          "width": 900,
+          "x": 40,
+          "y": 50
+        },
+        {
+          "frame": "f3",
+          "hidden": true,
+          "type": "updateFrame"
+        },
+        {
+          "frames": [
+            "f1"
+          ],
+          "move": "front",
+          "type": "restackFrames"
+        },
+        {
+          "frames": [
+            "f3"
+          ],
+          "index": 0,
+          "type": "placeFrames"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "move a frame to another page",
+      "ops": [
+        {
+          "frames": [
+            "f2"
+          ],
+          "page": "p1",
+          "type": "moveFramesToPage",
+          "x": 1000,
+          "y": 0
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "guides",
+      "ops": [
+        {
+          "at": 100,
+          "axis": "vertical",
+          "id": "g1",
+          "page": "p1",
+          "type": "addGuide"
+        },
+        {
+          "at": 40,
+          "axis": "horizontal",
+          "id": "g2",
+          "page": "p1",
+          "type": "addGuide"
+        },
+        {
+          "at": 120,
+          "guide": "g1",
+          "type": "moveGuide"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "edit elements: text, attributes, classes and styles",
+      "ops": [
+        {
+          "element": "e5",
+          "frame": "f1",
+          "index": 0,
+          "text": "Hello there",
+          "type": "setText"
+        },
+        {
+          "element": "e6",
+          "frame": "f1",
+          "name": "title",
+          "type": "setAttribute",
+          "value": "Intro"
+        },
+        {
+          "add": [
+            "hero",
+            "wide"
+          ],
+          "element": "e4",
+          "frame": "f1",
+          "type": "setClass"
+        },
+        {
+          "element": "e6",
+          "frame": "f1",
+          "styles": {
+            "color": "red",
+            "margin-top": "8px"
+          },
+          "type": "setStyle"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": true,
+      "name": "insert elements, their ids from the change",
+      "ops": [
+        {
+          "frame": "f1",
+          "html": "<aside><p>Aside</p></aside>",
+          "to": {
+            "element": "e4",
+            "place": "last"
+          },
+          "type": "insertElements"
+        },
+        {
+          "frame": "f2",
+          "html": "<nav>Menu</nav>",
+          "to": {
+            "element": "e3",
+            "place": "first"
+          },
+          "type": "insertElements"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "anchors on elements",
+      "ops": [
+        {
+          "element": "e5",
+          "frame": "f1",
+          "id": "anc-title",
+          "name": "Title",
+          "type": "addAnchor"
+        },
+        {
+          "element": "e7",
+          "frame": "f1",
+          "id": "anc-list",
+          "type": "addAnchor"
+        },
+        {
+          "element": "e10",
+          "frame": "f1",
+          "id": "anc-logo",
+          "name": "Logo",
+          "type": "addAnchor"
+        },
+        {
+          "element": "e9",
+          "frame": "f1",
+          "id": "anc-two",
+          "type": "addAnchor"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "rename an anchor",
+      "ops": [
+        {
+          "anchor": "anc-list",
+          "name": "Items",
+          "type": "renameAnchor"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "move, wrap, hide and remove elements",
+      "ops": [
+        {
+          "elements": [
+            "e6"
+          ],
+          "frame": "f1",
+          "to": {
+            "element": "e5",
+            "place": "before"
+          },
+          "type": "moveElements"
+        },
+        {
+          "attributes": {
+            "class": "list"
+          },
+          "elements": [
+            "e7"
+          ],
+          "frame": "f1",
+          "tag": "div",
+          "type": "wrapElements"
+        },
+        {
+          "elements": [
+            "e8"
+          ],
+          "frame": "f1",
+          "hidden": true,
+          "type": "setHidden"
+        },
+        {
+          "elements": [
+            "e9"
+          ],
+          "frame": "f1",
+          "type": "removeElements"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "replace text",
+      "ops": [
+        {
+          "find": "Body",
+          "frame": "f1",
+          "replace": "Main",
+          "type": "replaceText"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "tokens and themes",
+      "ops": [
+        {
+          "id": "t1",
+          "kind": "color",
+          "name": "brand",
+          "type": "createToken",
+          "value": "#2743ee"
+        },
+        {
+          "id": "t2",
+          "kind": "spacing",
+          "name": "gap",
+          "type": "createToken",
+          "value": "8px"
+        },
+        {
+          "id": "th-dark",
+          "name": "dark",
+          "type": "createTheme"
+        },
+        {
+          "themes": {
+            "th-dark": "#8899ff"
+          },
+          "token": "t1",
+          "type": "setToken"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "rename a token",
+      "ops": [
+        {
+          "name": "primary",
+          "token": "t1",
+          "type": "setToken"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "comments, dated by the change",
+      "ops": [
+        {
+          "anchor": {
+            "kind": "page",
+            "page": "p1",
+            "x": 10,
+            "y": 20
+          },
+          "id": "c1",
+          "text": "Nice",
+          "type": "addComment"
+        },
+        {
+          "comment": "c1",
+          "id": "c1r1",
+          "text": "Thanks",
+          "type": "replyComment"
+        },
+        {
+          "anchor": {
+            "frame": "f1",
+            "kind": "frame",
+            "x": 5,
+            "y": 5
+          },
+          "id": "c2",
+          "text": "Check the colours",
+          "type": "addComment"
+        }
+      ],
+      "readsTime": true
+    },
+    {
+      "idsFromChange": false,
+      "name": "edit, resolve and delete comments",
+      "ops": [
+        {
+          "comment": "c1r1",
+          "text": "Thanks a lot",
+          "type": "editComment"
+        },
+        {
+          "comment": "c1",
+          "resolved": true,
+          "type": "resolveThread"
+        },
+        {
+          "comment": "c2",
+          "type": "deleteComment"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "a component from an element",
+      "ops": [
+        {
+          "from": {
+            "element": "e6",
+            "frame": "f1"
+          },
+          "id": "btn",
+          "name": "Intro",
+          "type": "createComponent"
+        },
+        {
+          "component": "btn",
+          "name": "Intro text",
+          "type": "updateComponent"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "a flow start and a connection",
+      "ops": [
+        {
+          "frame": "f1",
+          "page": "p1",
+          "type": "setFlowStart"
+        },
+        {
+          "element": "e5",
+          "frame": "f1",
+          "id": "i1",
+          "target": "f3",
+          "type": "connect"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "rename the asset",
+      "ops": [
+        {
+          "asset": "a1",
+          "name": "brand-logo.png",
+          "type": "renameAsset"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "duplicate a page with its frames and guides",
+      "ops": [
+        {
+          "frames": {
+            "f1": "f1c",
+            "f2": "f2c",
+            "f3": "f3c"
+          },
+          "guides": {
+            "g1": "g1c",
+            "g2": "g2c"
+          },
+          "id": "p4",
+          "name": "Landing copy",
+          "page": "p1",
+          "type": "duplicatePage"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "save a version, then replace a frame's whole source",
+      "ops": [
+        {
+          "frame": "f2c",
+          "label": "Before the redesign",
+          "type": "saveVersion"
+        },
+        {
+          "frame": "f2c",
+          "html": "<!doctype html><html><body><main><h1>Redesign</h1></main></body></html>",
+          "type": "setDocument"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": true,
+      "name": "begin a stream, its elements' ids from the change",
+      "ops": [
+        {
+          "chunk": "<!doctype html><html><body><h1>Streamed</h1><p>Line",
+          "frame": "f1c",
+          "type": "beginStream"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "delete a frame, a guide and a page",
+      "ops": [
+        {
+          "frame": "f3c",
+          "type": "deleteFrame"
+        },
+        {
+          "guide": "g2",
+          "type": "removeGuide"
+        },
+        {
+          "page": "p3",
+          "type": "deletePage"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "lock a frame",
+      "ops": [
+        {
+          "frame": "f1c",
+          "locked": true,
+          "type": "updateFrame"
+        }
+      ],
+      "readsTime": false
+    }
+  ],
+  "editMetadata": [
+    "revision",
+    "updatedAt",
+    "updatedBy",
+    "editedAt",
+    "removedAnchors",
+    "versions",
+    "nextVersion"
+  ],
+  "kind": "canvas",
+  "links": {
+    "source": {
+      "missing": [
+        {
+          "at": {
+            "anchor": "anc-two"
+          },
+          "part": null
+        },
+        {
+          "at": {
+            "range": "A1:B2"
+          },
+          "part": null
+        }
+      ],
+      "part": null,
+      "resolve": [
+        {
+          "at": {
+            "anchor": "anc-title"
+          },
+          "part": null
+        },
+        {
+          "at": {
+            "anchor": "anc-list"
+          },
+          "part": null
+        },
+        {
+          "at": {
+            "anchor": "anc-logo"
+          },
+          "part": null
+        }
+      ]
+    }
+  },
+  "start": null,
+  "time": {
+    "startMs": 1765000000000.0,
+    "stepMs": 60000.0,
+    "utcOffsetMinutes": 60.0
+  }
+}

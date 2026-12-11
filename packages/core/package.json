@@ -10,6 +10,7 @@
     "./node": "./src/node.ts",
     "./io": "./src/io.ts",
     "./server": "./src/server.ts",
+    "./testing": "./src/testing.ts",
     "./sheets": "./src/sheets.ts",
     "./canvas": "./src/canvas.ts",
     "./slides": "./src/slides.ts",

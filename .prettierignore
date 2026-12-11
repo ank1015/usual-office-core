@@ -12,3 +12,5 @@ dist/
 spec/acceptance/fixtures/canvas-parse/
 spec/acceptance/fixtures/html5lib/
 examples/*/pkg/
+# Kept by the engines' conformance tests (UPDATE_FIXTURES=1), compared byte for byte.
+packages/core/fixtures/

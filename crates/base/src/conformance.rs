@@ -187,6 +187,80 @@ impl Fixture {
     }
 }
 
+/// The fixture as JSON, for engines tested through other bindings: `@usual-office/core/testing`
+/// runs the same batches through the TypeScript handles. Asset bytes are base64; change `n` is
+/// made at `time.startMs + n * time.stepMs`.
+#[must_use]
+pub fn fixture_json(fixture: &Fixture) -> Value {
+    let case = |c: &LinkCase| serde_json::json!({ "part": c.part, "at": c.at });
+    let links = match &fixture.links {
+        Links::Source {
+            part,
+            resolve,
+            missing,
+        } => serde_json::json!({ "source": {
+            "part": part,
+            "resolve": resolve.iter().map(case).collect::<Vec<_>>(),
+            "missing": missing.iter().map(case).collect::<Vec<_>>(),
+        } }),
+        Links::NotSource(cases) => {
+            serde_json::json!({ "notSource": cases.iter().map(case).collect::<Vec<_>>() })
+        }
+    };
+    let assets: BTreeMap<&str, String> = fixture
+        .assets
+        .iter()
+        .map(|(id, bytes)| (id, crate::asset::base64(bytes)))
+        .collect();
+    let first = time(0);
+    serde_json::json!({
+        "kind": fixture.kind,
+        "start": fixture.start,
+        "assets": assets,
+        "author": author(),
+        "time": {
+            "startMs": first.unix_ms,
+            "stepMs": time(1).unix_ms - first.unix_ms,
+            "utcOffsetMinutes": first.utc_offset_minutes,
+        },
+        "editMetadata": fixture.edit_metadata,
+        "batches": fixture.batches.iter().map(|b| serde_json::json!({
+            "name": b.name,
+            "ops": b.ops,
+            "idsFromChange": b.ids_from_change,
+            "readsTime": b.reads_time,
+        })).collect::<Vec<_>>(),
+        "links": links,
+    })
+}
+
+/// Keeps the fixture's JSON ([`fixture_json`]) in `packages/core/fixtures/conformance/<name>.json`:
+/// with `UPDATE_FIXTURES=1` it writes the file, otherwise it panics when the file differs.
+///
+/// # Panics
+///
+/// When the kept file is missing or differs, and `UPDATE_FIXTURES` is not set.
+pub fn keep(fixture: &Fixture, name: &str) {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../packages/core/fixtures/conformance")
+        .join(format!("{name}.json"));
+    let json = serde_json::to_string_pretty(&fixture_json(fixture)).unwrap_or_default() + "\n";
+    if std::env::var_os("UPDATE_FIXTURES").is_some() {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).expect("the fixtures folder");
+        }
+        std::fs::write(&path, json).expect("the fixture is written");
+        return;
+    }
+    let kept = std::fs::read_to_string(&path).unwrap_or_default();
+    assert!(
+        kept == json,
+        "{} differs from the {} fixture: run the test with UPDATE_FIXTURES=1",
+        path.display(),
+        fixture.kind
+    );
+}
+
 /// The author every conformance change is made by.
 #[must_use]
 pub fn author() -> Author {
