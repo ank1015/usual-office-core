@@ -338,10 +338,12 @@ dependencies = [
 name = "usual-canvas"
 version = "0.6.0"
 dependencies = [
+ "schemars",
  "serde",
  "serde_json",
  "tsify",
  "usual-base",
+ "usual-canvas",
  "wasm-bindgen",
 ]
 
@@ -349,6 +351,7 @@ dependencies = [
 name = "usual-docs"
 version = "0.6.0"
 dependencies = [
+ "schemars",
  "serde",
  "serde_json",
  "tsify",

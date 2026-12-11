@@ -22,6 +22,7 @@ pub const DEFAULT_THEME: &str = "default";
 /// The eleven token types, in the order tokens are listed (CANVAS-TOKEN-002).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum TokenKind {
     Color,
@@ -146,6 +147,7 @@ impl TokenKind {
 /// Who changed something last, and when: the author's name and the time in ms since the epoch.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Stamp {
     pub by: String,
     pub at: f64,
@@ -154,6 +156,7 @@ pub struct Stamp {
 /// A design token, as `canvas.tokens()` lists it and the file keeps it (CANVAS-TOKEN-001).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Token {
     pub id: String,
@@ -183,6 +186,20 @@ pub struct Theme {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(transparent)]
 pub struct TokenValue(pub String);
+
+#[cfg(feature = "schema")]
+impl schemars::JsonSchema for TokenValue {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "TokenValue".into()
+    }
+
+    fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        schemars::json_schema!({
+            "description": "A token value: a string, or a number taken as its text.",
+            "type": ["string", "number"],
+        })
+    }
+}
 
 impl<'de> Deserialize<'de> for TokenValue {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {

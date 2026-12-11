@@ -1,0 +1,5009 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Op",
+  "description": "Any operation of spec/canvas, by its `type`.",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "index": {
+          "type": ["integer", "null"],
+          "format": "uint",
+          "minimum": 0
+        },
+        "name": {
+          "type": ["string", "null"]
+        },
+        "type": {
+          "type": "string",
+          "const": "addPage"
+        }
+      },
+      "required": ["type", "id"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "page": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "renamePage"
+        }
+      },
+      "required": ["type", "page", "name"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "page": {
+          "type": "string"
+        },
+        "to": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "type": {
+          "type": "string",
+          "const": "movePage"
+        }
+      },
+      "required": ["type", "page", "to"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "page": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "deletePage"
+        }
+      },
+      "required": ["type", "page"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "frames": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "guides": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": ["string", "null"]
+        },
+        "page": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "duplicatePage"
+        }
+      },
+      "required": ["type", "page", "id", "frames", "guides"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "color": {
+          "type": ["string", "null"]
+        },
+        "page": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "setPageBackground"
+        }
+      },
+      "required": ["type", "page"]
+    },
+    {
+      "description": "CANVAS-PROTO-009, kept here because a flow start is a page's field (CANVAS-MODEL-006).",
+      "type": "object",
+      "properties": {
+        "frame": {
+          "type": ["string", "null"]
+        },
+        "page": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "setFlowStart"
+        }
+      },
+      "required": ["type", "page"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "height": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "hidden": {
+          "type": ["boolean", "null"]
+        },
+        "html": {
+          "type": ["string", "null"]
+        },
+        "id": {
+          "type": "string"
+        },
+        "index": {
+          "type": ["integer", "null"],
+          "format": "uint",
+          "minimum": 0
+        },
+        "locked": {
+          "type": ["boolean", "null"]
+        },
+        "name": {
+          "type": ["string", "null"]
+        },
+        "page": {
+          "type": "string"
+        },
+        "rotation": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "standalone": {
+          "type": ["boolean", "null"]
+        },
+        "type": {
+          "type": "string",
+          "const": "addFrame"
+        },
+        "width": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "x": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "y": {
+          "type": ["number", "null"],
+          "format": "double"
+        }
+      },
+      "required": ["type", "id", "page"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "frame": {
+          "type": "string"
+        },
+        "height": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "hidden": {
+          "type": ["boolean", "null"]
+        },
+        "locked": {
+          "type": ["boolean", "null"]
+        },
+        "name": {
+          "type": ["string", "null"]
+        },
+        "rotation": {
+          "description": "`null` is 0.",
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "standalone": {
+          "type": ["boolean", "null"]
+        },
+        "type": {
+          "type": "string",
+          "const": "updateFrame"
+        },
+        "width": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "x": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "y": {
+          "type": ["number", "null"],
+          "format": "double"
+        }
+      },
+      "required": ["type", "frame"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "frame": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "deleteFrame"
+        }
+      },
+      "required": ["type", "frame"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "frame": {
+          "$ref": "#/$defs/FrameRecord"
+        },
+        "index": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "type": {
+          "type": "string",
+          "const": "restoreFrame"
+        }
+      },
+      "required": ["type", "frame", "index"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "frames": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FrameCopy"
+          }
+        },
+        "type": {
+          "type": "string",
+          "const": "duplicateFrames"
+        }
+      },
+      "required": ["type", "frames"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "frames": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "move": {
+          "$ref": "#/$defs/StackMove"
+        },
+        "type": {
+          "type": "string",
+          "const": "restackFrames"
+        }
+      },
+      "required": ["type", "frames", "move"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "frames": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "index": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "type": {
+          "type": "string",
+          "const": "placeFrames"
+        }
+      },
+      "required": ["type", "frames", "index"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "frames": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "page": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "moveFramesToPage"
+        },
+        "x": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "y": {
+          "type": ["number", "null"],
+          "format": "double"
+        }
+      },
+      "required": ["type", "frames", "page"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "number",
+          "format": "double"
+        },
+        "axis": {
+          "$ref": "#/$defs/Axis"
+        },
+        "id": {
+          "type": "string"
+        },
+        "index": {
+          "description": "spec: not in CANVAS-MODEL-015. The guide's place in the canvas's list, so that the\nreverse of `removeGuide` and `deletePage` puts it back where it was.",
+          "type": ["integer", "null"],
+          "format": "uint",
+          "minimum": 0
+        },
+        "page": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "addGuide"
+        }
+      },
+      "required": ["type", "id", "page", "axis", "at"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "number",
+          "format": "double"
+        },
+        "guide": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "moveGuide"
+        }
+      },
+      "required": ["type", "guide", "at"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "guide": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "removeGuide"
+        }
+      },
+      "required": ["type", "guide"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "bytes": {
+          "$ref": "#/$defs/Bytes"
+        },
+        "font": {
+          "description": "A font's face; what it leaves out (or all of it) is read from the file.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FontFaceInput"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "index": {
+          "description": "spec: not in CANVAS-MODEL-016. The asset's place in the list, for reverses.",
+          "type": ["integer", "null"],
+          "format": "uint",
+          "minimum": 0
+        },
+        "mime": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "addAsset"
+        }
+      },
+      "required": ["type", "id", "name", "mime", "bytes"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "asset": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "renameAsset"
+        }
+      },
+      "required": ["type", "asset", "name"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "asset": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "removeAsset"
+        }
+      },
+      "required": ["type", "asset"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "frame": {
+          "type": "string"
+        },
+        "label": {
+          "type": ["string", "null"]
+        },
+        "type": {
+          "type": "string",
+          "const": "saveVersion"
+        }
+      },
+      "required": ["type", "frame"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "frame": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "restoreVersion"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": ["type", "frame", "version"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "chunk": {
+          "type": ["string", "null"]
+        },
+        "frame": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "beginStream"
+        }
+      },
+      "required": ["type", "frame"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "chunk": {
+          "type": "string"
+        },
+        "frame": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "appendStream"
+        }
+      },
+      "required": ["type", "frame", "chunk"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "chunk": {
+          "type": ["string", "null"]
+        },
+        "frame": {
+          "type": "string"
+        },
+        "ifLastAt": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "type": {
+          "type": "string",
+          "const": "endStream"
+        }
+      },
+      "required": ["type", "frame"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "frame": {
+          "type": "string"
+        },
+        "onBehalfOf": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Author"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "revision": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "status": {
+          "$ref": "#/$defs/ApprovalChoice"
+        },
+        "type": {
+          "type": "string",
+          "const": "setApproval"
+        }
+      },
+      "required": ["type", "frame", "status", "revision"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "approval": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Approval"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "frame": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "restoreApproval"
+        }
+      },
+      "required": ["type", "frame"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "anchor": {
+          "$ref": "#/$defs/CommentAnchor"
+        },
+        "id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "addComment"
+        }
+      },
+      "required": ["type", "id", "anchor", "text"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "comment": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "replyComment"
+        }
+      },
+      "required": ["type", "comment", "id", "text"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "comment": {
+          "type": "string"
+        },
+        "expect": {
+          "description": "spec: not in CANVAS-COMMENT-004. The text the message must have now, else\n`conflict`: the guard of an edit's reverse.",
+          "type": ["string", "null"]
+        },
+        "text": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "editComment"
+        }
+      },
+      "required": ["type", "comment", "text"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "comment": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "deleteComment"
+        }
+      },
+      "required": ["type", "comment"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "comment": {
+          "type": "string"
+        },
+        "resolved": {
+          "type": "boolean"
+        },
+        "type": {
+          "type": "string",
+          "const": "resolveThread"
+        }
+      },
+      "required": ["type", "comment", "resolved"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "anchor": {
+          "$ref": "#/$defs/CommentAnchor"
+        },
+        "comment": {
+          "type": "string"
+        },
+        "expect": {
+          "description": "spec: not in CANVAS-COMMENT-004. Where the thread must be now, else `conflict`: the\nguard of a move's reverse.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CommentAnchor"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "type": {
+          "type": "string",
+          "const": "moveComment"
+        }
+      },
+      "required": ["type", "comment", "anchor"]
+    },
+    {
+      "description": "spec: not in CANVAS-COMMENT-004. Puts one deleted reply back at `index` in its thread,\nthe reverse of deleting it; `conflict` when its id is in use again.",
+      "type": "object",
+      "properties": {
+        "comment": {
+          "type": "string"
+        },
+        "index": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "message": {
+          "$ref": "#/$defs/Message"
+        },
+        "type": {
+          "type": "string",
+          "const": "putMessage"
+        }
+      },
+      "required": ["type", "comment", "index", "message"]
+    },
+    {
+      "description": "spec: not in CANVAS-COMMENT-004. Puts a thread's resolution back as it was, the reverse\nof `resolveThread` or of a reply that reopened it; `conflict` unless the thread is still\n`resolved` the other way.",
+      "type": "object",
+      "properties": {
+        "comment": {
+          "type": "string"
+        },
+        "resolved": {
+          "type": "boolean"
+        },
+        "resolvedAt": {
+          "type": ["integer", "null"],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "resolvedBy": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Author"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "type": {
+          "type": "string",
+          "const": "restoreResolution"
+        }
+      },
+      "required": ["type", "comment", "resolved"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "indexes": {
+          "description": "spec: not in CANVAS-COMMENT-004. Each thread's place among the threads, so that a\nreverse batch puts deleted threads back in the order they were started.",
+          "type": ["array", "null"],
+          "items": {
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          }
+        },
+        "threads": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Thread"
+          }
+        },
+        "type": {
+          "type": "string",
+          "const": "restoreComments"
+        }
+      },
+      "required": ["type", "threads"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "element": {
+          "type": "string"
+        },
+        "frame": {
+          "type": "string"
+        },
+        "link": {
+          "type": "string"
+        },
+        "reference": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LinkReference"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "type": {
+          "type": "string",
+          "const": "linkElement"
+        }
+      },
+      "required": ["type", "frame", "element", "link"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "link": {
+          "type": "string"
+        },
+        "reference": {
+          "$ref": "#/$defs/LinkReference"
+        },
+        "type": {
+          "type": "string",
+          "const": "setLink"
+        }
+      },
+      "required": ["type", "link", "reference"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "bytes": {
+          "description": "The bytes of a new picture (CANVAS-LINK-009): `cached` is `{ type: 'picture', asset,\nformat, width, height, alt? }` and the asset `asset` is added with them in this\nbatch.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Bytes"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cached": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LinkValue"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "checked": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LinkError"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "link": {
+          "type": "string"
+        },
+        "shown": {
+          "type": ["string", "null"]
+        },
+        "type": {
+          "type": "string",
+          "const": "refreshLink"
+        }
+      },
+      "required": ["type", "link", "checked"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "element": {
+          "type": "string"
+        },
+        "frame": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "breakLink"
+        }
+      },
+      "required": ["type", "frame", "element"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "index": {
+          "description": "spec: not in CANVAS-LINK-003. The link's place in the list, for reverses.",
+          "type": ["integer", "null"],
+          "format": "uint",
+          "minimum": 0
+        },
+        "link": {
+          "type": "string"
+        },
+        "state": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Link"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "type": {
+          "type": "string",
+          "const": "restoreLink"
+        }
+      },
+      "required": ["type", "link"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "element": {
+          "type": "string"
+        },
+        "frame": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": ["string", "null"]
+        },
+        "type": {
+          "type": "string",
+          "const": "addAnchor"
+        }
+      },
+      "required": ["type", "id", "frame", "element"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "anchor": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "renameAnchor"
+        }
+      },
+      "required": ["type", "anchor", "name"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "anchor": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "removeAnchor"
+        }
+      },
+      "required": ["type", "anchor"]
+    },
+    {
+      "description": "spec: not in CANVAS-LINK-006. Puts a removed anchor back as it was (its element may be\ngone), the reverse of `removeAnchor`.",
+      "type": "object",
+      "properties": {
+        "anchor": {
+          "$ref": "#/$defs/Anchor"
+        },
+        "index": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "type": {
+          "type": "string",
+          "const": "restoreAnchor"
+        }
+      },
+      "required": ["type", "anchor", "index"]
+    },
+    {
+      "description": "spec: not in the spec. Puts a frame's source back as a consequential rewrite left it\nbefore (a token or theme rename, CANVAS-TOKEN-009; a link refresh, CANVAS-LINK-003): the\nhtml module's guarded `restoreRegion` or `restoreAttributes` for the frame (`conflict`\nwhen the region changed since), reaching locked frames as the rewrite did, and no direct\nedit (no `updatedBy`, no approval drop).",
+      "type": "object",
+      "properties": {
+        "cause": {
+          "$ref": "#/$defs/Cause"
+        },
+        "frame": {
+          "type": "string"
+        },
+        "restore": {
+          "$ref": "#/$defs/ElementOp"
+        },
+        "type": {
+          "type": "string",
+          "const": "restoreSource"
+        }
+      },
+      "required": ["type", "frame", "restore", "cause"]
+    },
+    {
+      "description": "spec: not in the spec. The reverse of a token or theme rename for a frame whose rewrite\nwaited for its stream (CANVAS-AGENT-020): the opposite rename, carried now or, while the\nstream is still open, recorded on it.",
+      "type": "object",
+      "properties": {
+        "frame": {
+          "type": "string"
+        },
+        "rename": {
+          "$ref": "#/$defs/Rewrite"
+        },
+        "type": {
+          "type": "string",
+          "const": "renameInFrame"
+        }
+      },
+      "required": ["type", "frame", "rename"]
+    },
+    {
+      "description": "spec: not in the spec. The reverse of a stream chunk (CANVAS-AGENT-019): `chunk` taken\noff the end of the source, the elements that stay keeping their ids; while the stream is\nopen it goes on from there. Its guard is the chunk: a source that no longer ends with it\nrefuses with `conflict`.",
+      "type": "object",
+      "properties": {
+        "chunk": {
+          "type": "string"
+        },
+        "frame": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "truncateSource"
+        }
+      },
+      "required": ["type", "frame", "chunk"]
+    },
+    {
+      "description": "CANVAS-IO-018: the record of a Storybook import, added under its id or replacing the\nsource of that id.",
+      "type": "object",
+      "properties": {
+        "components": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/StorybookComponent"
+          }
+        },
+        "folder": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "importedAt": {
+          "type": "number",
+          "format": "double"
+        },
+        "tokens": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "type": {
+          "type": "string",
+          "const": "setStorybookSource"
+        }
+      },
+      "required": ["type", "id", "folder", "importedAt", "components", "tokens"]
+    },
+    {
+      "description": "spec: not in the spec. The reverse of `setStorybookSource`: the source of that id put\nback as it was at `index`, or taken away when `source` is `null`.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "index": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "source": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StorybookSource"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "type": {
+          "type": "string",
+          "const": "restoreStorybookSource"
+        }
+      },
+      "required": ["type", "id", "index"]
+    },
+    {
+      "description": "CANVAS-EL-015: sets (`value` a string) or removes (`null`) one attribute.",
+      "type": "object",
+      "properties": {
+        "element": {
+          "$ref": "#/$defs/ElementRef"
+        },
+        "frame": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "setAttribute"
+        },
+        "value": {
+          "type": ["string", "null"]
+        }
+      },
+      "required": ["type", "frame", "element", "name"]
+    },
+    {
+      "description": "CANVAS-EL-015: adds and removes class names.",
+      "type": "object",
+      "properties": {
+        "add": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "element": {
+          "$ref": "#/$defs/ElementRef"
+        },
+        "frame": {
+          "type": "string"
+        },
+        "remove": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "type": {
+          "type": "string",
+          "const": "setClass"
+        }
+      },
+      "required": ["type", "frame", "element"]
+    },
+    {
+      "description": "CANVAS-EL-016: edits inline style declarations (`null` or `''` removes one).",
+      "type": "object",
+      "properties": {
+        "element": {
+          "$ref": "#/$defs/ElementRef"
+        },
+        "frame": {
+          "type": "string"
+        },
+        "important": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "styles": {
+          "description": "`style` is read as `styles` too (CANVAS-EL-016).",
+          "type": "object",
+          "additionalProperties": {
+            "type": ["string", "null"]
+          }
+        },
+        "type": {
+          "type": "string",
+          "const": "setStyle"
+        }
+      },
+      "required": ["type", "frame", "element", "styles"]
+    },
+    {
+      "description": "CANVAS-EL-017: replaces the text of the child node at `index`.",
+      "type": "object",
+      "properties": {
+        "element": {
+          "$ref": "#/$defs/ElementRef"
+        },
+        "frame": {
+          "type": "string"
+        },
+        "index": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "text": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "setText"
+        }
+      },
+      "required": ["type", "frame", "element", "index", "text"]
+    },
+    {
+      "description": "CANVAS-EL-018.",
+      "type": "object",
+      "properties": {
+        "element": {
+          "$ref": "#/$defs/ElementRef"
+        },
+        "frame": {
+          "type": "string"
+        },
+        "html": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "replaceChildren"
+        }
+      },
+      "required": ["type", "frame", "element", "html"]
+    },
+    {
+      "description": "CANVAS-EL-019.",
+      "type": "object",
+      "properties": {
+        "element": {
+          "$ref": "#/$defs/ElementRef"
+        },
+        "frame": {
+          "type": "string"
+        },
+        "html": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "replaceElement"
+        }
+      },
+      "required": ["type", "frame", "element", "html"]
+    },
+    {
+      "description": "CANVAS-EL-020.",
+      "type": "object",
+      "properties": {
+        "frame": {
+          "type": "string"
+        },
+        "html": {
+          "type": "string"
+        },
+        "ids": {
+          "type": ["array", "null"],
+          "items": {
+            "type": "string"
+          }
+        },
+        "renameIds": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RenameIds"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "to": {
+          "$ref": "#/$defs/Place"
+        },
+        "type": {
+          "type": "string",
+          "const": "insertElements"
+        }
+      },
+      "required": ["type", "frame", "to", "html"]
+    },
+    {
+      "description": "CANVAS-EL-021.",
+      "type": "object",
+      "properties": {
+        "elements": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ElementRef"
+          }
+        },
+        "frame": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "removeElements"
+        }
+      },
+      "required": ["type", "frame", "elements"]
+    },
+    {
+      "description": "CANVAS-EL-022.",
+      "type": "object",
+      "properties": {
+        "elements": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ElementRef"
+          }
+        },
+        "frame": {
+          "type": "string"
+        },
+        "to": {
+          "$ref": "#/$defs/Place"
+        },
+        "type": {
+          "type": "string",
+          "const": "moveElements"
+        }
+      },
+      "required": ["type", "frame", "elements", "to"]
+    },
+    {
+      "description": "CANVAS-EL-023.",
+      "type": "object",
+      "properties": {
+        "elements": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ElementRef"
+          }
+        },
+        "frame": {
+          "type": "string"
+        },
+        "move": {
+          "$ref": "#/$defs/Restack"
+        },
+        "type": {
+          "type": "string",
+          "const": "reorderElements"
+        }
+      },
+      "required": ["type", "frame", "elements", "move"]
+    },
+    {
+      "description": "CANVAS-EL-024.",
+      "type": "object",
+      "properties": {
+        "elements": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ElementRef"
+          }
+        },
+        "frame": {
+          "type": "string"
+        },
+        "renameIds": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RenameIds"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "type": {
+          "type": "string",
+          "const": "duplicateElements"
+        }
+      },
+      "required": ["type", "frame", "elements"]
+    },
+    {
+      "description": "CANVAS-EL-025.",
+      "type": "object",
+      "properties": {
+        "attributes": {
+          "type": ["object", "null"],
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "elements": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ElementRef"
+          }
+        },
+        "frame": {
+          "type": "string"
+        },
+        "tag": {
+          "type": ["string", "null"]
+        },
+        "type": {
+          "type": "string",
+          "const": "wrapElements"
+        }
+      },
+      "required": ["type", "frame", "elements"]
+    },
+    {
+      "description": "CANVAS-EL-026.",
+      "type": "object",
+      "properties": {
+        "elements": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ElementRef"
+          }
+        },
+        "frame": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "unwrapElements"
+        }
+      },
+      "required": ["type", "frame", "elements"]
+    },
+    {
+      "description": "CANVAS-EL-027.",
+      "type": "object",
+      "properties": {
+        "elements": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ElementRef"
+          }
+        },
+        "frame": {
+          "type": "string"
+        },
+        "hidden": {
+          "type": "boolean"
+        },
+        "type": {
+          "type": "string",
+          "const": "setHidden"
+        }
+      },
+      "required": ["type", "frame", "elements", "hidden"]
+    },
+    {
+      "description": "CANVAS-EL-012.",
+      "type": "object",
+      "properties": {
+        "elements": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ElementRef"
+          }
+        },
+        "frame": {
+          "type": "string"
+        },
+        "locked": {
+          "type": "boolean"
+        },
+        "type": {
+          "type": "string",
+          "const": "setLocked"
+        }
+      },
+      "required": ["type", "frame", "elements", "locked"]
+    },
+    {
+      "description": "CANVAS-EL-028: `href` a string sets a link, `null` removes it; `target` absent leaves\nit, `null` removes it.",
+      "type": "object",
+      "properties": {
+        "elements": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ElementRef"
+          }
+        },
+        "frame": {
+          "type": "string"
+        },
+        "href": {
+          "type": ["string", "null"]
+        },
+        "target": {
+          "type": ["string", "null"]
+        },
+        "type": {
+          "type": "string",
+          "const": "setHyperlink"
+        }
+      },
+      "required": ["type", "frame", "elements"]
+    },
+    {
+      "description": "CANVAS-EL-030: the carried CSS block, or `null` to remove it.",
+      "type": "object",
+      "properties": {
+        "frame": {
+          "type": "string"
+        },
+        "html": {
+          "type": ["string", "null"]
+        },
+        "type": {
+          "type": "string",
+          "const": "setHeadBlock"
+        }
+      },
+      "required": ["type", "frame"]
+    },
+    {
+      "description": "CANVAS-EL-031.",
+      "type": "object",
+      "properties": {
+        "frame": {
+          "type": "string"
+        },
+        "html": {
+          "type": "string"
+        },
+        "ids": {
+          "type": ["array", "null"],
+          "items": {
+            "type": "string"
+          }
+        },
+        "type": {
+          "type": "string",
+          "const": "setDocument"
+        }
+      },
+      "required": ["type", "frame", "html"]
+    },
+    {
+      "description": "CANVAS-AGENT-015.",
+      "type": "object",
+      "properties": {
+        "find": {
+          "type": "string"
+        },
+        "form": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Form"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "frame": {
+          "type": "string"
+        },
+        "replace": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "replaceText"
+        }
+      },
+      "required": ["type", "frame", "find", "replace"]
+    },
+    {
+      "description": "The reverse of a write that changed a region of the source. When the frame is as the\nwrite left it (`state`), `edit` and the whole frame's `ids` restore it exactly. When it\nhas changed since, `region` finds the written region by an element and its text: if the\ntext is unchanged the edit applies there, its elements take `region.ids` and every other\nelement keeps its id; otherwise it is refused with `conflict`.",
+      "type": "object",
+      "properties": {
+        "edit": {
+          "$ref": "#/$defs/SourceEdit"
+        },
+        "frame": {
+          "type": "string"
+        },
+        "ids": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "maxItems": 2,
+            "minItems": 2
+          }
+        },
+        "region": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RegionGuard"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "state": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "restoreRegion"
+        }
+      },
+      "required": ["type", "frame", "edit", "ids", "state"]
+    },
+    {
+      "description": "The reverse of a write that changed only start tags: each element's start tag back, by\nelement id. A tag changed since gets back only the attributes the write changed, and\nis refused with `conflict` when one of those changed since.",
+      "type": "object",
+      "properties": {
+        "elements": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TagRestore"
+          }
+        },
+        "frame": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "restoreAttributes"
+        }
+      },
+      "required": ["type", "frame", "elements"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "description": {
+          "type": ["string", "null"]
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/TokenKind"
+        },
+        "name": {
+          "type": "string"
+        },
+        "order": {
+          "type": ["integer", "null"],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "themes": {
+          "type": ["object", "null"],
+          "additionalProperties": {
+            "$ref": "#/$defs/TokenValue"
+          }
+        },
+        "type": {
+          "type": "string",
+          "const": "createToken"
+        },
+        "value": {
+          "$ref": "#/$defs/TokenValue"
+        }
+      },
+      "required": ["type", "id", "name", "kind", "value"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "description": {
+          "type": ["string", "null"]
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TokenKind"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "type": ["string", "null"]
+        },
+        "order": {
+          "type": ["integer", "null"],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "themes": {
+          "description": "Merged: a value sets that theme's, `null` removes it.",
+          "type": ["object", "null"],
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/TokenValue"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "token": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "setToken"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TokenValue"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["type", "token"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "token": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "deleteToken"
+        }
+      },
+      "required": ["type", "token"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "index": {
+          "type": ["integer", "null"],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "name": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "createTheme"
+        }
+      },
+      "required": ["type", "id", "name"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "theme": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "renameTheme"
+        }
+      },
+      "required": ["type", "theme", "name"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "index": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "theme": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "moveTheme"
+        }
+      },
+      "required": ["type", "theme", "index"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "theme": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "deleteTheme"
+        }
+      },
+      "required": ["type", "theme"]
+    },
+    {
+      "description": "Writes `data-uo-theme` on an element, or on the frame's `<html>` (else `<body>`). This is\na write to the frame's tree: [`apply`] resolves the value, the canvas writes it.",
+      "type": "object",
+      "properties": {
+        "element": {
+          "type": ["string", "null"]
+        },
+        "frame": {
+          "type": "string"
+        },
+        "theme": {
+          "type": ["string", "null"]
+        },
+        "type": {
+          "type": "string",
+          "const": "setTheme"
+        }
+      },
+      "required": ["type", "frame"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "tokens": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TokenRestore"
+          }
+        },
+        "type": {
+          "type": "string",
+          "const": "restoreTokens"
+        }
+      },
+      "required": ["type", "tokens"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "theme": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "restoreTheme"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ThemePlace"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["type", "theme"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "element": {
+          "type": "string"
+        },
+        "frame": {
+          "type": "string"
+        },
+        "interactions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/InteractionInput"
+          }
+        },
+        "type": {
+          "type": "string",
+          "const": "setInteractions"
+        }
+      },
+      "required": ["type", "frame", "element", "interactions"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "element": {
+          "type": "string"
+        },
+        "frame": {
+          "type": "string"
+        },
+        "index": {
+          "type": ["integer", "null"],
+          "format": "uint",
+          "minimum": 0
+        },
+        "interaction": {
+          "$ref": "#/$defs/InteractionInput"
+        },
+        "type": {
+          "type": "string",
+          "const": "addInteraction"
+        }
+      },
+      "required": ["type", "frame", "element", "interaction"]
+    },
+    {
+      "description": "An interaction as an operation gives it (CANVAS-PROTO-008).",
+      "type": "object",
+      "properties": {
+        "action": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Action"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "at": {
+          "$ref": "#/$defs/At"
+        },
+        "delay": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "duration": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "element": {
+          "type": "string"
+        },
+        "frame": {
+          "type": "string"
+        },
+        "id": {
+          "description": "The interaction's id; `null` writes one without an id, as reads give it back.",
+          "type": ["string", "null"],
+          "default": null
+        },
+        "key": {
+          "type": ["string", "null"]
+        },
+        "overlay": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OverlayInput"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "target": {
+          "type": ["string", "null"]
+        },
+        "transition": {
+          "type": ["string", "null"]
+        },
+        "trigger": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Trigger"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "type": {
+          "type": "string",
+          "const": "changeInteraction"
+        }
+      },
+      "required": ["type", "frame", "element", "at"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "at": {
+          "$ref": "#/$defs/At"
+        },
+        "element": {
+          "type": "string"
+        },
+        "frame": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "removeInteraction"
+        }
+      },
+      "required": ["type", "frame", "element", "at"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "element": {
+          "type": "string"
+        },
+        "frame": {
+          "type": "string"
+        },
+        "id": {
+          "type": ["string", "null"]
+        },
+        "target": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "connect"
+        }
+      },
+      "required": ["type", "frame", "element", "target"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "attributes": {
+          "type": "object",
+          "additionalProperties": {
+            "type": ["string", "null"]
+          }
+        },
+        "element": {
+          "type": "string"
+        },
+        "frame": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "restoreInteractionAttributes"
+        }
+      },
+      "required": ["type", "frame", "element", "attributes"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "code": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CodeLink"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "description": {
+          "type": ["string", "null"]
+        },
+        "from": {
+          "$ref": "#/$defs/ComponentFrom"
+        },
+        "id": {
+          "type": "string"
+        },
+        "inferProps": {
+          "type": ["boolean", "null"]
+        },
+        "name": {
+          "type": "string"
+        },
+        "props": {
+          "type": ["array", "null"],
+          "items": {
+            "$ref": "#/$defs/Prop"
+          }
+        },
+        "type": {
+          "type": "string",
+          "const": "createComponent"
+        }
+      },
+      "required": ["type", "id", "name", "from"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "code": {
+          "description": "`null` clears it.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CodeLink"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "component": {
+          "type": "string"
+        },
+        "css": {
+          "type": ["string", "null"]
+        },
+        "description": {
+          "type": ["string", "null"]
+        },
+        "expectedRev": {
+          "type": ["integer", "null"],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "find": {
+          "type": ["string", "null"]
+        },
+        "head": {
+          "type": ["array", "null"],
+          "items": {
+            "type": "string"
+          }
+        },
+        "html": {
+          "type": ["string", "null"]
+        },
+        "main": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MainPlace"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "type": ["string", "null"]
+        },
+        "props": {
+          "type": ["array", "null"],
+          "items": {
+            "$ref": "#/$defs/Prop"
+          }
+        },
+        "replace": {
+          "type": ["string", "null"]
+        },
+        "type": {
+          "type": "string",
+          "const": "updateComponent"
+        }
+      },
+      "required": ["type", "component"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "component": {
+          "type": "string"
+        },
+        "frame": {
+          "type": "string"
+        },
+        "props": {
+          "type": ["object", "null"],
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "to": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/InstanceTo"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "type": {
+          "type": "string",
+          "const": "insertInstance"
+        }
+      },
+      "required": ["type", "frame", "component"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "changes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/InstanceChange"
+          }
+        },
+        "frame": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "changeInstances"
+        }
+      },
+      "required": ["type", "frame", "changes"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "component": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "detachAllInstances"
+        }
+      },
+      "required": ["type", "component"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "component": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "deleteComponent"
+        }
+      },
+      "required": ["type", "component"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "component": {
+          "type": "string"
+        },
+        "main": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MainPlace"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "type": {
+          "type": "string",
+          "const": "restoreComponent"
+        }
+      },
+      "required": ["type", "component"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "component": {
+          "type": "string"
+        },
+        "rev": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "type": {
+          "type": "string",
+          "const": "restoreComponentVersion"
+        }
+      },
+      "required": ["type", "component", "rev"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "components": {
+          "type": ["array", "null"],
+          "items": {
+            "type": "string"
+          }
+        },
+        "type": {
+          "type": "string",
+          "const": "publishLibrary"
+        }
+      },
+      "required": ["type"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "unpublishLibrary"
+        }
+      },
+      "required": ["type"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "component": {
+          "type": "string"
+        },
+        "library": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "useLibraryComponent"
+        }
+      },
+      "required": ["type", "library", "component"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "components": {
+          "type": ["array", "null"],
+          "items": {
+            "type": "string"
+          }
+        },
+        "library": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "pullLibrary"
+        }
+      },
+      "required": ["type", "library"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "assets": {
+          "type": ["array", "null"],
+          "items": {
+            "type": "string"
+          }
+        },
+        "components": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Snapshot"
+          }
+        },
+        "mains": {
+          "description": "spec: the new frame (and page) for each copy's main, which the spec says the\noperation carries without naming the field.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/MainPlace"
+          },
+          "default": {}
+        },
+        "source": {
+          "$ref": "#/$defs/CopySource"
+        },
+        "tokens": {
+          "type": ["array", "null"],
+          "items": {
+            "$ref": "#/$defs/PublishedToken"
+          }
+        },
+        "type": {
+          "type": "string",
+          "const": "importComponents"
+        }
+      },
+      "required": ["type", "source", "components"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "component": {
+          "type": "string"
+        },
+        "main": {
+          "$ref": "#/$defs/MainPlace"
+        },
+        "type": {
+          "type": "string",
+          "const": "unlinkComponent"
+        }
+      },
+      "required": ["type", "component", "main"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "component": {
+          "type": "string"
+        },
+        "index": {
+          "description": "Where a definition put back goes in the list; the end when absent.",
+          "type": ["integer", "null"],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "type": {
+          "type": "string",
+          "const": "putComponent"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ComponentDef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["type", "component"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "putPublication"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Publication"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["type"]
+    }
+  ],
+  "$defs": {
+    "Action": {
+      "description": "What an interaction does (CANVAS-PROTO-003).",
+      "type": "string",
+      "enum": ["navigate", "back", "overlay", "swap-overlay", "close-overlay", "scroll-to", "url"]
+    },
+    "Anchor": {
+      "description": "A named place on one element (CANVAS-LINK-006).",
+      "type": "object",
+      "properties": {
+        "element": {
+          "type": "string"
+        },
+        "frame": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": ["id", "name", "frame", "element"]
+    },
+    "Approval": {
+      "description": "A person's sign-off (CANVAS-AGENT-025).",
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "by": {
+          "$ref": "#/$defs/Author"
+        },
+        "revision": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "status": {
+          "$ref": "#/$defs/ApprovalStatus"
+        },
+        "via": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Author"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["status", "by", "at", "revision"]
+    },
+    "ApprovalChoice": {
+      "type": "string",
+      "enum": ["ready_for_dev", "draft"]
+    },
+    "ApprovalStatus": {
+      "type": "string",
+      "enum": ["ready_for_dev", "needs_review"]
+    },
+    "At": {
+      "description": "An interaction named by its id or by its index on the element.",
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            }
+          },
+          "required": ["id"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "index": {
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0
+            }
+          },
+          "required": ["index"]
+        }
+      ]
+    },
+    "AttrRestore": {
+      "description": "An attribute of a [`TagRestore`].",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "now": {
+          "type": ["string", "null"]
+        },
+        "value": {
+          "type": ["string", "null"]
+        }
+      },
+      "required": ["name"]
+    },
+    "Author": {
+      "description": "A person or an agent. Shared across canvas, slides, and book change envelopes.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/AuthorKind"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": ["id", "kind"]
+    },
+    "AuthorKind": {
+      "type": "string",
+      "enum": ["person", "agent"]
+    },
+    "Axis": {
+      "type": "string",
+      "enum": ["vertical", "horizontal"]
+    },
+    "Boundary": {
+      "description": "An element's tag edge, and the element that place is in (`parent`: the element itself\ninside its tags, else its parent; absent for the document).",
+      "type": "object",
+      "properties": {
+        "edge": {
+          "$ref": "#/$defs/Edge"
+        },
+        "element": {
+          "type": "string"
+        },
+        "parent": {
+          "type": ["string", "null"]
+        }
+      },
+      "required": ["element", "edge"]
+    },
+    "Bytes": {
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0
+          }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "$bytes": {
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0
+            }
+          },
+          "required": ["$bytes"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "asset": {
+              "type": "string"
+            }
+          },
+          "required": ["asset"]
+        }
+      ]
+    },
+    "Cause": {
+      "description": "Why a source changed when it was not an ordinary edit.",
+      "type": "string",
+      "enum": ["token", "theme", "component", "library", "link", "stream", "restore"]
+    },
+    "CodeLink": {
+      "description": "Where a component lives in code.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": ["string", "null"]
+        },
+        "path": {
+          "type": ["string", "null"]
+        },
+        "snippet": {
+          "type": ["string", "null"]
+        }
+      },
+      "additionalProperties": false
+    },
+    "CommentAnchor": {
+      "description": "Where a thread is pinned (CANVAS-COMMENT-002).",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "element": {
+              "type": "string"
+            },
+            "frame": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "element"
+            },
+            "origin": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Point"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "point": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Point"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "snippet": {
+              "description": "The element's outer HTML when the anchor was set; the engine writes it.",
+              "type": "string",
+              "default": ""
+            }
+          },
+          "required": ["kind", "frame", "element"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "frame": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "frame"
+            },
+            "x": {
+              "type": "number",
+              "format": "double"
+            },
+            "y": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "required": ["kind", "frame", "x", "y"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "page"
+            },
+            "page": {
+              "type": "string"
+            },
+            "x": {
+              "type": "number",
+              "format": "double"
+            },
+            "y": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "required": ["kind", "page", "x", "y"]
+        }
+      ]
+    },
+    "ComponentDef": {
+      "description": "A component definition, as the file keeps it (CANVAS-COMP-001, -033).",
+      "type": "object",
+      "properties": {
+        "code": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CodeLink"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "created": {
+          "$ref": "#/$defs/Stamp"
+        },
+        "css": {
+          "type": "string"
+        },
+        "deleted": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Stamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "description": {
+          "type": "string"
+        },
+        "head": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "id": {
+          "type": "string"
+        },
+        "main": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MainRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "nextPart": {
+          "description": "The part key counter: the next key is `k<nextPart>`.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "props": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Prop"
+          }
+        },
+        "rawCss": {
+          "type": "string"
+        },
+        "renderRev": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "rev": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "revisions": {
+          "description": "Kept revisions, oldest first.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Revision"
+          }
+        },
+        "slots": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Slot"
+          }
+        },
+        "source": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Source"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/Status"
+        },
+        "template": {
+          "type": "string"
+        },
+        "updated": {
+          "$ref": "#/$defs/Stamp"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "description",
+        "template",
+        "css",
+        "rawCss",
+        "head",
+        "props",
+        "slots",
+        "rev",
+        "renderRev",
+        "status",
+        "created",
+        "updated",
+        "nextPart"
+      ]
+    },
+    "ComponentFrom": {
+      "description": "What `createComponent` makes a component from: the element `element` of the frame `frame`,\nor, given `html` (and `css`), a new main frame of that markup, placed on `page` at `x`, `y`,\n`width` and `height` when they are given. Other keys are ignored.",
+      "type": "object",
+      "properties": {
+        "css": {
+          "type": ["string", "null"],
+          "default": null
+        },
+        "element": {
+          "type": ["string", "null"],
+          "default": null
+        },
+        "frame": {
+          "type": "string"
+        },
+        "height": {
+          "type": ["number", "null"],
+          "format": "double",
+          "default": null
+        },
+        "html": {
+          "type": ["string", "null"],
+          "default": null
+        },
+        "page": {
+          "type": ["string", "null"],
+          "default": null
+        },
+        "width": {
+          "type": ["number", "null"],
+          "format": "double",
+          "default": null
+        },
+        "x": {
+          "type": ["number", "null"],
+          "format": "double",
+          "default": null
+        },
+        "y": {
+          "type": ["number", "null"],
+          "format": "double",
+          "default": null
+        }
+      },
+      "required": ["frame"]
+    },
+    "CopySource": {
+      "description": "The source workbook and tab of a copy import.",
+      "type": "object",
+      "properties": {
+        "tab": {
+          "type": "string"
+        },
+        "workbook": {
+          "type": "string"
+        }
+      },
+      "required": ["workbook", "tab"]
+    },
+    "Edge": {
+      "description": "Where a region of a frame's source starts: at an edge of an element's tags.",
+      "oneOf": [
+        {
+          "description": "The start of its start tag.",
+          "type": "string",
+          "const": "open"
+        },
+        {
+          "description": "The end of its start tag.",
+          "type": "string",
+          "const": "afterOpen"
+        },
+        {
+          "description": "The start of its end tag.",
+          "type": "string",
+          "const": "close"
+        },
+        {
+          "description": "The end of its end tag.",
+          "type": "string",
+          "const": "afterClose"
+        }
+      ]
+    },
+    "ElementOp": {
+      "description": "An element operation. Every one names its `frame`.",
+      "oneOf": [
+        {
+          "description": "CANVAS-EL-015: sets (`value` a string) or removes (`null`) one attribute.",
+          "type": "object",
+          "properties": {
+            "element": {
+              "$ref": "#/$defs/ElementRef"
+            },
+            "frame": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "setAttribute"
+            },
+            "value": {
+              "type": ["string", "null"]
+            }
+          },
+          "required": ["type", "frame", "element", "name"]
+        },
+        {
+          "description": "CANVAS-EL-015: adds and removes class names.",
+          "type": "object",
+          "properties": {
+            "add": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "element": {
+              "$ref": "#/$defs/ElementRef"
+            },
+            "frame": {
+              "type": "string"
+            },
+            "remove": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "setClass"
+            }
+          },
+          "required": ["type", "frame", "element"]
+        },
+        {
+          "description": "CANVAS-EL-016: edits inline style declarations (`null` or `''` removes one).",
+          "type": "object",
+          "properties": {
+            "element": {
+              "$ref": "#/$defs/ElementRef"
+            },
+            "frame": {
+              "type": "string"
+            },
+            "important": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "styles": {
+              "description": "`style` is read as `styles` too (CANVAS-EL-016).",
+              "type": "object",
+              "additionalProperties": {
+                "type": ["string", "null"]
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "setStyle"
+            }
+          },
+          "required": ["type", "frame", "element", "styles"]
+        },
+        {
+          "description": "CANVAS-EL-017: replaces the text of the child node at `index`.",
+          "type": "object",
+          "properties": {
+            "element": {
+              "$ref": "#/$defs/ElementRef"
+            },
+            "frame": {
+              "type": "string"
+            },
+            "index": {
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0
+            },
+            "text": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "setText"
+            }
+          },
+          "required": ["type", "frame", "element", "index", "text"]
+        },
+        {
+          "description": "CANVAS-EL-018.",
+          "type": "object",
+          "properties": {
+            "element": {
+              "$ref": "#/$defs/ElementRef"
+            },
+            "frame": {
+              "type": "string"
+            },
+            "html": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "replaceChildren"
+            }
+          },
+          "required": ["type", "frame", "element", "html"]
+        },
+        {
+          "description": "CANVAS-EL-019.",
+          "type": "object",
+          "properties": {
+            "element": {
+              "$ref": "#/$defs/ElementRef"
+            },
+            "frame": {
+              "type": "string"
+            },
+            "html": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "replaceElement"
+            }
+          },
+          "required": ["type", "frame", "element", "html"]
+        },
+        {
+          "description": "CANVAS-EL-020.",
+          "type": "object",
+          "properties": {
+            "frame": {
+              "type": "string"
+            },
+            "html": {
+              "type": "string"
+            },
+            "ids": {
+              "type": ["array", "null"],
+              "items": {
+                "type": "string"
+              }
+            },
+            "renameIds": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RenameIds"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "to": {
+              "$ref": "#/$defs/Place"
+            },
+            "type": {
+              "type": "string",
+              "const": "insertElements"
+            }
+          },
+          "required": ["type", "frame", "to", "html"]
+        },
+        {
+          "description": "CANVAS-EL-021.",
+          "type": "object",
+          "properties": {
+            "elements": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ElementRef"
+              }
+            },
+            "frame": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "removeElements"
+            }
+          },
+          "required": ["type", "frame", "elements"]
+        },
+        {
+          "description": "CANVAS-EL-022.",
+          "type": "object",
+          "properties": {
+            "elements": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ElementRef"
+              }
+            },
+            "frame": {
+              "type": "string"
+            },
+            "to": {
+              "$ref": "#/$defs/Place"
+            },
+            "type": {
+              "type": "string",
+              "const": "moveElements"
+            }
+          },
+          "required": ["type", "frame", "elements", "to"]
+        },
+        {
+          "description": "CANVAS-EL-023.",
+          "type": "object",
+          "properties": {
+            "elements": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ElementRef"
+              }
+            },
+            "frame": {
+              "type": "string"
+            },
+            "move": {
+              "$ref": "#/$defs/Restack"
+            },
+            "type": {
+              "type": "string",
+              "const": "reorderElements"
+            }
+          },
+          "required": ["type", "frame", "elements", "move"]
+        },
+        {
+          "description": "CANVAS-EL-024.",
+          "type": "object",
+          "properties": {
+            "elements": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ElementRef"
+              }
+            },
+            "frame": {
+              "type": "string"
+            },
+            "renameIds": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RenameIds"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": {
+              "type": "string",
+              "const": "duplicateElements"
+            }
+          },
+          "required": ["type", "frame", "elements"]
+        },
+        {
+          "description": "CANVAS-EL-025.",
+          "type": "object",
+          "properties": {
+            "attributes": {
+              "type": ["object", "null"],
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "elements": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ElementRef"
+              }
+            },
+            "frame": {
+              "type": "string"
+            },
+            "tag": {
+              "type": ["string", "null"]
+            },
+            "type": {
+              "type": "string",
+              "const": "wrapElements"
+            }
+          },
+          "required": ["type", "frame", "elements"]
+        },
+        {
+          "description": "CANVAS-EL-026.",
+          "type": "object",
+          "properties": {
+            "elements": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ElementRef"
+              }
+            },
+            "frame": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "unwrapElements"
+            }
+          },
+          "required": ["type", "frame", "elements"]
+        },
+        {
+          "description": "CANVAS-EL-027.",
+          "type": "object",
+          "properties": {
+            "elements": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ElementRef"
+              }
+            },
+            "frame": {
+              "type": "string"
+            },
+            "hidden": {
+              "type": "boolean"
+            },
+            "type": {
+              "type": "string",
+              "const": "setHidden"
+            }
+          },
+          "required": ["type", "frame", "elements", "hidden"]
+        },
+        {
+          "description": "CANVAS-EL-012.",
+          "type": "object",
+          "properties": {
+            "elements": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ElementRef"
+              }
+            },
+            "frame": {
+              "type": "string"
+            },
+            "locked": {
+              "type": "boolean"
+            },
+            "type": {
+              "type": "string",
+              "const": "setLocked"
+            }
+          },
+          "required": ["type", "frame", "elements", "locked"]
+        },
+        {
+          "description": "CANVAS-EL-028: `href` a string sets a link, `null` removes it; `target` absent leaves\nit, `null` removes it.",
+          "type": "object",
+          "properties": {
+            "elements": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ElementRef"
+              }
+            },
+            "frame": {
+              "type": "string"
+            },
+            "href": {
+              "type": ["string", "null"]
+            },
+            "target": {
+              "type": ["string", "null"]
+            },
+            "type": {
+              "type": "string",
+              "const": "setHyperlink"
+            }
+          },
+          "required": ["type", "frame", "elements"]
+        },
+        {
+          "description": "CANVAS-EL-030: the carried CSS block, or `null` to remove it.",
+          "type": "object",
+          "properties": {
+            "frame": {
+              "type": "string"
+            },
+            "html": {
+              "type": ["string", "null"]
+            },
+            "type": {
+              "type": "string",
+              "const": "setHeadBlock"
+            }
+          },
+          "required": ["type", "frame"]
+        },
+        {
+          "description": "CANVAS-EL-031.",
+          "type": "object",
+          "properties": {
+            "frame": {
+              "type": "string"
+            },
+            "html": {
+              "type": "string"
+            },
+            "ids": {
+              "type": ["array", "null"],
+              "items": {
+                "type": "string"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "setDocument"
+            }
+          },
+          "required": ["type", "frame", "html"]
+        },
+        {
+          "description": "CANVAS-AGENT-015.",
+          "type": "object",
+          "properties": {
+            "find": {
+              "type": "string"
+            },
+            "form": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Form"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "frame": {
+              "type": "string"
+            },
+            "replace": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "replaceText"
+            }
+          },
+          "required": ["type", "frame", "find", "replace"]
+        },
+        {
+          "description": "An unguarded restore, for writes applied at once: source edits applied in order, then\nthe element ids of the whole frame, in tree order, as runs `[[start, count], …]`. It\nassumes the frame is as the caller saw it; reverses use `restoreRegion` instead.",
+          "type": "object",
+          "properties": {
+            "edits": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/SourceEdit"
+              }
+            },
+            "frame": {
+              "type": "string"
+            },
+            "ids": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "uint32",
+                  "minimum": 0
+                },
+                "maxItems": 2,
+                "minItems": 2
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "restoreHtml"
+            }
+          },
+          "required": ["type", "frame", "edits", "ids"]
+        },
+        {
+          "description": "The reverse of a write that changed a region of the source. When the frame is as the\nwrite left it (`state`), `edit` and the whole frame's `ids` restore it exactly. When it\nhas changed since, `region` finds the written region by an element and its text: if the\ntext is unchanged the edit applies there, its elements take `region.ids` and every other\nelement keeps its id; otherwise it is refused with `conflict`.",
+          "type": "object",
+          "properties": {
+            "edit": {
+              "$ref": "#/$defs/SourceEdit"
+            },
+            "frame": {
+              "type": "string"
+            },
+            "ids": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "uint32",
+                  "minimum": 0
+                },
+                "maxItems": 2,
+                "minItems": 2
+              }
+            },
+            "region": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RegionGuard"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "state": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "restoreRegion"
+            }
+          },
+          "required": ["type", "frame", "edit", "ids", "state"]
+        },
+        {
+          "description": "The reverse of a write that changed only start tags: each element's start tag back, by\nelement id. A tag changed since gets back only the attributes the write changed, and\nis refused with `conflict` when one of those changed since.",
+          "type": "object",
+          "properties": {
+            "elements": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/TagRestore"
+              }
+            },
+            "frame": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "restoreAttributes"
+            }
+          },
+          "required": ["type", "frame", "elements"]
+        }
+      ]
+    },
+    "ElementRef": {
+      "description": "An element named by id (`e12`), or, within a batch, the element the batch created `n`-th.",
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "new": {
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0
+            }
+          },
+          "required": ["new"]
+        }
+      ]
+    },
+    "FontFaceInput": {
+      "description": "`addAsset`'s font face: a part left out is read from the font file (CANVAS-MODEL-017).",
+      "type": "object",
+      "properties": {
+        "family": {
+          "type": ["string", "null"]
+        },
+        "style": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FontStyle"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "variationSettings": {
+          "description": "Never read from the file: a face has none unless given.",
+          "type": ["string", "null"]
+        },
+        "weight": {
+          "type": ["string", "null"]
+        }
+      }
+    },
+    "FontStyle": {
+      "type": "string",
+      "enum": ["normal", "italic"]
+    },
+    "Form": {
+      "description": "The three forms of a frame's HTML (CANVAS-EL-008 to -010).",
+      "type": "string",
+      "enum": ["source", "agent", "render"]
+    },
+    "FrameCopy": {
+      "type": "object",
+      "properties": {
+        "frame": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": ["string", "null"]
+        },
+        "page": {
+          "type": ["string", "null"]
+        },
+        "x": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "y": {
+          "type": ["number", "null"],
+          "format": "double"
+        }
+      },
+      "required": ["frame", "id"]
+    },
+    "FrameRecord": {
+      "description": "A frame as the native file writes it (CANVAS-MODEL-002), and as `restoreFrame` takes it.",
+      "type": "object",
+      "properties": {
+        "approval": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Approval"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "createdAt": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "createdBy": {
+          "$ref": "#/$defs/Author"
+        },
+        "elementIds": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "maxItems": 2,
+            "minItems": 2
+          }
+        },
+        "height": {
+          "type": "number",
+          "format": "double"
+        },
+        "hidden": {
+          "type": "boolean"
+        },
+        "html": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "locked": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "nextElementId": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "nextVersion": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "page": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "rotation": {
+          "type": "number",
+          "format": "double"
+        },
+        "standalone": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "updatedBy": {
+          "$ref": "#/$defs/Author"
+        },
+        "versions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Version"
+          }
+        },
+        "width": {
+          "type": "number",
+          "format": "double"
+        },
+        "x": {
+          "type": "number",
+          "format": "double"
+        },
+        "y": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "required": [
+        "id",
+        "page",
+        "name",
+        "x",
+        "y",
+        "width",
+        "height",
+        "html",
+        "elementIds",
+        "nextElementId",
+        "revision",
+        "createdAt",
+        "createdBy",
+        "updatedAt",
+        "updatedBy"
+      ]
+    },
+    "InstanceChange": {
+      "description": "One change of `changeInstances` (CANVAS-COMP-021).",
+      "type": "object",
+      "properties": {
+        "detach": {
+          "type": "boolean",
+          "default": false
+        },
+        "instance": {
+          "type": "string"
+        },
+        "overrides": {
+          "type": ["object", "null"],
+          "additionalProperties": {
+            "$ref": "#/$defs/PartOverride"
+          }
+        },
+        "props": {
+          "type": ["object", "null"],
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "reset": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Reset"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": ["instance"]
+    },
+    "InstanceState": {
+      "description": "An instance's state: its props and its part overrides.",
+      "type": "object",
+      "properties": {
+        "parts": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/PartOverride"
+          }
+        },
+        "props": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "InstanceTo": {
+      "description": "Where `insertInstance` puts the instance: `place` of `element`.",
+      "type": "object",
+      "properties": {
+        "element": {
+          "$ref": "#/$defs/ElementRef"
+        },
+        "place": {
+          "$ref": "#/$defs/PlaceKind"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["element", "place"]
+    },
+    "InteractionInput": {
+      "description": "An interaction as an operation gives it (CANVAS-PROTO-008).",
+      "type": "object",
+      "properties": {
+        "action": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Action"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "delay": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "duration": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "id": {
+          "description": "The interaction's id; `null` writes one without an id, as reads give it back.",
+          "type": ["string", "null"],
+          "default": null
+        },
+        "key": {
+          "type": ["string", "null"]
+        },
+        "overlay": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OverlayInput"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "target": {
+          "type": ["string", "null"]
+        },
+        "transition": {
+          "type": ["string", "null"]
+        },
+        "trigger": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Trigger"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "Link": {
+      "description": "A link an element shows (CANVAS-LINK-001), as a document's link object with `reference`.",
+      "type": "object",
+      "properties": {
+        "cached": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LinkValue"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "checked": {
+          "type": ["integer", "null"],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LinkError"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "reference": {
+          "$ref": "#/$defs/LinkReference"
+        },
+        "shown": {
+          "type": "string"
+        }
+      },
+      "required": ["id", "reference", "shown"]
+    },
+    "LinkAddress": {
+      "description": "An anchor's ID, or an address in the part's own form (`B4:D20`).",
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "anchor": {
+              "type": "string"
+            }
+          },
+          "required": ["anchor"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "range": {
+              "type": "string"
+            }
+          },
+          "required": ["range"]
+        }
+      ]
+    },
+    "LinkCell": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LinkScalar"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["text"]
+    },
+    "LinkColumn": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": ["name"]
+    },
+    "LinkError": {
+      "description": "Why a data link could not be resolved (`LINK-ERROR-001`).",
+      "type": "string",
+      "enum": ["missingFile", "missingAddress", "noAccess", "wrongKind", "cycle"]
+    },
+    "LinkParagraph": {
+      "type": "object",
+      "properties": {
+        "style": {
+          "type": ["string", "null"]
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": ["text"]
+    },
+    "LinkReference": {
+      "description": "Where a data link points: `file` the workbook, `part` the document/sheet/canvas, `at` the\nanchor or range, and `shown` its display text (`LINK-REF-001`).",
+      "type": "object",
+      "properties": {
+        "at": {
+          "$ref": "#/$defs/LinkAddress"
+        },
+        "file": {
+          "type": "string"
+        },
+        "part": {
+          "type": ["string", "null"]
+        },
+        "shown": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["file", "at", "shown"]
+    },
+    "LinkScalar": {
+      "description": "One scalar value carried by a data link.",
+      "anyOf": [
+        {
+          "type": "number",
+          "format": "double"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "boolean"
+        }
+      ]
+    },
+    "LinkValue": {
+      "description": "What resolving a data link yields (`LINK-VALUE-001`, plus canvas `picture`).",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "paragraphs": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/LinkParagraph"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "text"
+            }
+          },
+          "required": ["type", "paragraphs"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "format": {
+              "type": ["string", "null"]
+            },
+            "text": {
+              "type": ["string", "null"]
+            },
+            "type": {
+              "type": "string",
+              "const": "value"
+            },
+            "value": {
+              "$ref": "#/$defs/LinkScalar"
+            }
+          },
+          "required": ["type", "value"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "columns": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/LinkColumn"
+              }
+            },
+            "header": {
+              "description": "Whether `columns` are the source's own header row rather than generated names\n(`Column 1`, ...).",
+              "type": ["boolean", "null"]
+            },
+            "rows": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/LinkCell"
+                }
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "table"
+            }
+          },
+          "required": ["type", "columns", "rows"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "alt": {
+              "type": ["string", "null"]
+            },
+            "asset": {
+              "type": "string"
+            },
+            "format": {
+              "type": "string"
+            },
+            "height": {
+              "type": "integer",
+              "format": "uint32",
+              "default": 0,
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "picture"
+            },
+            "width": {
+              "type": "integer",
+              "format": "uint32",
+              "default": 0,
+              "minimum": 0
+            }
+          },
+          "required": ["type", "format", "asset"]
+        }
+      ]
+    },
+    "MainPlace": {
+      "description": "Where a main written from a definition goes: a new frame on the Components page.",
+      "type": "object",
+      "properties": {
+        "frame": {
+          "type": "string"
+        },
+        "page": {
+          "type": ["string", "null"]
+        }
+      },
+      "required": ["frame"]
+    },
+    "MainRef": {
+      "description": "A main's place.",
+      "type": "object",
+      "properties": {
+        "element": {
+          "type": "string"
+        },
+        "frame": {
+          "type": "string"
+        }
+      },
+      "required": ["frame", "element"]
+    },
+    "Message": {
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "author": {
+          "$ref": "#/$defs/Author"
+        },
+        "editedAt": {
+          "type": ["integer", "null"],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": ["id", "author", "text", "at"]
+    },
+    "NestedRef": {
+      "description": "A component a snapshot is built from.",
+      "type": "object",
+      "properties": {
+        "component": {
+          "type": "string"
+        },
+        "library": {
+          "type": ["string", "null"]
+        }
+      },
+      "required": ["component"]
+    },
+    "OverlayInput": {
+      "description": "An overlay's settings as an operation gives them; a field left out takes its default (or, in\n`changeInteraction`, stays as it was).",
+      "type": "object",
+      "properties": {
+        "backdrop": {
+          "type": ["boolean", "null"]
+        },
+        "closeOutside": {
+          "type": ["boolean", "null"]
+        },
+        "offset": {
+          "description": "`{ x, y }`, `[x, y]` or `\"x,y\"`."
+        },
+        "position": {
+          "type": ["string", "null"]
+        }
+      }
+    },
+    "PartOverride": {
+      "description": "One template element's overrides on one instance (CANVAS-COMP-010). `None` in `attrs` or\n`style` removes what the template set.",
+      "type": "object",
+      "properties": {
+        "attrs": {
+          "type": "object",
+          "additionalProperties": {
+            "type": ["string", "null"]
+          }
+        },
+        "hidden": {
+          "type": ["boolean", "null"]
+        },
+        "html": {
+          "type": ["string", "null"]
+        },
+        "slot": {
+          "type": ["string", "null"]
+        },
+        "style": {
+          "type": "object",
+          "additionalProperties": {
+            "type": ["string", "null"]
+          }
+        },
+        "tag": {
+          "type": ["string", "null"]
+        },
+        "text": {
+          "type": ["string", "null"]
+        },
+        "use": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/InstanceState"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "Place": {
+      "description": "`{ element, place }`: a sibling place (`before`, `after`) or a child place (`first`, `last`).",
+      "type": "object",
+      "properties": {
+        "element": {
+          "$ref": "#/$defs/ElementRef"
+        },
+        "place": {
+          "$ref": "#/$defs/PlaceKind"
+        }
+      },
+      "required": ["element", "place"]
+    },
+    "PlaceKind": {
+      "description": "Where a place is, relative to its element.",
+      "type": "string",
+      "enum": ["before", "after", "first", "last"]
+    },
+    "Point": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "number",
+          "format": "double"
+        },
+        "y": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "required": ["x", "y"]
+    },
+    "Prop": {
+      "description": "A prop (CANVAS-COMP-004).",
+      "type": "object",
+      "properties": {
+        "default": {
+          "type": ["string", "null"]
+        },
+        "description": {
+          "type": ["string", "null"]
+        },
+        "kind": {
+          "$ref": "#/$defs/PropKind"
+        },
+        "name": {
+          "type": "string"
+        },
+        "options": {
+          "type": ["array", "null"],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": ["name", "kind"]
+    },
+    "PropKind": {
+      "description": "A prop's kind.",
+      "type": "string",
+      "enum": ["text", "image", "link", "enum", "boolean"]
+    },
+    "Publication": {
+      "description": "A tab's publication as a library.",
+      "type": "object",
+      "properties": {
+        "assets": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "components": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Snapshot"
+          }
+        },
+        "published": {
+          "$ref": "#/$defs/Stamp"
+        },
+        "tokens": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PublishedToken"
+          }
+        },
+        "version": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": ["version", "published", "components", "tokens", "assets"]
+    },
+    "PublishedToken": {
+      "description": "A token as a publication carries it: its values under each theme by theme name.",
+      "type": "object",
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/TokenKind"
+        },
+        "name": {
+          "type": "string"
+        },
+        "themes": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": ["name", "kind", "value", "themes", "description"]
+    },
+    "RegionGuard": {
+      "description": "The guard of a `restoreRegion`: the region the write left, from a tag edge (`from`; the\nsource's start when absent) at byte `at` to another (`to`; the source's end when absent),\nits exact `text` and the ids of the elements made in it (`now`; absent when only the text\ncounts), and the ids of the elements the restored region makes (`ids`). Ids are runs,\nordered by where the parser made the elements.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "from": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Boundary"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ids": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "maxItems": 2,
+            "minItems": 2
+          }
+        },
+        "now": {
+          "type": ["array", "null"],
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "maxItems": 2,
+            "minItems": 2
+          }
+        },
+        "text": {
+          "type": "string"
+        },
+        "to": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Boundary"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["at", "text", "ids"]
+    },
+    "RenameIds": {
+      "description": "How new elements' HTML `id` attributes are treated (CANVAS-EL-029).",
+      "type": "string",
+      "enum": ["none", "clashes", "all"]
+    },
+    "Reset": {
+      "description": "Which parts a reset clears: all of the instance's state, or the named parts.",
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "Restack": {
+      "description": "`reorderElements`' moves (CANVAS-EL-023).",
+      "type": "string",
+      "enum": ["forward", "backward", "front", "back"]
+    },
+    "Revision": {
+      "description": "A kept earlier state of a definition (CANVAS-COMP-012).",
+      "type": "object",
+      "properties": {
+        "head": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "props": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Prop"
+          }
+        },
+        "rawCss": {
+          "type": "string"
+        },
+        "renderRev": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "rev": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "saved": {
+          "$ref": "#/$defs/Stamp"
+        },
+        "slots": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Slot"
+          }
+        },
+        "template": {
+          "type": "string"
+        }
+      },
+      "required": ["rev", "renderRev", "template", "rawCss", "head", "props", "slots", "saved"]
+    },
+    "Rewrite": {
+      "description": "One rename to carry through CSS and HTML text.",
+      "oneOf": [
+        {
+          "description": "`var(--from` followed by spaces, `,` or `)` becomes `var(--to` (CANVAS-TOKEN-009).",
+          "type": "object",
+          "properties": {
+            "from": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "token"
+            },
+            "to": {
+              "type": "string"
+            }
+          },
+          "required": ["kind", "from", "to"]
+        },
+        {
+          "description": "`data-uo-theme=\"from\"` (quoted either way) and `[data-uo-theme=from]` become `to`\n(CANVAS-TOKEN-007). `from` and `to` are theme names.",
+          "type": "object",
+          "properties": {
+            "from": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "theme"
+            },
+            "to": {
+              "type": "string"
+            }
+          },
+          "required": ["kind", "from", "to"]
+        }
+      ]
+    },
+    "Slot": {
+      "description": "A slot (CANVAS-COMP-007).",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "suggested": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": ["name", "suggested"]
+    },
+    "Snapshot": {
+      "description": "A component as its library published it (CANVAS-COMP-028).",
+      "type": "object",
+      "properties": {
+        "code": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CodeLink"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "css": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "head": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "nested": {
+          "description": "The components it is built from, with the library tab for ones its tab itself uses from\nanother library.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NestedRef"
+          }
+        },
+        "props": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Prop"
+          }
+        },
+        "rawCss": {
+          "type": "string"
+        },
+        "slots": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Slot"
+          }
+        },
+        "status": {
+          "description": "In a copy import only: a component it is built from that is deleted at its source.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Status"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "template": {
+          "type": "string"
+        },
+        "version": {
+          "description": "The publication version at which this snapshot last changed.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "description",
+        "template",
+        "css",
+        "rawCss",
+        "head",
+        "props",
+        "slots",
+        "version",
+        "nested"
+      ]
+    },
+    "Source": {
+      "description": "Where a component came from: a library link, or a copy from another workbook.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "library"
+            },
+            "tab": {
+              "type": "string"
+            },
+            "version": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "required": ["kind", "tab", "component", "version"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "at": {
+              "type": "number",
+              "format": "double"
+            },
+            "kind": {
+              "type": "string",
+              "const": "copy"
+            },
+            "tab": {
+              "type": "string"
+            },
+            "workbook": {
+              "type": "string"
+            }
+          },
+          "required": ["kind", "workbook", "tab", "at"]
+        }
+      ]
+    },
+    "SourceEdit": {
+      "description": "One replacement of source bytes: `length` bytes at `offset` (UTF-8 byte offsets into the\nsource as it is when the edit applies) become `text`.",
+      "type": "object",
+      "properties": {
+        "length": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "offset": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": ["offset", "length", "text"]
+    },
+    "StackMove": {
+      "description": "A place in a page's stack to move frames to.",
+      "type": "string",
+      "enum": ["front", "back", "forward", "backward"]
+    },
+    "Stamp": {
+      "description": "Who changed something last, and when: the author's name and the time in ms since the epoch.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "number",
+          "format": "double"
+        },
+        "by": {
+          "type": "string"
+        }
+      },
+      "required": ["by", "at"]
+    },
+    "Status": {
+      "description": "Active or soft-deleted.",
+      "type": "string",
+      "enum": ["active", "deleted"]
+    },
+    "StorybookComponent": {
+      "description": "One component of a Storybook source (CANVAS-IO-018).",
+      "type": "object",
+      "properties": {
+        "component": {
+          "description": "The component id it made.",
+          "type": "string"
+        },
+        "hash": {
+          "description": "The captured content's hash.",
+          "type": "string"
+        },
+        "story": {
+          "description": "The story it was captured from.",
+          "type": "string"
+        },
+        "title": {
+          "description": "The story title it came from.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["title", "story", "component", "hash"]
+    },
+    "StorybookSource": {
+      "description": "A Storybook source as the canvas file holds it (CANVAS-IO-018), as `restoreStorybookSource`\nreads it (the `StorybookRecord` of `apply.rs`).",
+      "type": "object",
+      "properties": {
+        "components": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/StorybookComponent"
+          }
+        },
+        "folder": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "importedAt": {
+          "type": "number",
+          "format": "double"
+        },
+        "tokens": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": ["id", "folder", "importedAt", "components", "tokens"]
+    },
+    "TagRestore": {
+      "description": "One element of a `restoreAttributes`: its start tag as the write left it (`now`), the tag\nto restore, and the attributes that differ (`now` the value the write left, `value` the\none to restore; `null` for absent).",
+      "type": "object",
+      "properties": {
+        "attributes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AttrRestore"
+          }
+        },
+        "element": {
+          "type": "string"
+        },
+        "now": {
+          "type": "string"
+        },
+        "tag": {
+          "type": "string"
+        }
+      },
+      "required": ["element", "now", "tag", "attributes"]
+    },
+    "ThemePlace": {
+      "description": "Where a theme stands: what `restoreTheme` puts back.",
+      "type": "object",
+      "properties": {
+        "index": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": ["name", "index"]
+    },
+    "Thread": {
+      "description": "A thread (CANVAS-COMMENT-001), as the file keeps it.",
+      "type": "object",
+      "properties": {
+        "anchor": {
+          "$ref": "#/$defs/CommentAnchor"
+        },
+        "id": {
+          "type": "string"
+        },
+        "messages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Message"
+          }
+        },
+        "resolved": {
+          "type": "boolean"
+        },
+        "resolvedAt": {
+          "type": ["integer", "null"],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "resolvedBy": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Author"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["id", "anchor", "resolved", "messages"]
+    },
+    "Token": {
+      "description": "A design token, as `canvas.tokens()` lists it and the file keeps it (CANVAS-TOKEN-001).",
+      "type": "object",
+      "properties": {
+        "description": {
+          "type": "string",
+          "default": ""
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/TokenKind"
+        },
+        "name": {
+          "type": "string"
+        },
+        "order": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "themes": {
+          "description": "The value under each theme (by theme id) where it differs from `value`.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "updated": {
+          "$ref": "#/$defs/Stamp"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["id", "name", "kind", "value", "order", "updated"]
+    },
+    "TokenKind": {
+      "description": "The eleven token types, in the order tokens are listed (CANVAS-TOKEN-002).",
+      "type": "string",
+      "enum": [
+        "color",
+        "opacity",
+        "radius",
+        "spacing",
+        "container",
+        "breakpoint",
+        "fontFamily",
+        "fontWeight",
+        "fontSize",
+        "lineHeight",
+        "letterSpacing"
+      ]
+    },
+    "TokenRestore": {
+      "description": "One token exactly as `restoreTokens` puts it back: `value: null` removes it.",
+      "type": "object",
+      "properties": {
+        "token": {
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Token"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["token"]
+    },
+    "TokenValue": {
+      "description": "A token value: a string, or a number taken as its text.",
+      "type": ["string", "number"]
+    },
+    "Trigger": {
+      "description": "What fires an interaction (CANVAS-PROTO-002). `delay` and `key` carry their value beside it.",
+      "type": "string",
+      "enum": ["click", "hover", "press", "delay", "key"]
+    },
+    "Version": {
+      "description": "An earlier state of a frame (CANVAS-MODEL-018).",
+      "type": "object",
+      "properties": {
+        "elementIds": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "maxItems": 2,
+            "minItems": 2
+          }
+        },
+        "height": {
+          "type": "number",
+          "format": "double"
+        },
+        "html": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": ["string", "null"]
+        },
+        "reason": {
+          "$ref": "#/$defs/VersionReason"
+        },
+        "savedAt": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "savedBy": {
+          "$ref": "#/$defs/Author"
+        },
+        "width": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "required": ["id", "savedAt", "savedBy", "reason", "width", "height", "html", "elementIds"]
+    },
+    "VersionReason": {
+      "type": "string",
+      "enum": ["replace", "stream", "restore", "saved"]
+    }
+  }
+}

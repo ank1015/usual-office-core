@@ -9,6 +9,8 @@ mod format;
 #[cfg(feature = "files")]
 use usual_ooxml as ooxml;
 mod op;
+#[cfg(feature = "schema")]
+pub mod schema;
 mod tab;
 mod validate;
 pub use comments::CommentThread;

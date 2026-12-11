@@ -21,6 +21,7 @@ use crate::model::{Approval, Axis, FontFaceInput, FrameRecord};
 /// A place in a page's stack to move frames to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum StackMove {
     Front,
@@ -31,6 +32,7 @@ pub enum StackMove {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct FrameCopy {
     pub frame: String,
@@ -51,6 +53,7 @@ pub struct FrameCopy {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum ApprovalChoice {
     ReadyForDev,
@@ -65,6 +68,7 @@ pub enum ApprovalChoice {
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(test, derive(PartialEq))]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -474,6 +478,10 @@ pub enum CanvasOp {
     RestoreStorybookSource {
         id: String,
         #[cfg_attr(feature = "tsify", tsify(type = "unknown"))]
+        #[cfg_attr(
+            feature = "schema",
+            schemars(with = "Option<crate::schema::StorybookSource>")
+        )]
         source: Option<serde_json::Value>,
         index: usize,
     },
@@ -816,6 +824,7 @@ impl<'de> Deserialize<'de> for CanvasOp {
 /// One component of a Storybook source (CANVAS-IO-018).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct StorybookComponent {
     /// The story title it came from.
@@ -1226,6 +1235,53 @@ impl Serialize for Op {
             Self::Prototypes(op) => op.serialize(s),
             Self::Components(op) => op.serialize(s),
         }
+    }
+}
+
+/// An operation's schema is one of every module's variants that `Op::from_json_str` routes to
+/// it by `type`: the html, tokens, prototypes and components modules' by their lists, the
+/// canvas's own for the rest. `restoreHtml`, the engine's own, is refused and left out.
+#[cfg(feature = "schema")]
+impl schemars::JsonSchema for Op {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "Op".into()
+    }
+
+    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        // The module `from_json_str` routes a `type` to, by its place in `parts`.
+        let module = |kind: &str| {
+            [HTML, TOKENS, PROTOTYPES, COMPONENTS]
+                .iter()
+                .position(|kinds| kinds.contains(&kind))
+                .map_or(0, |at| at + 1)
+        };
+        let parts = [
+            CanvasOp::json_schema(generator),
+            crate::html::ElementOp::json_schema(generator),
+            crate::tokens::TokenOp::json_schema(generator),
+            crate::prototypes::ProtoOp::json_schema(generator),
+            crate::components::ComponentOp::json_schema(generator),
+        ];
+        let mut variants = Vec::new();
+        for (at, part) in parts.iter().enumerate() {
+            let Some(serde_json::Value::Array(part)) = part.as_value().get("oneOf") else {
+                continue;
+            };
+            variants.extend(
+                part.iter()
+                    .filter(|variant| {
+                        variant
+                            .pointer("/properties/type/const")
+                            .and_then(serde_json::Value::as_str)
+                            .is_some_and(|kind| kind != "restoreHtml" && module(kind) == at)
+                    })
+                    .cloned(),
+            );
+        }
+        schemars::json_schema!({
+            "description": "Any operation of spec/canvas, by its `type`.",
+            "oneOf": variants,
+        })
     }
 }
 

@@ -6,6 +6,7 @@ use crate::Error;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum DocBlock {
     Paragraph(Paragraph),
@@ -129,6 +130,7 @@ impl<'de> Deserialize<'de> for DocBlock {
 /// A position between blocks or at the beginning of a nested paragraph list.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(untagged, deny_unknown_fields)]
 pub enum DocAfter {
     Id(String),
@@ -177,6 +179,7 @@ impl<'de> Deserialize<'de> for DocAfter {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum DocPart {
     Header,
@@ -195,6 +198,7 @@ impl DocPart {
 /// The body of a setDoc change. Histories written by version 20 use paragraphs.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(untagged, deny_unknown_fields)]
 pub enum DocBody {
     Blocks {
@@ -202,6 +206,7 @@ pub enum DocBody {
     },
     Paragraphs {
         #[cfg_attr(feature = "tsify", tsify(type = "(DocBlock | Paragraph)[]"))]
+        #[cfg_attr(feature = "schema", schemars(with = "Vec<crate::schema::BlockInput>"))]
         paragraphs: Vec<DocBlock>,
     },
 }
@@ -382,6 +387,7 @@ impl DocBlock {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DocTable {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -412,6 +418,7 @@ pub struct DocTable {
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct WordTableStyle {
     /// Word style definitions, including the basedOn chain. Keep properties outside
@@ -425,6 +432,7 @@ pub struct WordTableStyle {
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct TableCondition {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -439,6 +447,7 @@ pub struct TableCondition {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TableRevision {
     pub mark: super::Suggestion,
@@ -459,6 +468,7 @@ pub struct TableRevision {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct BandRevision {
     pub mark: super::Suggestion,
     pub description: String,
@@ -529,6 +539,7 @@ impl DocTable {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DocRow {
     pub id: String,
@@ -543,6 +554,7 @@ pub struct DocRow {
 
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DocCell {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -696,6 +708,7 @@ impl DocTable {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TocOptions {
     /// Optional Word field arguments used by imported tables.
@@ -726,6 +739,7 @@ impl Default for TocOptions {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Toc {
     /// Authored rows supplied alongside an empty field. Update Table replaces these with the live outline.
@@ -757,6 +771,7 @@ pub struct Toc {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TocEntry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -773,6 +788,7 @@ fn default_levels() -> u8 {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum NoteKind {
     Foot,
@@ -781,6 +797,7 @@ pub enum NoteKind {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DocNote {
     #[serde(default, skip_serializing_if = "Option::is_none")]

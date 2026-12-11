@@ -9,6 +9,7 @@ use crate::Change;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct FormatRevision {
     pub mark: Suggestion,
     pub before: FormatProperty,
@@ -32,6 +33,7 @@ impl<T: Clone> OptOwned<T> for Option<&T> {
 macro_rules! properties {
     ($($run:ident: $rfield:ident: $rtype:ty),+ ; $($para:ident: $pfield:ident: $ptype:ty),+) => {
         #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+        #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
         #[cfg_attr(feature="tsify", derive(tsify::Tsify))]
         #[serde(rename_all="camelCase")]
         pub enum FormatProperty {

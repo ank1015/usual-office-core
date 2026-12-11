@@ -102,6 +102,7 @@ impl std::fmt::Debug for Doc {
 /// A document's page: its size and margins, in points.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DocPage {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -129,6 +130,7 @@ pub struct DocPage {
 /// A page's margins, in points.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DocMargins {
     pub top: f64,
@@ -165,17 +167,22 @@ pub const LETTER: DocPage = DocPage {
 /// every mark, and none is empty.
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[cfg_attr(feature = "tsify", serde(rename_all = "camelCase"))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(
+    any(feature = "tsify", feature = "schema"),
+    serde(rename_all = "camelCase")
+)]
 pub struct Run {
     /// UTF-16 editing offsets count a tab or a manual line break as one.
     pub text: String,
-    #[cfg_attr(feature = "tsify", serde(flatten))]
+    #[cfg_attr(any(feature = "tsify", feature = "schema"), serde(flatten))]
     pub marks: Marks,
 }
 
 /// Sub- or superscript.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum TextScript {
     Sub,
@@ -185,6 +192,7 @@ pub enum TextScript {
 /// How a paragraph's lines are placed between its indents.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum ParagraphAlign {
     Left,
@@ -196,6 +204,7 @@ pub enum ParagraphAlign {
 /// The list a paragraph is in, at its level (0 to 8).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum ParagraphList {
     Bullet {
@@ -260,6 +269,7 @@ impl ParagraphList {
 /// How a numbered paragraph's number is written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum NumberingFormat {
     #[serde(rename = "1.")]
     Decimal,
@@ -296,6 +306,7 @@ pub enum NumberingFormat {
 /// The dimensions of a resized inline picture, in points.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct DocPictureSize {
     pub width: f64,
@@ -313,6 +324,7 @@ impl DocPictureSize {
 /// A Show Markup category for decisions limited to the changes shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum RevisionCategory {
     Content,
@@ -322,6 +334,7 @@ pub enum RevisionCategory {
 /// A tracked change, identified and dated by its authoring envelope.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Suggestion {
     pub id: String,
     pub author: String,
@@ -331,6 +344,7 @@ pub struct Suggestion {
 /// A position between UTF-16 code units in a document paragraph.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct DocPlace {
     pub paragraph: String,
     #[serde(deserialize_with = "crate::op::whole_number")]
@@ -339,6 +353,7 @@ pub struct DocPlace {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum NoteFormat {
     Decimal,
@@ -348,6 +363,7 @@ pub enum NoteFormat {
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum NoteRestart {
     Continuous,
@@ -356,6 +372,7 @@ pub enum NoteRestart {
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum NotePlacement {
     PageBottom,
@@ -365,6 +382,7 @@ pub enum NotePlacement {
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct NoteOptions {
     pub format: NoteFormat,
@@ -394,6 +412,7 @@ impl NoteOptions {
 /// A named text range. Links address its stable ID independently of its Word name.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Bookmark {
     pub id: String,
     pub name: String,
@@ -411,6 +430,7 @@ pub struct ResolvedAnchor {
 /// A comment's two ends. A deleted range is collapsed at the former text.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct DocRange {
     pub from: DocPlace,
     pub to: DocPlace,
@@ -421,6 +441,7 @@ pub struct DocRange {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum UnderlineStyle {
     Double,
@@ -1168,6 +1189,7 @@ impl<'de> Deserialize<'de> for Run {
 /// One left out stays as it is.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MarkChanges {
     /// Replace a drawing in place, keeping comment and selection endpoints intact.
@@ -1655,6 +1677,7 @@ macro_rules! paragraph {
         /// (back to the style's). One left out stays as it is.
         #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
         #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+        #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
         #[serde(rename_all = "camelCase", deny_unknown_fields)]
         pub struct ParagraphChanges {
             $($(#[doc = $doc])*
@@ -1777,76 +1800,115 @@ macro_rules! paragraph {
             }
         }
 
-        // Exact TypeScript interface declarations for `Marks` and `Paragraph`, matching the flat
-        // JSON wire format without exposing the internal boxed storage.
-        #[cfg(feature = "tsify")]
+        // Exact TypeScript interface and JSON Schema declarations for `Marks` and `Paragraph`,
+        // matching the flat JSON wire format without exposing the internal boxed storage.
+        #[cfg(any(feature = "tsify", feature = "schema"))]
         #[allow(dead_code)]
         mod ts_wire {
             use super::*;
-            use tsify::Tsify;
 
-            #[derive(Tsify)]
+            /// The marks of a piece of text: each left out is its paragraph's style's, and
+            /// `null` is the same as left out. Keys it does not know are ignored.
+            #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+            #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
             #[serde(rename_all = "camelCase")]
             pub struct Marks {
                 #[serde(default)]
-                #[tsify(optional)]
+                #[cfg_attr(feature = "tsify", tsify(optional))]
                 pub object: Option<crate::DocObject>,
                 #[serde(default)]
-                #[tsify(optional)]
+                #[cfg_attr(feature = "tsify", tsify(optional))]
                 pub legacy_literal: bool,
-                #[tsify(optional)]
+                #[cfg_attr(feature = "tsify", tsify(optional))]
                 pub character_style: Option<String>,
-                #[tsify(optional)]
+                #[cfg_attr(feature = "tsify", tsify(optional))]
                 pub formatted: Option<Vec<crate::FormatRevision>>,
-                #[tsify(optional)]
+                #[cfg_attr(feature = "tsify", tsify(optional))]
                 pub inserted: Option<Suggestion>,
-                #[tsify(optional)]
+                #[cfg_attr(feature = "tsify", tsify(optional))]
                 pub deleted: Option<Suggestion>,
-                #[tsify(optional)]
+                #[cfg_attr(feature = "tsify", tsify(optional))]
                 pub bold: Option<bool>,
-                #[tsify(optional)]
+                #[cfg_attr(feature = "tsify", tsify(optional))]
                 pub italic: Option<bool>,
-                #[tsify(optional)]
+                #[cfg_attr(feature = "tsify", tsify(optional))]
                 pub underline: Option<bool>,
-                #[tsify(optional)]
+                #[cfg_attr(feature = "tsify", tsify(optional))]
                 pub caps: Option<bool>,
-                #[tsify(optional)]
+                #[cfg_attr(feature = "tsify", tsify(optional))]
                 pub small_caps: Option<bool>,
-                #[tsify(optional)]
+                #[cfg_attr(feature = "tsify", tsify(optional))]
                 pub underline_style: Option<UnderlineStyle>,
-                #[tsify(optional)]
+                #[cfg_attr(feature = "tsify", tsify(optional))]
                 pub underline_color: Option<String>,
-                #[tsify(optional)]
+                #[cfg_attr(feature = "tsify", tsify(optional))]
                 pub strike: Option<bool>,
-                #[tsify(optional)]
+                #[cfg_attr(feature = "tsify", tsify(optional))]
                 pub script: Option<TextScript>,
-                #[tsify(optional)]
+                #[cfg_attr(feature = "tsify", tsify(optional))]
                 pub font: Option<String>,
-                #[tsify(optional)]
+                #[cfg_attr(feature = "tsify", tsify(optional))]
                 pub size: Option<f64>,
-                #[tsify(optional)]
+                #[cfg_attr(feature = "tsify", tsify(optional))]
                 pub color: Option<String>,
-                #[tsify(optional)]
+                #[cfg_attr(feature = "tsify", tsify(optional))]
                 pub highlight: Option<String>,
-                #[tsify(optional)]
+                #[cfg_attr(feature = "tsify", tsify(optional))]
                 pub link: Option<String>,
             }
 
-            #[derive(Tsify)]
+            /// A paragraph of a document: its ID, its style, its text in runs, and what it sets
+            /// apart from its style (what is left out is its style's).
+            #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+            #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+            #[cfg_attr(feature = "schema", schemars(deny_unknown_fields))]
             #[serde(rename_all = "camelCase")]
             pub struct Paragraph {
                 pub id: String,
                 pub style: String,
                 #[serde(default)]
                 pub runs: Vec<Run>,
-                #[tsify(optional)]
+                #[cfg_attr(feature = "tsify", tsify(optional))]
                 pub label: Option<String>,
                 $($(#[doc = $doc])*
-                #[tsify(optional)]
+                #[cfg_attr(feature = "tsify", tsify(optional))]
                 pub $field: Option<$ty>,)*
             }
 
+            #[cfg(feature = "tsify")]
             pub(super) fn _keep() {}
+        }
+
+        #[cfg(feature = "schema")]
+        impl schemars::JsonSchema for Marks {
+            fn schema_name() -> Cow<'static, str> {
+                ts_wire::Marks::schema_name()
+            }
+
+            // The wire type's own, so the two are one definition.
+            fn schema_id() -> Cow<'static, str> {
+                ts_wire::Marks::schema_id()
+            }
+
+            fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+                ts_wire::Marks::json_schema(generator)
+            }
+        }
+
+        #[cfg(feature = "schema")]
+        impl schemars::JsonSchema for Paragraph {
+            fn schema_name() -> Cow<'static, str> {
+                ts_wire::Paragraph::schema_name()
+            }
+
+            // The wire type's own, so the two are one definition.
+            fn schema_id() -> Cow<'static, str> {
+                ts_wire::Paragraph::schema_id()
+            }
+
+            fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+                ts_wire::Paragraph::json_schema(generator)
+            }
         }
 
         // Keep `mod ts_wire`'s CGU linked into `usual-wasm` so `wasm-bindgen` always emits
@@ -1903,6 +1965,7 @@ paragraph! {
 /// The properties explicitly set by one named Word style. References use stable style keys.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct NamedStyle {
     pub name: String,
@@ -2010,6 +2073,7 @@ pub struct DocStyle {
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum SectionStart {
     NextPage,
@@ -2020,6 +2084,7 @@ pub enum SectionStart {
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum PageNumberFormat {
     Decimal,
@@ -2031,6 +2096,7 @@ pub enum PageNumberFormat {
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum MarginVariant {
     Default,
@@ -2040,6 +2106,7 @@ pub enum MarginVariant {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct MarginStory {
     pub id: String,
@@ -2050,6 +2117,7 @@ pub struct MarginStory {
 
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct SectionOptions {
     #[serde(default, skip_serializing_if = "Option::is_none")]

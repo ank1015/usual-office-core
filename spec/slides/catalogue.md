@@ -224,7 +224,7 @@ Then agents can invent effects while the slides stay ordinary and editable.
    inheritance, and DrawingML properties as PowerPoint defines them. Turning those into HTML
    frames and back would lose things on every round trip. The engine still follows the others:
    JSON native format (`usual-office/slides` v1), operations with exact reverses, assets by hash,
-   comments, versions, a published operation schema like `sheet-op.schema.json`.
+   comments, versions, a published operation schema like `contracts/ops/sheets.op.schema.json`.
 2. **A new tab kind and part.** `TabKind::Slides` and `Part::Slides { tab, ifRevision }` in
    `crates/book`, decision 0039. The hosted product needs a transform mover for the new part.
 3. **One drawing path.** The engine resolves inheritance and lays out each slide into a display
