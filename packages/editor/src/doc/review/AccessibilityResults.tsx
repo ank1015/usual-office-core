@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useDocView, useDocState } from '../docState.ts';
 import { stylesByName } from '../model.ts';
 import { accessibilityIssues, type Finding } from './accessibility.ts';
+import { textLocked } from './actions.ts';
 export default function AccessibilityPane() {
   const body = useDocView((v) => v.body),
     styles = useDocView((v) => v.styles);
@@ -72,7 +73,7 @@ function Issue({ issue }: { issue: Finding }) {
               )}
               <button
                 type="button"
-                disabled={mode === 'Viewing' || Boolean(action.field && !value.trim())}
+                disabled={textLocked(mode) || Boolean(action.field && !value.trim())}
                 onClick={() => {
                   const ops = action.ops(value.trim());
                   const insert = ops.find((op) => op.type === 'insertText');

@@ -65,7 +65,12 @@ one with that name and nothing else in it removes the feature.
 `<WorkbookEditor chrome={…} mode={…} />` and the embed's `chrome` and `mode` options:
 
 - `chrome`: `{ header?, ribbon?: 'full' | 'collapsed' | 'none', tabBar?, fileMenu?, statusBar? }`. Every part is shown unless it is turned off.
-- `mode`: `'edit' | 'suggest' | 'comment' | 'view'`.
+- `mode`: `'edit' | 'suggest' | 'comment' | 'view'`: what the person may do, and so which
+  modes they may choose. `'edit'` allows every mode. `'suggest'` allows a document's Reviewing
+  (and a canvas's comments). `'comment'` makes the content read-only and lets the person add,
+  reply to, resolve and delete comments: a document's Commenting and a canvas's comment mode
+  (a sheet and a presentation are viewed). `'view'` changes nothing. Where a host replaces the
+  built-in comments (`usual-office.comments`), `'comment'` views.
 
 ## CSS variables
 

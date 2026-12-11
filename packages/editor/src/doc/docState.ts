@@ -138,10 +138,11 @@ const DEFAULTS: DocView = {
 export type DocMode = (typeof modes)[number];
 
 /** The modes a person may choose where the host allows `mode` (`WorkbookEditor`'s). */
-export function modesFor(mode: EditorMode): readonly DocMode[] {
-  if (mode === 'edit') return modes;
+export function modesFor(mode: EditorMode, comments = true): readonly DocMode[] {
+  if (mode === 'edit') return ['Editing', 'Reviewing', 'Viewing'];
   if (mode === 'suggest') return ['Reviewing', 'Viewing'];
-  // A document has no mode for comments alone yet: commenting hosts view.
+  // Commenting is the built-in comments' (extensions/builtIns.ts): without them, only viewing.
+  if (mode === 'comment' && comments) return ['Commenting', 'Viewing'];
   return ['Viewing'];
 }
 
@@ -153,7 +154,7 @@ export class DocState {
   }
 
   #view = DEFAULTS;
-  #allowed: readonly DocMode[] = modes;
+  #allowed: readonly DocMode[] = modesFor('edit');
   readonly #listeners = new Set<() => void>();
 
   /** The modes the host allows; the view leaves any other for the first of them. */

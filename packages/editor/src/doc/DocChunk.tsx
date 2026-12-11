@@ -41,11 +41,12 @@ import type { TabFile as FileRecord, TabFile as StoredDocument } from '../workbo
 import { renameWorkbook } from '../workbook/tabOps.ts';
 import { paragraphOf } from './changes/history.ts';
 import { docStateOf, modesFor, useDocView } from './docState.ts';
+import { onlyComments, textLocked } from './review/actions.ts';
 import { DocTabBody, DocTabRibbon, DocTabStatus } from './DocTab.tsx';
 import { DocumentBook } from './DocumentBook.ts';
 import { findOf } from './findState.ts';
 import { selectBand } from './table/commands.ts';
-import { extensionsOf } from '../extensions/registry.ts';
+import { extensionsOf, isBuiltIn } from '../extensions/registry.ts';
 import { typeText } from './edits.ts';
 import { insertEdit, insertionMarks } from './insert/insertEdit.ts';
 
@@ -128,13 +129,17 @@ export const DocumentSession = memo(function DocumentSession({
   const instance = useEditorInstance();
   // The host's `mode` bounds the modes the person may choose.
   const hostMode = useEditorHost().mode;
-  useLayoutEffect(() => docStateOf(instance).allow(modesFor(hostMode)), [instance, hostMode]);
+  useLayoutEffect(
+    () =>
+      docStateOf(instance).allow(modesFor(hostMode, isBuiltIn(instance, 'usual-office.comments'))),
+    [instance, hostMode],
+  );
   // Extensions type into the document shown (`ExtensionContext.insertText`).
   useLayoutEffect(() => {
     const registry = extensionsOf(instance);
     const docState = docStateOf(instance);
     const insert = (text: string) =>
-      docState.view().mode !== 'Viewing' &&
+      !textLocked(docState.view().mode) &&
       insertEdit(
         (index, _documentId, at) => typeText(index, at, text, insertionMarks(index, at, docState)),
         docState,
@@ -221,7 +226,7 @@ export const DocumentSession = memo(function DocumentSession({
   const mode = useDocView((v) => v.mode);
   // Leaving Viewing keeps what it showed: the next edit is made over it.
   useLayoutEffect(() => {
-    if (mode !== 'Viewing') book.commitShown();
+    if (!textLocked(mode)) book.commitShown();
   }, [book, mode]);
   const route = useRoute();
   const at = route.page === 'doc' && route.id === file.id ? route.at : undefined;
@@ -257,19 +262,26 @@ export const DocumentSession = memo(function DocumentSession({
     (input, options) => options?.automatic === true && changingApply(input, options),
     [changingApply],
   );
+  // Commenting changes comments and nothing else.
+  const commentingApply = useCallback<typeof changing.apply>(
+    (input, options) =>
+      (options?.automatic === true || onlyComments(Array.isArray(input) ? input : [input])) &&
+      changingApply(input, options),
+    [changingApply],
+  );
   const editor = useMemo<Editor>(
     () =>
-      mode === 'Viewing'
+      textLocked(mode)
         ? {
             ...changing,
-            apply: viewingApply,
+            apply: mode === 'Commenting' ? commentingApply : viewingApply,
             undo: noop,
             redo: noop,
             canUndo: false,
             canRedo: false,
           }
         : changing,
-    [mode, changing, viewingApply],
+    [mode, changing, viewingApply, commentingApply],
   );
   const versionRef = useRef(editor.version);
   useLayoutEffect(() => {
@@ -410,7 +422,7 @@ export const DocumentSession = memo(function DocumentSession({
       },
       current: () => model.toJson(),
       saveNow: () => {
-        if (modeRef.current === 'Viewing') return;
+        if (textLocked(modeRef.current)) return;
         titleRef.current?.blur();
         void book.flush().then(
           () => showToast('Saved', instance),

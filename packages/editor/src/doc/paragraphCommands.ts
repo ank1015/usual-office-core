@@ -9,12 +9,13 @@ import type {
 import { blockInsertion } from './table/blocks.ts';
 import { currentDocState, type DocState } from './docState.ts';
 import { listDefinition, type ListPreset } from './lists.ts';
+import { textLocked } from './review/actions.ts';
 
 export function paragraphTarget(docState: DocState = currentDocState()) {
   const { finder, mode } = docState.view();
   const index = finder?.current(),
     selection = finder?.selection();
-  if (!index || !selection || !finder || mode === 'Viewing') return;
+  if (!index || !selection || !finder || textLocked(mode)) return;
   const { start, end } = index.ordered(selection);
   const paragraphs = index.between(start, end);
   const first = paragraphs[0];

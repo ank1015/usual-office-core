@@ -11,6 +11,7 @@ import { useLatest } from '../sheet/useLatest.ts';
 import { useEditorInstance } from '../host.tsx';
 import { canUndoAdded, undoAdded } from '../workbook/tabOps.ts';
 import { EditorPosition } from './editorPosition.ts';
+import { textLocked } from '../doc/review/actions.ts';
 export type TravelPosition = DocSelection & { marks?: MarkChanges | undefined };
 type TravelSelection = { from: TravelPosition; to: TravelPosition };
 type Step = {
@@ -89,7 +90,7 @@ export function useEditorState(
           const reverse = book.apply(ops);
           if (reverse.length) {
             latestOnChange()(
-              docState.view().mode === 'Viewing' ? undefined : 'Update links',
+              textLocked(docState.view().mode) ? undefined : 'Update links',
               Date.now(),
               ops,
               reverse,

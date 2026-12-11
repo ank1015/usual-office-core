@@ -86,6 +86,72 @@ test('a host that lets people view keeps the document as it is', async ({ page }
   await expect(page.getByRole('menuitemradio', { name: /^(Editing|Reviewing)/ })).toHaveCount(0);
 });
 
+test('a host that lets people comment keeps the text and takes their comments', async ({
+  page,
+}) => {
+  const book = await newWorkbook(page);
+  await page.goto(`/harness/embed.html?book=${book}`);
+  await document(page).click();
+  await page.keyboard.insertText('Kept words');
+  await expect(document(page).getByRole('paragraph')).toHaveText(['Kept words']);
+
+  await page.goto(`/harness/embed.html?book=${book}&mode=comment`);
+  const text = document(page).getByRole('paragraph');
+  await expect(text).toHaveText(['Kept words']);
+  // The text is as it was, whatever is typed, pasted or formatted.
+  await document(page).click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText('Changed');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('ControlOrMeta+b');
+  await page.keyboard.press('ControlOrMeta+x');
+  await expect(text).toHaveText(['Kept words']);
+  await expect(document(page).locator('strong, b')).toHaveCount(0);
+  // Commenting and Viewing are the modes offered.
+  await page.getByRole('tab', { name: 'Review', exact: true }).click();
+  await page.getByRole('button', { name: 'Commenting', exact: true }).click();
+  await expect(page.getByRole('menuitemradio', { name: /^Commenting/ })).toBeVisible();
+  await expect(page.getByRole('menuitemradio', { name: /^Viewing/ })).toBeVisible();
+  await expect(page.getByRole('menuitemradio', { name: /^(Editing|Reviewing)/ })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  // A comment on the word at the caret, from the keys.
+  await text.getByText('Kept words').click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('ControlOrMeta+Alt+m');
+  const card = page.getByRole('dialog', { name: 'Comment' });
+  await card.getByRole('textbox', { name: 'Comment' }).fill('Which words?');
+  await card.getByRole('button', { name: 'Comment', exact: true }).click();
+  await expect(card).toContainText('Which words?');
+  // Replied to and resolved in the pane.
+  await page.getByRole('button', { name: 'Show Comments', exact: true }).click();
+  const threads = page.getByRole('list', { name: 'Comment threads' });
+  await expect(threads).toContainText('words');
+  await threads.getByRole('textbox', { name: 'Reply' }).fill('These');
+  await threads.getByRole('button', { name: 'Reply', exact: true }).click();
+  await expect(threads).toContainText('These');
+  await threads.getByRole('button', { name: 'Resolve thread' }).click();
+  await expect(threads.getByRole('button', { name: 'Reopen' })).toBeVisible();
+  // The right-click menu offers a comment and no change to the text.
+  await text.getByText('Kept words').click({ button: 'right' });
+  await expect(page.getByRole('menuitem', { name: 'New Comment', exact: true })).toBeEnabled();
+  await expect(page.getByRole('menuitem', { name: 'Cut', exact: true })).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(text).toHaveText(['Kept words']);
+  await expect(page.getByRole('status').filter({ hasText: 'Saved to this device' })).toBeVisible();
+
+  // Kept: a viewer sees the thread, and can neither reopen nor add one.
+  await page.goto(`/harness/embed.html?book=${book}&mode=view`);
+  await expect(text).toHaveText(['Kept words']);
+  await page.getByRole('tab', { name: 'Review', exact: true }).click();
+  await page.getByRole('button', { name: 'Show Comments', exact: true }).click();
+  await expect(threads).toContainText('Which words?');
+  await expect(threads.getByRole('button', { name: 'Reopen' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'New Comment', exact: true })).toBeDisabled();
+});
+
 test('a host that lets people view keeps a sheet and a presentation as they are', async ({
   page,
 }) => {

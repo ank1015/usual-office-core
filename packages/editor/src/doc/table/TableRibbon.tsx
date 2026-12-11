@@ -24,6 +24,7 @@ import {
 } from './commands.ts';
 import { showTableDialog } from './TableDialogs.tsx';
 import { borders, setBorders, styleOptions } from './borders.ts';
+import { textLocked } from '../review/actions.ts';
 
 const BORDER_ICONS: Record<(typeof borders)[number], string> = {
   'All Borders': 'border-all',
@@ -171,7 +172,7 @@ export function TableDesign() {
           looks={looks}
           current={linked.style ?? 'Table Grid'}
           choose={(style) => {
-            if (editorMode !== 'Viewing') set(style, linked.look);
+            if (!textLocked(editorMode)) set(style, linked.look);
           }}
         />
         <Group name="Formatting">
@@ -182,7 +183,7 @@ export function TableDesign() {
               styleOptions.map(([label, bit]) => ({
                 label,
                 checked: !!((linked.look ?? 0x420) & bit) !== bit >= 512,
-                disabled: editorMode === 'Viewing',
+                disabled: textLocked(editorMode),
                 run: () => set(linked.style, (linked.look ?? 0x420) ^ bit),
               }))
             }

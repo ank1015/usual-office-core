@@ -117,7 +117,7 @@ function ActiveThread({ thread }: { thread: DocThread }) {
 }
 
 export function DocumentComments() {
-  const { index, threads, thread, viewing } = useReview();
+  const { index, threads, thread, view } = useReview();
   const rows = threads.map((item) => ({
     ...item,
     excerpt: item.deleted
@@ -127,7 +127,8 @@ export function DocumentComments() {
           .map((p) => textOf(p.paragraph).slice(p.from, p.to))
           .join(' '),
   }));
-  return <CommentsPaneBody threads={rows} active={thread?.id} viewing={viewing} />;
+  // Viewing only: Commenting adds comments.
+  return <CommentsPaneBody threads={rows} active={thread?.id} viewing={view.mode === 'Viewing'} />;
 }
 
 const CommentsPaneBody = memo(

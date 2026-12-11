@@ -13,6 +13,7 @@ import {
 } from '../docState.ts';
 import { allParagraphs } from '../parts/indexes.ts';
 import { revisions, docThreads, selectedRange } from './ranges.ts';
+import { textLocked } from './actions.ts';
 
 type ReviewView = Pick<
   DocView,
@@ -99,7 +100,8 @@ function reviewOf(
   const thread =
     threads.find((t) => t.id === view.activeThread) ??
     selectedRange(index, threads, view.selection);
-  const viewing = view.mode === 'Viewing';
+  // Deciding a suggestion changes the text: not while it is read-only.
+  const viewing = textLocked(view.mode);
   function decide(accept: boolean, ids?: string[], nextId?: string, shownOnly = false) {
     if (viewing) return;
     const op: Op = {

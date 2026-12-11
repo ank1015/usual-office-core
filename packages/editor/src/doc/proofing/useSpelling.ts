@@ -6,6 +6,7 @@ import { piecesById, rangeOf } from '../dom.ts';
 import { showHighlight } from '../highlights.ts';
 import { type DocState, useDocView, useDocState } from '../docState.ts';
 import { caretAt, textOf, type Place } from '../model.ts';
+import { textLocked } from '../review/actions.ts';
 type SpellingWord = Place & { word: string };
 type Dictionary = Awaited<ReturnType<typeof loadDictionary>>;
 type MarkedWord = ReturnType<Dictionary['markedWords']>[number];
@@ -162,7 +163,7 @@ function spellingEntries(
   accept: (issue: SpellingWord, persist: boolean) => void,
   alternatives: string[],
 ): MenuEntry[] {
-  if (docState.view().mode === 'Viewing') return [];
+  if (textLocked(docState.view().mode)) return [];
   return [
     { type: 'heading', label: 'Spelling' },
     ...alternatives.map((label) => ({

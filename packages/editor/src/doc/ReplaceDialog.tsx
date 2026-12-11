@@ -14,6 +14,7 @@ import { findOf, type Finding, useFind, useFinding } from './findState.ts';
 import { currentEditor, type EditorInstance } from '../host.tsx';
 import { caretAt, runsIn } from './model.ts';
 import { moveSelection } from './places.ts';
+import { textLocked } from './review/actions.ts';
 
 const NOT_FOUND = "We couldn't find what you were looking for.";
 
@@ -51,7 +52,7 @@ function ReplaceDialog({ close }: { close: () => void }) {
   const finding = useFinding();
   const { query, replacement, matchCase, wholeWord } = useFind();
   const [message, setMessage] = useState('');
-  const viewing = useDocView().mode === 'Viewing';
+  const viewing = textLocked(useDocView().mode);
   const none = query === '';
 
   // However it is closed, or replaced by another dialog, its matches are no longer shown.
