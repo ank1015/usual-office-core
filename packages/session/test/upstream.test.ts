@@ -3,36 +3,31 @@
 // what one device commits there, the other opens and follows, and each opens the room's copy
 // again from its own storage.
 
-import { afterAll, afterEach, expect, test, vi } from 'vitest';
+import { afterEach, expect, test } from 'vitest';
 
 import type { CachingBackend } from '@usual-office/core/backend';
 import { Document } from '@usual-office/core';
 
 import { withLocalCache } from '../src/cache.ts';
+import { indexedDbBackend, type IndexedDbBackend } from '../src/indexeddb/backend.ts';
 import { memoryBackend } from '../src/memory.ts';
 import { openWorkbook, type Session } from '../src/session.ts';
 import { installFakeIndexedDb, resetFakeIndexedDb } from './fakeIndexedDb.ts';
 
-afterEach(resetFakeIndexedDb);
-
-/** Each device's way to close its connection. */
-const closers: (() => void)[] = [];
-// The devices' module graphs are let go, so later test files import the page's own again.
-afterAll(() => {
-  for (const close of closers) close();
-  vi.resetModules();
+/** The devices made, closed after each test. */
+const devices: IndexedDbBackend[] = [];
+afterEach(() => {
+  for (const backend of devices.splice(0)) backend.close();
+  resetFakeIndexedDb();
 });
 
-/** A device: its own database, in a module graph of its own, as a page of its own would be. */
-async function device(name: string): Promise<CachingBackend> {
+/** A device: an IndexedDB of its own, and its database in it. */
+function device(name: string): CachingBackend {
   installFakeIndexedDb();
   const factory = globalThis.indexedDB;
-  vi.resetModules();
-  const core = await import('@usual-office/core');
-  await core.load({ engines: [...core.ENGINES] });
-  const { indexedDbBackend } = await import('../src/indexeddb/backend.ts');
-  closers.push((await import('../src/indexeddb/db.ts')).resetDbForTests);
-  return indexedDbBackend({ name, indexedDB: () => factory });
+  const backend = indexedDbBackend({ name, indexedDB: () => factory });
+  devices.push(backend);
+  return backend;
 }
 
 const ana = { id: 'u1', kind: 'person', name: 'Ana' } as const;
@@ -52,7 +47,7 @@ const paragraphs = (s: Session) =>
 
 test('[CHANGE-BACKEND-003] a workbook follows a log elsewhere: a new device opens it, and each follows the other', async () => {
   const room = memoryBackend();
-  const localA = await device('device-a');
+  const localA = device('device-a');
   const a = withLocalCache(room, localA);
 
   // A workbook made on this device starts the room's log when it opens.
@@ -75,7 +70,7 @@ test('[CHANGE-BACKEND-003] a workbook follows a log elsewhere: a new device open
   expect(await room.open('w1').changesAfter(0)).toHaveLength(1);
 
   // Another device has none of it: it opens the workbook from the room.
-  const localB = await device('device-b');
+  const localB = device('device-b');
   const b = withLocalCache(room, localB);
   const onB = await openWorkbook({ backend: b, id: 'w1', author: ben });
   expect(paragraphs(onB)).toEqual(['Hello']);

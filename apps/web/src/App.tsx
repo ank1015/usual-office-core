@@ -1,6 +1,7 @@
 import {
   lazy,
   Suspense,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -18,7 +19,7 @@ import {
 } from '@usual-office/editor';
 import { HomeShellSkeleton } from '@usual-office/editor';
 import { openWorkbook, type Session } from '@usual-office/session';
-import { isUpgradeBlocked, pageKeep, subscribeToUpgrade } from '@usual-office/session/indexeddb';
+import { pageKeep } from '@usual-office/session/indexeddb';
 
 import { deviceAuthor } from './author.ts';
 import { navigate, useRoute } from './route.ts';
@@ -42,7 +43,12 @@ export function App(options: StartOptions) {
   const route = useRoute();
   // Opened again (a new key) when the log folded away what the copy had not followed.
   const [opened, setOpened] = useState(0);
-  const blocked = useSyncExternalStore(subscribeToUpgrade, isUpgradeBlocked);
+  const { backend } = options;
+  const watchUpgrade = useCallback(
+    (listener: () => void) => backend.onUpgradeBlocked?.(listener) ?? (() => undefined),
+    [backend],
+  );
+  const blocked = useSyncExternalStore(watchUpgrade, () => backend.upgradeBlocked ?? false);
   return (
     <>
       {blocked && (
@@ -54,7 +60,7 @@ export function App(options: StartOptions) {
       {route.page === 'workspace' ? (
         <Suspense fallback={<HomeShellSkeleton />}>
           <Workspace
-            backend={options.backend}
+            backend={backend}
             author={deviceAuthor()}
             blocked={blocked}
             open={open}

@@ -21,7 +21,11 @@ decision 0042). It depends on `@usual-office/core` only.
   `memoryKeep()` for tests); the browser's is `pageKeep()` (`src/indexeddb/pageKeep.ts`), in
   `localStorage` under the page's Web Lock. The host gives it to `openWorkbook({ keep })`.
 - `src/indexeddb/` is the only code that touches IndexedDB; the app may not (boundaries.json).
-  The database name is the host's (`indexedDbBackend({ name })`); keep the storage versioned,
-  with a tested upgrade from every shipped version (`src/indexeddb/db.ts`, v3; the upgrade from
-  v2 is tested in `test/indexeddb.test.ts`). No asset bytes are kept in memory outside a
-  session's `AssetStore`: a log reads and writes them in IndexedDB.
+  The database name is the host's (`indexedDbBackend({ name, indexedDB })`). The module keeps
+  no state: each backend's `Database` (`src/indexeddb/db.ts`) holds its connection, its upgrade
+  state (`upgradeBlocked`, `onUpgradeBlocked`), its logs' followers and list watchers, and the
+  channels to other pages, named after it; `close()` lets them go. Pass it to what reads or
+  writes the database. Keep the storage versioned, with a tested upgrade from every shipped
+  version (`src/indexeddb/db.ts`, v3; the upgrade from v2 is tested in `test/indexeddb.test.ts`).
+  No asset bytes are kept in memory outside a session's `AssetStore`: a log reads and writes them
+  in IndexedDB.
