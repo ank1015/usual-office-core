@@ -4,6 +4,8 @@
 
 import { createContext, useContext, useMemo, type RefObject } from 'react';
 
+import type { Session } from '@usual-office/session';
+
 import { hrefOf, type Route } from './route.ts';
 import { isEventIn, portalRoot } from './shadow.ts';
 
@@ -81,6 +83,8 @@ export type EditorHost = {
   root: RefObject<HTMLElement | null>;
   /** This editor's own values (`instanceOf`): what would otherwise be a module's singleton. */
   instances: Map<object, unknown>;
+  /** The open workbook the editor shows and edits (decision 0046). */
+  session: Session;
   /** Says which kind of tab the editor shows, so its root takes that kind's accent tokens
    * (`data-editor` and `sheet-active`, ui/tokens.css). */
   showKind: (kind: EditorKind | undefined) => void;
@@ -192,7 +196,10 @@ export function useInstance<T>(key: object, make: () => T): T {
 
 /** What makes one editor itself: its root element and its own values (`instanceOf`). Stable for
  * as long as the editor is shown, where its host changes with its route. */
-export type EditorInstance = Pick<EditorHost, 'root' | 'instances'>;
+export type EditorInstance = Pick<EditorHost, 'root' | 'instances'> & {
+  /** The editor's open workbook; none for parts used outside any editor. */
+  session?: Session;
+};
 
 /**
  * The instance of parts used outside any editor (a harness's dialog host or toasts): they share
@@ -203,9 +210,25 @@ export const OUTSIDE: EditorInstance = { root: { current: null }, instances: new
 /** This editor's instance, or `OUTSIDE` for a part used on its own. The same object for as long
  * as the editor is shown, where its host is a new one when its route changes. */
 export function useEditorInstance(): EditorInstance {
-  const host = useContext(HostContext) ?? OUTSIDE;
-  const { root, instances } = host;
-  return useMemo(() => ({ root, instances }), [root, instances]);
+  const host = useContext(HostContext);
+  const { root, instances } = host ?? OUTSIDE;
+  const session = host?.session;
+  return useMemo(
+    () => ({ root, instances, ...(session && { session }) }),
+    [root, instances, session],
+  );
+}
+
+/** This editor's open workbook. Throws outside an editor. */
+export function useSession(): Session {
+  return useEditorHost().session;
+}
+
+/** An editor's open workbook, from its instance (code outside React). Throws for `OUTSIDE`. */
+export function sessionOf(editor: EditorInstance | undefined = currentEditor()): Session {
+  const session = editor.session;
+  if (!session) throw new Error('This part is used outside an editor: it has no workbook.');
+  return session;
 }
 
 /** This editor's own value for `key` (`instanceOf`), or the one `OUTSIDE` shares. */
