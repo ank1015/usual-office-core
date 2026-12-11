@@ -71,6 +71,7 @@ export default defineConfig({
         'canvas-runtime': 'harness/canvas-runtime.html',
         'canvas-panels': 'harness/canvas-panels.html',
         'two-editors': 'harness/two-editors.html',
+        embed: 'harness/embed.html',
       },
     },
   },
