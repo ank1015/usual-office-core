@@ -6,6 +6,7 @@ import type { Point, ToSheet } from '../insert/geometry.ts';
 import { normalizedPoints, strokeBounds } from './InkStroke.tsx';
 import { selectTool, useInkTools } from './tools.ts';
 import { inEditor, surfaceOf } from '../../scope.ts';
+import { elementsAt } from '../../../shadow.ts';
 
 type Gesture = {
   pointer: number;
@@ -14,12 +15,12 @@ type Gesture = {
   erased: Map<string, HTMLElement>;
 };
 
-function eraseBetween(a: Point, b: Point, erased: Gesture['erased']) {
+function eraseBetween(layer: Element, a: Point, b: Point, erased: Gesture['erased']) {
   const count = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 3));
   for (let i = 1; i <= count; i++) {
     const x = a.x + ((b.x - a.x) * i) / count,
       y = a.y + ((b.y - a.y) * i) / count;
-    for (const el of document.elementsFromPoint(x, y)) {
+    for (const el of elementsAt(layer, x, y)) {
       if (!el.hasAttribute('data-ink-hit')) continue;
       const frame = el.closest<HTMLElement>('[data-drawing-id]');
       const id = frame?.dataset.drawingId;
@@ -79,7 +80,7 @@ export function InkLayer({
     const events = e.nativeEvent.getCoalescedEvents?.() ?? [];
     for (const event of [...events, e.nativeEvent]) {
       const client = { x: event.clientX, y: event.clientY };
-      if (tool === 'eraser') eraseBetween(g.lastClient, client, g.erased);
+      if (tool === 'eraser') eraseBetween(e.currentTarget, g.lastClient, client, g.erased);
       else {
         const p = toSheet(client.x, client.y);
         const last = g.points.at(-1);

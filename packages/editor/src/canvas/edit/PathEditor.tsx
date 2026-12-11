@@ -30,6 +30,7 @@ import {
   type Subpath,
 } from './svgPath.ts';
 import { inEditorOf } from '../inEditor.ts';
+import { isEventIn } from '../../shadow.ts';
 
 type Tool = NonNullable<EditState['tool']>;
 
@@ -201,7 +202,7 @@ export function PathEditor({
     };
     // A press outside the stage (the panels) leaves too; the stage's own presses pick.
     const outside = (e: PointerEvent) => {
-      if (edit.stage.element?.contains(e.target as Node)) return;
+      if (isEventIn(edit.stage.element, e)) return;
       leave();
       if (edit.state.tool?.element === tool.element) edit.set({ tool: null });
     };

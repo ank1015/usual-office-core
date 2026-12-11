@@ -8,6 +8,7 @@ import { closePanel, findIsBuiltIn, openPanel, panelOfKeys, usePanel } from './p
 import { useBuiltIn } from '../extensions/registry.ts';
 import { inEditor, useSheetScope } from './scope.ts';
 import { FunctionPicker } from './ribbon/FormulasRibbon.tsx';
+import { eventTarget } from '../shadow.ts';
 
 const LazyFindReplaceDialog = lazy(() =>
   import('./find/FindReplaceDialog.tsx').then((m) => ({ default: m.FindReplaceDialog })),
@@ -38,7 +39,7 @@ export function SheetPanels() {
     // (the find box, the file name), where the browser would find or print the page itself.
     const onKey = (e: KeyboardEvent) => {
       // In the cells, their shortcuts decide (Ctrl+F does nothing while a cell is edited).
-      if (e.defaultPrevented || e.target === store?.get().cellInput.current) return;
+      if (e.defaultPrevented || eventTarget(e) === store?.get().cellInput.current) return;
       // Another editor's keys are its own.
       if (!inEditor(scope, e)) return;
       const found = panelOfKeys(e);

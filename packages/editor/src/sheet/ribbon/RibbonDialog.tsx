@@ -5,6 +5,7 @@ import { type FormEvent, type ReactNode, useLayoutEffect, useRef, useState } fro
 import { Icon } from '../../editor/ribbon/Icon.tsx';
 import { isDialogBackdrop, trapDialogTab, useDialogDrag } from '../../ui/dialogBehavior.ts';
 import { useEditor } from '../editor.tsx';
+import { deepActiveElement } from '../../shadow.ts';
 
 /**
  * Excel's dialog: a centred modal card over a dimmed page, its title in green, ✕ at its top
@@ -64,7 +65,7 @@ export function RibbonDialog({
       // Chromium can restore the input as active when a modal is removed without
       // restoring its editing focus. Keep any focus a command gave to another control.
       queueMicrotask(() => {
-        if (input && document.activeElement === input) {
+        if (input && deepActiveElement() === input) {
           input.blur();
           input.focus({ preventScroll: true });
         }

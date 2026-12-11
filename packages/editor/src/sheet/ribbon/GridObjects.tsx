@@ -26,6 +26,7 @@ import { SlicerPanel } from './insert/SlicerPanel.tsx';
 import './insert/insert.css';
 import { closePane, usePaneId } from './hosts.tsx';
 import { inEditor } from '../scope.ts';
+import { eventElement } from '../../shadow.ts';
 
 export { Picture } from './insert/Picture.tsx';
 
@@ -137,10 +138,9 @@ export function GridObjects({
     if (selected === undefined && pivot === undefined) return;
     const onPress = (e: PointerEvent) => {
       // A press in another editor leaves this one's objects selected.
-      if (!(e.target instanceof Element) || !inEditor(editor.scope, e)) return;
-      if (
-        e.target.closest(`[${OBJECT_UI}], [popover], .x-pane, dialog, .x-ribbon-area, .x-name-box`)
-      )
+      const target = eventElement(e);
+      if (!target || !inEditor(editor.scope, e)) return;
+      if (target.closest(`[${OBJECT_UI}], [popover], .x-pane, dialog, .x-ribbon-area, .x-name-box`))
         return;
       if (pivot !== undefined && paneId === PIVOT_PANE) closePane(editor.scope);
       leaveObjects(editor.scope);

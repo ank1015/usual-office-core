@@ -16,6 +16,13 @@
     editor may share (content-keyed caches, loaded modules, `document.fonts`); say so beside it.
   - Keyboard and page listeners act only on events inside `host.root`, and DOM lookups start
     from it.
+  - The editor may be in a shadow root (`<usual-office-workbook>`, `packages/embed`), where
+    the page's answers stop at the shadow host. Read the page through `src/shadow.ts`:
+    `selectionIn(node)` for the selection, `deepActiveElement()` for the focus, `eventTarget(e)`
+    / `eventElement(e)` / `isEventIn(node, e)` for a page listener's event, `elementAt`,
+    `caretAt` and `byId` for lookups, `listenInShadow` beside a page listener for `scroll`,
+    `pointerover` and `focusin`, and draw floating parts in `usePortalRoot()`, not
+    `document.body`.
   - Never read or write the page's URL or history. Go elsewhere with `navigate(route,
 { replace })`, read the place from `host.route`, and make links with `linkTo(host, address)`.
   - Open web links and print through `openLink(host, href)` and `print(host)`.

@@ -17,6 +17,7 @@ import { run } from '../commands.ts';
 import type { SlidesBook } from '../slidesBook.ts';
 import type { SlidesView } from '../view.ts';
 import { isEventFor } from '../../host.tsx';
+import { eventElement } from '../../shadow.ts';
 
 type Box = { x: number; y: number; width: number; height: number };
 
@@ -171,7 +172,7 @@ export function CropOverlay({
       leaveCrop(view);
     };
     const press = (e: globalThis.PointerEvent) => {
-      const el = e.target instanceof Element ? e.target : null;
+      const el = eventElement(e);
       if (el?.closest('.sl-crop') || el?.closest('[role="menu"], .x-ribbon-slot')) return;
       leaveCrop(view);
     };

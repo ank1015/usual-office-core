@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 
 import { useEditorInstance } from '../../../host.tsx';
 import { Dropdown, type MenuEntry, MenuEntries, useDropdown } from '../menu.tsx';
+import { eventElement, listenInShadow } from '../../../shadow.ts';
 
 export function useObjectMenu() {
   const state = useDropdown();
@@ -10,12 +11,14 @@ export function useObjectMenu() {
   useEffect(() => {
     if (!open) return;
     const dismiss = (event: Event) => {
-      if (event.target instanceof Element && event.target.closest('[popover]:popover-open')) return;
+      if (eventElement(event)?.closest('[popover]:popover-open')) return;
       ref.current?.hidePopover();
     };
     document.addEventListener('scroll', dismiss, true);
+    const unlisten = listenInShadow(ref.current, 'scroll', dismiss, true);
     window.addEventListener('resize', dismiss);
     return () => {
+      unlisten();
       document.removeEventListener('scroll', dismiss, true);
       window.removeEventListener('resize', dismiss);
     };

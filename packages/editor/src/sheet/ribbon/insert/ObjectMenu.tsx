@@ -5,6 +5,7 @@ import { type ReactNode, useRef } from 'react';
 import { createPortal } from 'react-dom';
 
 import { Apart } from '../../../editor/ribbon/insert/ObjectMenu.tsx';
+import { usePortalRoot } from '../../../host.tsx';
 import {
   Dropdown,
   type MenuEntry,
@@ -43,9 +44,10 @@ export function ObjectMenu({
   entries: () => MenuEntry[];
   toolbar?: ReactNode;
 }) {
+  const place = usePortalRoot();
   return (
     <Apart>
-      {createPortal(<span ref={menu.anchor} className="insert-menu-anchor" />, document.body)}
+      {createPortal(<span ref={menu.anchor} className="insert-menu-anchor" />, place)}
       <Dropdown
         state={menu.state}
         label={label}

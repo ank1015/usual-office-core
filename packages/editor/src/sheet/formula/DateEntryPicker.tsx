@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { Icon } from '../../editor/ribbon/Icon.tsx';
+import { isEventIn } from '../../shadow.ts';
 
 const fullDate = new Intl.DateTimeFormat('en-US', { dateStyle: 'full' });
 const monthName = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric' });
@@ -55,7 +56,7 @@ export function DateEntryPicker({
 
   useEffect(() => {
     const closeOutside = (event: PointerEvent) => {
-      if (event.target instanceof Node && !popupRef.current?.contains(event.target)) dismiss();
+      if (!isEventIn(popupRef.current, event)) dismiss();
     };
     document.addEventListener('pointerdown', closeOutside, true);
     return () => document.removeEventListener('pointerdown', closeOutside, true);

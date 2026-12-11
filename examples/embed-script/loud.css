@@ -1,0 +1,17 @@
+/* A page's broad rules (element.html?loud): in the page they style every button, paragraph and
+ * list, but the editor's shadow root keeps them out. */
+button {
+  color: red;
+  background: yellow;
+  border: 3px dashed red;
+}
+
+p,
+li {
+  margin: 40px;
+}
+
+[role='menu'],
+dialog {
+  border: 5px solid red;
+}

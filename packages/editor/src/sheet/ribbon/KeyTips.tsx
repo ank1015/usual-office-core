@@ -4,6 +4,7 @@ import { flushSync } from 'react-dom';
 import { allocateKeyTips, commandLetters, matchKeyTip, menuLetters } from './keyTipLetters.ts';
 import { IS_MAC } from '../../editor/ribbon/menu.tsx';
 import './keyTips.css';
+import { isEventIn, listenInShadow, treeOf } from '../../shadow.ts';
 
 type Level =
   { kind: 'root' } | { kind: 'tab' } | { kind: 'menu'; menu: HTMLElement; trigger: HTMLElement };
@@ -154,8 +155,7 @@ function useKeyTips(area: RefObject<HTMLDivElement | null>) {
     const sheet = ribbon.closest('.sheet-surface');
     // Keys pressed in another editor on the page are that editor's.
     const root = ribbon.closest('.uo-editor');
-    const elsewhere = (event: Event) =>
-      root !== null && !(event.target instanceof Node && root.contains(event.target));
+    const elsewhere = (event: Event) => root !== null && !isEventIn(root, event);
     let levels: Level[] = [];
     let prefix = '';
     let pending: 'alt' | 'chord' | undefined;
@@ -163,7 +163,7 @@ function useKeyTips(area: RefObject<HTMLDivElement | null>) {
     let frame: number | undefined;
     let targets: Target[] = [];
     const current = () => levels.at(-1);
-    const ready = () => !ribbon.closest('[inert]') && !document.querySelector('dialog:modal');
+    const ready = () => !ribbon.closest('[inert]') && !treeOf(ribbon).querySelector('dialog:modal');
 
     function draw() {
       const level = current();
@@ -311,7 +311,7 @@ function useKeyTips(area: RefObject<HTMLDivElement | null>) {
 
     function focus(event: FocusEvent) {
       if (changing || !current()) return;
-      if (!(event.target instanceof Node) || !ribbon.contains(event.target)) dismiss();
+      if (!isEventIn(ribbon, event)) dismiss();
     }
 
     function refresh() {
@@ -338,8 +338,11 @@ function useKeyTips(area: RefObject<HTMLDivElement | null>) {
     window.addEventListener('blur', dismiss);
     window.addEventListener('resize', refresh);
     window.addEventListener('scroll', refresh, true);
+    const unlisten = listenInShadow(ribbon, 'scroll', refresh, true);
     document.addEventListener('pointerdown', dismiss, true);
     document.addEventListener('focusin', focus, true);
+    // In a shadow root, the focus moving inside it is not the page's.
+    const unfocus = listenInShadow(ribbon, 'focusin', focus, true);
     document.addEventListener('visibilitychange', dismiss);
     return () => {
       changes.disconnect();
@@ -349,6 +352,8 @@ function useKeyTips(area: RefObject<HTMLDivElement | null>) {
       window.removeEventListener('blur', dismiss);
       window.removeEventListener('resize', refresh);
       window.removeEventListener('scroll', refresh, true);
+      unlisten();
+      unfocus();
       document.removeEventListener('pointerdown', dismiss, true);
       document.removeEventListener('focusin', focus, true);
       document.removeEventListener('visibilitychange', dismiss);

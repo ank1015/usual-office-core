@@ -6,7 +6,7 @@ import { createPortal, flushSync } from 'react-dom';
 
 import type { PrintMode } from './docState.ts';
 import { printDocument, printingEditor } from './print.ts';
-import { useEditorInstance } from '../host.tsx';
+import { useEditorInstance, usePortalRoot } from '../host.tsx';
 import { usePdfCapture, usePdfOpen } from '../file/pdfState.ts';
 import { pageStyles } from './DocPages.tsx';
 import { DocumentPaper } from './DocumentPaper.tsx';
@@ -72,8 +72,9 @@ function PrintPages({
   layout: PageLayout;
   page: DocPage;
 }) {
+  const place = usePortalRoot();
   useLayoutEffect(() => {
-    document
+    place
       .querySelectorAll<HTMLElement>('.doc-print-page')
       .forEach((el) => positionDrawings(el, index, 1));
   });
@@ -99,7 +100,7 @@ function PrintPages({
           <style>{`@page usual-document { size: ${page.width}pt ${page.height}pt; margin: 0; }`}</style>
           {paper}
         </section>,
-        document.body,
+        place,
       )}
       {mode && (
         <PrintPreview mode={mode} name={name} close={close} page={page}>

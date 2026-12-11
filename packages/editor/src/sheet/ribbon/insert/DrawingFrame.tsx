@@ -55,6 +55,7 @@ import { InkStroke } from '../draw/InkStroke.tsx';
 import { SHAPE_TEXT, ShapeSvg } from './ShapeSvg.tsx';
 import { Picture } from './Picture.tsx';
 import { spriteHref } from '../../../ui/assets.ts';
+import { selectionIn } from '../../../shadow.ts';
 
 /** A drawing over the cells, not in one. */
 export type Floating = Drawing & {
@@ -129,7 +130,7 @@ export function DrawingFrame({
       const range = document.createRange();
       range.selectNodeContents(el);
       range.collapse(false);
-      const chosen = getSelection();
+      const chosen = selectionIn(el);
       chosen?.removeAllRanges();
       chosen?.addRange(range);
     } else if (selectedId === drawing.id) frame.current?.focus({ preventScroll: true });

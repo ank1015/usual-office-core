@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import { printDocument } from '../../doc/print.ts';
+import { usePortalRoot } from '../../host.tsx';
 import type { SlidesBook } from '../slidesBook.ts';
 import type { Layout } from './pages.ts';
 import { PrintedSlide, printedPages, type PrintedPage } from './printed.tsx';
@@ -25,6 +26,7 @@ export function SlidesPrint({
   close: () => void;
 }) {
   const [pages, setPages] = useState<PrintedPage[]>();
+  const place = usePortalRoot();
   const done = useRef(close);
   useLayoutEffect(() => {
     done.current = close;
@@ -77,6 +79,6 @@ export function SlidesPrint({
         <PrintedSlide key={page.id} page={page} style={{ page: `uo-slides-${i}` }} />
       ))}
     </div>,
-    document.body,
+    place,
   );
 }

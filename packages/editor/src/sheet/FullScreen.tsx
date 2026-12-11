@@ -9,6 +9,7 @@ import { FocusExit } from '../editor/FocusExit.tsx';
 import { dismissible } from './clipboard.ts';
 import { useEditor } from './editor.tsx';
 import { inEditor, instanceIn, surfaceOf } from './scope.ts';
+import { eventTarget } from '../shadow.ts';
 
 /** Nothing, and draws nothing, outside Full Screen. */
 export function FullScreenExit() {
@@ -30,7 +31,7 @@ function Exit() {
         )
       )
         return;
-      const target = e.target;
+      const target = eventTarget(e);
       if (
         target instanceof HTMLElement &&
         target !== editor.cellInput.current &&

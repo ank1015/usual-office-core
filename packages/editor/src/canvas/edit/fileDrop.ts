@@ -13,6 +13,7 @@ import { frameAt } from '../stage/frames.ts';
 import { dropMedia, isVideoFile, pasteVideos } from './clipboard.ts';
 import { editOf, toLocal } from './controller.ts';
 import { inEditorOf } from '../inEditor.ts';
+import { eventElement } from '../../shadow.ts';
 
 const hasFiles = (e: DragEvent) => e.dataTransfer?.types.includes('Files') === true;
 
@@ -116,7 +117,7 @@ export function useFileDrop(session: CanvasSession): void {
     // picked or selected frame, as pictures paste.
     const paste = (e: ClipboardEvent) => {
       const files = Array.from(e.clipboardData?.files ?? []);
-      const target = e.target instanceof Element ? e.target : null;
+      const target = eventElement(e);
       if (session.viewing || files.length === 0 || !files.every(isVideoFile)) return;
       // A paste in another editor is that editor's.
       if (!inEditorOf(stage, e)) return;

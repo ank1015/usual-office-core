@@ -37,6 +37,7 @@ import { commentState, setCommentState, useCommentState } from './store.ts';
 import { Avatar, ThreadCard, postKey } from './ThreadCard.tsx';
 import './comments.css';
 import { isEventFor } from '../../host.tsx';
+import { eventElement } from '../../shadow.ts';
 
 /** The pin's size in screen px, at every zoom. */
 const PIN = 28;
@@ -155,7 +156,7 @@ export const CommentLayer = memo(function CommentLayer({ session }: SlotProps) {
     const onKey = (e: KeyboardEvent) => {
       // Another editor's Escape is its own.
       if (e.key !== 'Escape' || e.isComposing || !isEventFor(session.editor, e)) return;
-      const target = e.target instanceof Element ? e.target : null;
+      const target = eventElement(e);
       const ours =
         !!target && (!!card.current?.contains(target) || !!composerRef.current?.contains(target));
       if (
@@ -181,7 +182,7 @@ export const CommentLayer = memo(function CommentLayer({ session }: SlotProps) {
   useEffect(() => {
     if (!composing && open === undefined) return;
     const onDown = (e: PointerEvent) => {
-      const target = e.target instanceof Element ? e.target : null;
+      const target = eventElement(e);
       if (!target || target.closest('[role="menu"], .cm-pin')) return;
       if (composing && !composerRef.current?.contains(target) && empty) setComposer(undefined);
       if (open !== undefined && !card.current?.contains(target))

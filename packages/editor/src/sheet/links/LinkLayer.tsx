@@ -13,6 +13,7 @@ import { useCellAnchor } from './useCellAnchor.ts';
 import './links.css';
 import { inEditor } from '../scope.ts';
 import { BuiltIn } from '../../extensions/BuiltIn.tsx';
+import { eventElement } from '../../shadow.ts';
 
 const keepFocus = (e: { preventDefault: () => void }) => e.preventDefault();
 
@@ -115,7 +116,7 @@ function useOpenOnModClick() {
       const now = store?.get();
       // A cell of another editor's is not this one's to follow.
       if (!now || now.edit.get() !== undefined || !inEditor(now, e)) return;
-      const cell = e.target instanceof Element ? e.target.closest('.grid [role="gridcell"]') : null;
+      const cell = eventElement(e)?.closest('.grid [role="gridcell"]');
       const name = cell?.getAttribute('aria-label');
       if (name === null || name === undefined) return;
       const { row, col } = fromA1(name);

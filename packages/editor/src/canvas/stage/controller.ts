@@ -22,6 +22,7 @@ import {
 import type { Anchor } from './drawing.ts';
 import type { SnapLine } from './geometry.ts';
 import { RULER_SIZE } from './rulerTicks.ts';
+import { listenInShadow } from '../../shadow.ts';
 
 /** A measured distance (CANVAS-STAGE-021), in design px; `dashed` is an edge's extension. */
 export type MeasureLine = {
@@ -155,8 +156,10 @@ export class StageController {
       window.addEventListener('resize', invalidate);
       window.addEventListener('scroll', invalidate, true);
     }
+    const unlisten = listenInShadow(element, 'scroll', invalidate, true);
     return () => {
       ro?.disconnect();
+      unlisten();
       if (typeof window !== 'undefined') {
         window.removeEventListener('resize', invalidate);
         window.removeEventListener('scroll', invalidate, true);

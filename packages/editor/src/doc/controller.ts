@@ -150,6 +150,7 @@ import { webBlocks } from './table/webClipboard.ts';
 import { clipboardPictures, pastedPictures } from './picture/pasted.ts';
 
 import type { DocTextActions, PasteMode } from './ribbonState.ts';
+import { elementsAt, hasFocus, selectionIn } from '../shadow.ts';
 
 /** What the component draws that this changes. */
 export type Host = {
@@ -307,7 +308,7 @@ export class DocController {
     const index = this.#current();
     const root = this.#root;
     if (index === undefined) return undefined;
-    if (root !== null && !this.#stale && document.activeElement === root) {
+    if (root !== null && !this.#stale && hasFocus(root)) {
       const dom = readSelection(root);
       if (dom !== undefined && index.has(dom.anchor.paragraph) && index.has(dom.focus.paragraph)) {
         // Native selectionchange may coalesce two moves. Record the position seen by each key.
@@ -1021,7 +1022,7 @@ export class DocController {
   readonly focusText = () => {
     const root = this.#root;
     if (root === null) return;
-    if (document.activeElement !== root) root.focus({ preventScroll: true });
+    if (!hasFocus(root)) root.focus({ preventScroll: true });
     const at = this.#keptSelection();
     if (at !== undefined && this.#composing === undefined) writeSelection(root, at);
   };
@@ -1712,7 +1713,7 @@ export class DocController {
         this.#moveTo(edge, e.shiftKey);
         return;
       }
-      const dom = document.getSelection();
+      const dom = selectionIn(this.#root);
       const { anchorNode, anchorOffset } = dom ?? {};
       if (
         dom === null ||
@@ -1793,7 +1794,7 @@ export class DocController {
   #page(direction: -1 | 1, extend: boolean) {
     const root = this.#root;
     const canvas = root?.closest('.doc-canvas');
-    const dom = document.getSelection();
+    const dom = selectionIn(root);
     if (
       root === null ||
       canvas === null ||
@@ -1928,8 +1929,7 @@ export class DocController {
     if (margin && !root.classList.contains('doc-body-input')) return;
     if (root.contains(target) && target.closest('p[data-p], table')) return;
 
-    const paper = content.ownerDocument
-      .elementsFromPoint(e.clientX, e.clientY)
+    const paper = elementsAt(content, e.clientX, e.clientY)
       .find((layer) => layer.classList.contains('doc-page'))
       ?.getBoundingClientRect();
     if (!paper) {
@@ -2003,10 +2003,7 @@ export class DocController {
     const relaid = layout !== this.#laidOut;
     this.#laidOut = layout;
     if (this.#composing !== undefined) return;
-    if (
-      document.activeElement === root &&
-      (this.#restore || relaid || readSelection(root) === undefined)
-    ) {
+    if (hasFocus(root) && (this.#restore || relaid || readSelection(root) === undefined)) {
       this.#restore = false;
       writeSelection(root, selection);
     }

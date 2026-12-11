@@ -15,6 +15,7 @@ import { rowColumnItems, rowColumnShortcuts } from './rowColumnItems.ts';
 import { sortItems } from './sortItems.ts';
 import { extensionEntries } from '../../extensions/registry.ts';
 import { useSheetScope } from '../scope.ts';
+import { deepActiveElement } from '../../shadow.ts';
 
 export const gridMenuShortcuts: Shortcut[] = [...clipboardShortcuts, ...rowColumnShortcuts];
 
@@ -151,7 +152,7 @@ function Submenu({
           // Its own items only: the menu around it moves among its own.
           e.stopPropagation();
           const items = menuItems(e.currentTarget);
-          const i = items.findIndex((el) => el === document.activeElement);
+          const i = items.findIndex((el) => el === deepActiveElement());
           if (e.key === 'Escape' || e.key === 'ArrowLeft') {
             e.preventDefault();
             setOpen(false);
@@ -242,7 +243,7 @@ export function ContextMenu({
             const items = menuItems(e.currentTarget);
             if (!items.length) return;
             e.preventDefault();
-            const i = items.indexOf(document.activeElement as HTMLElement);
+            const i = items.indexOf(deepActiveElement() as HTMLElement);
             items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus();
           }
         }}

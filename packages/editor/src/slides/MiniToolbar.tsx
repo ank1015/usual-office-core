@@ -26,6 +26,7 @@ import type { SlidesBook } from './slidesBook.ts';
 import { MiniTextControls } from './SlidesRibbon.tsx';
 import type { SlidesView } from './view.ts';
 import { BuiltIn } from '../extensions/BuiltIn.tsx';
+import { isEventIn, listenInShadow } from '../shadow.ts';
 
 export type MiniKind = 'text' | 'shape' | 'picture' | 'graphic';
 
@@ -84,13 +85,14 @@ export function MiniToolbar({
     if (at.menu) return;
     const abort = new AbortController();
     const options = { signal: abort.signal, capture: true };
-    const inside = (e: Event) => e.target instanceof Node && !!ref.current?.contains(e.target);
+    const inside = (e: Event) => isEventIn(ref.current, e);
     const away = (e: Event) => {
       if (!inside(e)) close();
     };
     document.addEventListener('pointerdown', away, options);
     document.addEventListener('keydown', away, options);
     document.addEventListener('scroll', away, options);
+    listenInShadow(ref.current, 'scroll', away, options);
     document.addEventListener('wheel', away, options);
     return () => abort.abort();
   }, [at, close]);

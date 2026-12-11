@@ -22,6 +22,7 @@ import { currentRegion, guessHeaders, lineName, usedPart } from './region.ts';
 import { Select } from '../Select.tsx';
 import { openDialog } from '../hosts.tsx';
 import { RibbonDialog } from '../RibbonDialog.tsx';
+import { deepActiveElement } from '../../../shadow.ts';
 
 /** Sort Ascending / Sort Descending: by the active cell's column, as Excel's. */
 export function quickSort(editor: Editor, ascending: boolean) {
@@ -319,7 +320,7 @@ export function CustomSortDialog({ range, close }: { range: Range; close: () => 
             if (el.matches(':popover-open')) el.hidePopover();
             else {
               el.showPopover();
-              const button = document.activeElement?.getBoundingClientRect();
+              const button = deepActiveElement()?.getBoundingClientRect();
               if (button) {
                 el.style.left = `${button.left}px`;
                 el.style.top = `${button.bottom + 2}px`;

@@ -22,6 +22,7 @@ import { currentAuthor } from './author.ts';
 import { commentTime } from './time.ts';
 import '../../ui/comments.css';
 import './comments.css';
+import { deepActiveElement } from '../../shadow.ts';
 
 export function NewComment({
   editor,
@@ -257,7 +258,7 @@ function MoreMenu({
 
   function onKey(e: KeyboardEvent<HTMLDivElement>) {
     const items = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]'));
-    const at = items.findIndex((item) => item === document.activeElement);
+    const at = items.findIndex((item) => item === deepActiveElement());
     if (e.key === 'Escape') {
       // The menu closes; the card stays.
       e.preventDefault();

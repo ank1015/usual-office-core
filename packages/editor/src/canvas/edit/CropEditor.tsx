@@ -14,6 +14,7 @@ import {
 import type { CropStart, Rect } from '../runtime/protocol.ts';
 import type { EditController, EditState } from './controller.ts';
 import { inEditorOf } from '../inEditor.ts';
+import { isEventIn } from '../../shadow.ts';
 
 type Tool = NonNullable<EditState['tool']>;
 
@@ -72,9 +73,8 @@ export function CropEditor({
     };
     // A press anywhere else applies: on the stage it does nothing more; on the panels it goes on.
     const outside = (e: PointerEvent) => {
-      const target = e.target as Node;
-      if (root.current?.contains(target)) return;
-      if (edit.stage.element?.contains(target)) {
+      if (isEventIn(root.current, e)) return;
+      if (isEventIn(edit.stage.element, e)) {
         e.stopPropagation();
         e.preventDefault();
       }

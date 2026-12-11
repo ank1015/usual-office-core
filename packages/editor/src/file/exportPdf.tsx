@@ -10,13 +10,14 @@ import { createPortal } from 'react-dom';
 import { lateFrames, usePrintReady } from '../canvas/io/printReady.ts';
 import { CanvasPdfPart } from '../canvas/io/workbookPdf.tsx';
 import { printDocument } from '../doc/print.ts';
-import { useEditorInstance, useNavigate } from '../host.tsx';
+import { useEditorInstance, useNavigate, usePortalRoot } from '../host.tsx';
 import type { Route } from '../route.ts';
 import { printedPages, SheetPages } from '../sheet/print/SheetPages.tsx';
 import '../sheet/print/print.css';
 import type { FileRecord } from '@usual-office/session/indexeddb';
 import { type DocPages, type PdfJob, type PdfJobs, usePdfJobs } from './pdfState.ts';
 import './export.css';
+import { portalRoot } from '../shadow.ts';
 
 export { startPdf, usePdfCapture, usePdfOpen } from './pdfState.ts';
 
@@ -44,6 +45,7 @@ const LONGEST_MS = 20_000;
 /** Shows each document in turn and keeps its pages once they stop changing. */
 function useCollect(current: string) {
   const navigate = useNavigate();
+  const editor = useEditorInstance();
   const jobs = usePdfJobs();
   const state = useSyncExternalStore(jobs.subscribe, jobs.get);
   useEffect(() => {
@@ -63,7 +65,7 @@ function useCollect(current: string) {
     let same = 0;
     const started = performance.now();
     const tick = () => {
-      const section = document.querySelector<HTMLElement>(
+      const section = portalRoot(editor.root.current).querySelector<HTMLElement>(
         `section.doc-print[data-capture="${CSS.escape(target)}"]`,
       );
       const html = section?.innerHTML ?? '';
@@ -82,7 +84,7 @@ function useCollect(current: string) {
     };
     timer = setTimeout(tick, POLL_MS);
     return () => clearTimeout(timer);
-  }, [state, current, navigate, jobs]);
+  }, [state, current, navigate, jobs, editor]);
   return state;
 }
 
@@ -166,6 +168,7 @@ function Preview({ state, workbook }: { state: PdfJob; workbook: Sheets | undefi
   const modal = useRef<HTMLDialogElement>(null);
   const jobs = usePdfJobs();
   const editor = useEditorInstance();
+  const place = usePortalRoot();
   const close = () => jobs.set(undefined);
   // A canvas tab's frames print once they have loaded (CANVAS-IO-010).
   const [printed, setPrinted] = useState<HTMLDivElement | null>(null);
@@ -217,7 +220,7 @@ function Preview({ state, workbook }: { state: PdfJob; workbook: Sheets | undefi
         >
           <Pages state={state} workbook={workbook} />
         </div>,
-        document.body,
+        place,
       )}
     </>
   );

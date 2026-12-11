@@ -26,6 +26,7 @@ import { caretAt, type DocIndex } from './model.ts';
 import { allParagraphs } from './parts/indexes.ts';
 import { documentOutline } from './headings.ts';
 import { useBuiltIn } from '../extensions/registry.ts';
+import { byId } from '../shadow.ts';
 
 /** Past it, the list would take long to draw: the count still has them all. */
 const MOST_LISTED = 500;
@@ -95,7 +96,7 @@ export function FindPane() {
                   e.preventDefault();
                   const next = name === 'Headings' ? 'Results' : 'Headings';
                   finding.set({ tab: next });
-                  document.getElementById(`${id}-${next}`)?.focus();
+                  byId(e.currentTarget, `${id}-${next}`)?.focus();
                 }}
               >
                 {name}

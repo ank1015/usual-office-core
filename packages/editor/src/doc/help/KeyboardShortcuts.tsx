@@ -9,6 +9,7 @@ import { openDialog } from '../../editor/ribbon/hosts.tsx';
 import type { EditorInstance } from '../../host.tsx';
 import { Icon } from '../../editor/ribbon/Icon.tsx';
 import { chordKeys, chordOf, shortcuts } from '../../editor/shortcuts.ts';
+import { byId } from '../../shadow.ts';
 
 export type Row = { id: string; label: string; group: string; chords: string[][] };
 
@@ -107,7 +108,7 @@ export function KeyboardShortcuts({
                 const next = (at + step + groups.length) % groups.length;
                 setQuery('');
                 setGroup(groups[next] ?? name);
-                document.getElementById(`${id}-${next}`)?.focus();
+                byId(e.currentTarget, `${id}-${next}`)?.focus();
               }}
             >
               {name}

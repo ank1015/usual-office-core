@@ -20,6 +20,7 @@ import {
   step,
 } from './search.ts';
 import './find.css';
+import { byId, deepActiveElement } from '../../shadow.ts';
 
 type Tab = 'find' | 'replace';
 type Scope = 'sheet' | 'workbook' | 'range';
@@ -158,7 +159,7 @@ export function FindReplaceDialog({ panel, opened }: { panel: Tab | 'find-all'; 
   }
 
   function show(match: Match) {
-    const focus = document.activeElement;
+    const focus = deepActiveElement();
     const control =
       focus instanceof HTMLElement && dialog.current?.contains(focus) ? focus : undefined;
     navigateTo(editor, { sheet: match.sheet, range: between(match, match) }, control);
@@ -275,7 +276,7 @@ export function FindReplaceDialog({ panel, opened }: { panel: Tab | 'find-all'; 
               e.preventDefault();
               const other = mode === 'find' ? 'replace' : 'find';
               switchFindTab(editor, other);
-              document.getElementById(`${ids}-tab-${other}`)?.focus();
+              byId(e.currentTarget, `${ids}-tab-${other}`)?.focus();
             }}
           >
             {mode === 'find' ? 'Find' : 'Replace'}

@@ -33,6 +33,7 @@ import { LeftSidebar, RightSidebar } from './Sidebars.tsx';
 import { Toolbar } from './Toolbar.tsx';
 import './canvas.css';
 import { TaskPaneHost } from '../../editor/ribbon/hosts.tsx';
+import { eventElement, eventTarget, treeOf } from '../../shadow.ts';
 
 /** What is between sections of a context menu. */
 const LINE = '|';
@@ -195,7 +196,7 @@ function NarrowInspectActive({
   useEffect(() => {
     if (!inspect) return;
     const escape = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.isComposing || typing(e.target) || !isEventFor(instance, e))
+      if (e.key !== 'Escape' || e.isComposing || typing(eventTarget(e)) || !isEventFor(instance, e))
         return;
       const page = rootRef.current ?? document;
       if (!matchMedia(NARROW).matches || page.querySelector('dialog[open], :popover-open')) return;
@@ -247,8 +248,9 @@ export const CanvasEditor = memo(function CanvasEditor({
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing) return;
-      if (document.querySelector('dialog:modal')) return;
-      const target = e.target instanceof HTMLElement ? e.target : null;
+      if (treeOf(root.current).querySelector('dialog:modal')) return;
+      const at = eventElement(e);
+      const target = at instanceof HTMLElement ? at : null;
       // A menu or dropdown has its own keys: Escape closes it rather than running a command.
       if (target?.closest(':popover-open')) return;
       const inField = typing(target);
@@ -277,7 +279,7 @@ export const CanvasEditor = memo(function CanvasEditor({
       if (e.repeat && !/^(arrange|element)\.nudge/.test(action.id)) return;
       actions.run(action, cx);
     };
-    const up = (e: KeyboardEvent) => setHeld(e.key, e.code, false, e.target);
+    const up = (e: KeyboardEvent) => setHeld(e.key, e.code, false, eventTarget(e));
     const blur = () => releaseAll();
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
@@ -310,7 +312,8 @@ export const CanvasEditor = memo(function CanvasEditor({
   useEffect(() => {
     if (!focus) return;
     const escape = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || typing(e.target)) return;
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || typing(eventTarget(e)))
+        return;
       if (!isEventFor(instance, e)) return;
       if ((root.current ?? document).querySelector('dialog[open], :popover-open')) return;
       const v = session.view;

@@ -3,6 +3,7 @@ import { useEditorFocus } from '../editor/editorFocus.ts';
 import { setRibbonTab } from '../editor/ribbon/commands.ts';
 import { matchShortcut } from '../editor/shortcuts.ts';
 import { type EditorInstance, isEventFor, useEditorInstance } from '../host.tsx';
+import { deepActiveElement } from '../shadow.ts';
 
 const documentText =
   '[contenteditable="true"][role="textbox"],[contenteditable="true"][data-active-surface]';
@@ -17,7 +18,7 @@ export function cycleFocus(editor: EditorInstance, reverse: boolean) {
     '.x-pane',
     '.doc-status',
   ].flatMap((selector) => Array.from(root.querySelectorAll<HTMLElement>(selector)));
-  const current = areas.findIndex((el) => el.contains(root.ownerDocument.activeElement));
+  const current = areas.findIndex((el) => el.contains(deepActiveElement(root.ownerDocument)));
   const next = areas[(current + (reverse ? -1 : 1) + areas.length) % areas.length];
   if (!next) return;
   const target = next.matches(documentText)

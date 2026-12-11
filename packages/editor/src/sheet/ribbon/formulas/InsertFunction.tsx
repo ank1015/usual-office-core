@@ -27,6 +27,7 @@ import {
 import { openDialog } from '../hosts.tsx';
 import { RibbonDialog } from '../RibbonDialog.tsx';
 import { inEditor, type InScope } from '../../scope.ts';
+import { eventElement } from '../../../shadow.ts';
 
 type Choice = 'recent' | 'all' | (typeof DIALOG_CATEGORIES)[number]['id'];
 
@@ -341,7 +342,7 @@ function usePicking(
     const onDown = (e: PointerEvent) => {
       const now = latest.current;
       if (now.armed === undefined || e.button !== 0) return;
-      if (!(e.target instanceof Element) || e.target.closest('.grid') === null) return;
+      if (!eventElement(e)?.closest('.grid')) return;
       if (!inEditor(now.editor, e)) return;
       // Before the grid's own handler: an edit under way would take the reference instead.
       if (now.editor.edit.get() !== undefined) now.editor.edit.set(undefined);

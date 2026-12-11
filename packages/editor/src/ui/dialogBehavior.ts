@@ -2,6 +2,7 @@
 // header (clamped inside the viewport). Used by both Docs/Slides/Canvas and Sheets RibbonDialogs.
 
 import { type KeyboardEvent, type PointerEvent, type RefObject, useRef } from 'react';
+import { deepActiveElement } from '../shadow.ts';
 
 /** Whether a pointer event lands on a modal dialog's backdrop (outside its content box). */
 export function isDialogBackdrop(event: PointerEvent<HTMLDialogElement>): boolean {
@@ -24,7 +25,7 @@ export function trapDialogTab(event: KeyboardEvent<HTMLDialogElement>): boolean 
     ),
   ).filter((el) => el.offsetParent !== null && el.tabIndex >= 0);
   const edge = event.shiftKey ? controls[0] : controls.at(-1);
-  if (edge === document.activeElement) {
+  if (edge === deepActiveElement()) {
     event.preventDefault();
     (event.shiftKey ? controls.at(-1) : controls[0])?.focus();
   }

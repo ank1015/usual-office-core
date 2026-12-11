@@ -5,6 +5,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 
 import { Glyph } from './glyphs.tsx';
+import { isEventIn } from '../../shadow.ts';
 
 export type PickerOption = { value: string; label: string };
 export type PickerGroup = { label?: string | undefined; options: readonly PickerOption[] };
@@ -57,7 +58,7 @@ export function PlayerPicker({
     if (!open) return;
     list.current?.focus();
     const away = (event: PointerEvent) => {
-      if (!root.current?.contains(event.target as Node)) setOpen(false);
+      if (!isEventIn(root.current, event)) setOpen(false);
     };
     addEventListener('pointerdown', away, true);
     return () => removeEventListener('pointerdown', away, true);
