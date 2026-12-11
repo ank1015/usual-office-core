@@ -7,7 +7,7 @@ import { frameHost } from '../frames/host.ts';
 import { exportSource } from '../io/context.ts';
 import { renderWithData, snapshotFrame } from '../io/frameImage.ts';
 import type { Interaction } from './interactions.ts';
-import { PROTO_RUNTIME, type ScannedHotspot } from './protoRuntime.ts';
+import { protoRuntimeSlot, type ScannedHotspot } from './protoRuntime.ts';
 
 export type Hotspot = {
   element: string;
@@ -21,7 +21,7 @@ const unpointed = (list: Interaction[]) =>
 /** Drawn aside with the player's runtime. */
 async function scanAside(session: CanvasSession, frame: string): Promise<ScannedHotspot[]> {
   const entry = session.canvas.frame(frame);
-  const rendered = await renderWithData(exportSource(session), frame, PROTO_RUNTIME);
+  const rendered = await renderWithData(exportSource(session), frame, protoRuntimeSlot());
   const iframe = document.createElement('iframe');
   iframe.setAttribute('sandbox', 'allow-scripts');
   iframe.setAttribute('aria-hidden', 'true');

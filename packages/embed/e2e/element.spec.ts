@@ -337,58 +337,78 @@ test('a presentation: the title clicked and typed into, and bolded', async ({ pa
   expect(errors).toEqual([]);
 });
 
-test.describe(() => {
-  // A canvas's frames run their own script in a `srcdoc` frame, which a policy without
-  // 'unsafe-inline' refuses, in the page as in a shadow root: here the page's policy is set aside.
-  test.use({ bypassCSP: true });
+test('a canvas: a frame drawn, selected and typed into, under a strict policy', async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  // The page's policy allows its own scripts and none inline. A canvas's frames take it (they
+  // are `srcdoc`), so their runtime is a script of the page's origin; the policy allows inline
+  // styles, which a design's are (scripts/serve-embed.ts). Any violation fails the test.
+  const errors = await open(page, '?src=&status-bar=true&policy=canvas');
+  expect(
+    await page.evaluate(async () =>
+      (await fetch(location.href)).headers.get('content-security-policy'),
+    ),
+  ).toMatch(/script-src 'self' 'wasm-unsafe-eval';/);
+  await expect(documentText(page)).toBeVisible();
+  await addTab(page, 'New Canvas');
+  const stage = page.getByRole('region', { name: 'Stage' });
+  const box = await boxOf(stage);
+  const tools = page.getByRole('toolbar', { name: 'Tools' });
+  await tools.getByRole('button', { name: 'Frame', exact: true }).click();
+  await page.mouse.move(box.x + 100, box.y + 100);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 300, box.y + 250, { steps: 4 });
+  await page.mouse.up();
+  await expect
+    .poll(async () => (await selected(page)) as unknown)
+    .toMatchObject({
+      kind: 'canvas',
+      frames: [expect.any(String)],
+    });
+  // The editor's keys, heard on the page: Delete takes the frame away and ⌘Z brings it back.
+  await page.keyboard.press('Delete');
+  await expect
+    .poll(async () => (await selected(page)) as unknown)
+    .toMatchObject({ kind: 'canvas', frames: [] });
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(page.locator('.cv-frame iframe')).toHaveCount(1);
+  await page.mouse.click(box.x + 150, box.y + 150);
+  await expect
+    .poll(async () => (await selected(page)) as unknown)
+    .toMatchObject({ kind: 'canvas', frames: [expect.any(String)] });
 
-  test('a canvas: a frame drawn, selected and typed into', async ({ page }) => {
-    const errors = await open(page, '?src=&status-bar=true');
-    await expect(documentText(page)).toBeVisible();
-    await addTab(page, 'New Canvas');
-    const stage = page.getByRole('region', { name: 'Stage' });
-    const box = await boxOf(stage);
-    const tools = page.getByRole('toolbar', { name: 'Tools' });
-    await tools.getByRole('button', { name: 'Frame', exact: true }).click();
-    await page.mouse.move(box.x + 100, box.y + 100);
-    await page.mouse.down();
-    await page.mouse.move(box.x + 300, box.y + 250, { steps: 4 });
-    await page.mouse.up();
-    await expect
-      .poll(async () => (await selected(page)) as unknown)
-      .toMatchObject({
-        kind: 'canvas',
-        frames: [expect.any(String)],
-      });
-    // The editor's keys, heard on the page: Delete takes the frame away and ⌘Z brings it back.
-    await page.keyboard.press('Delete');
-    await expect
-      .poll(async () => (await selected(page)) as unknown)
-      .toMatchObject({ kind: 'canvas', frames: [] });
-    await page.keyboard.press('ControlOrMeta+z');
-    await expect(page.locator('.cv-frame iframe')).toHaveCount(1);
-    await page.mouse.click(box.x + 150, box.y + 150);
-    await expect
-      .poll(async () => (await selected(page)) as unknown)
-      .toMatchObject({ kind: 'canvas', frames: [expect.any(String)] });
-
-    await tools.getByRole('button', { name: 'Text', exact: true }).click();
-    await page.mouse.click(box.x + 150, box.y + 150);
-    const frame = page.frameLocator('.cv-frame iframe');
-    const text = frame.locator('p[data-uo-drawing="text"]');
-    await expect(text).toBeFocused();
-    await page.keyboard.type('Hello canvas');
-    await expect(text).toHaveText('Hello canvas');
-    // Escape leaves the text; the frame's element stays picked, and ⌘Z takes the text away.
-    await page.keyboard.press('Escape');
-    await expect
-      .poll(async () => (await selected(page)) as unknown)
-      .toMatchObject({
-        kind: 'canvas',
-        elements: [expect.any(String)],
-      });
-    expect(errors).toEqual([]);
-  });
+  await tools.getByRole('button', { name: 'Text', exact: true }).click();
+  await page.mouse.click(box.x + 150, box.y + 150);
+  const frame = page.frameLocator('.cv-frame iframe');
+  // The runtime is a file of the embed's, not inline.
+  await expect(frame.locator('script[data-uo-runtime]')).toHaveAttribute(
+    'src',
+    /\/vendor\/usual-office\/assets\/canvas-runtime-[\w-]+\.js$/,
+  );
+  const text = frame.locator('p[data-uo-drawing="text"]');
+  await expect(text).toBeFocused();
+  await page.keyboard.type('Hello canvas');
+  await expect(text).toHaveText('Hello canvas');
+  // Escape leaves the text; the frame's element stays picked, and ⌘Z takes the text away.
+  await page.keyboard.press('Escape');
+  await expect
+    .poll(async () => (await selected(page)) as unknown)
+    .toMatchObject({
+      kind: 'canvas',
+      elements: [expect.any(String)],
+    });
+  // A picture of the text, made from the live frame: copied as PNG.
+  await page.keyboard.press('ControlOrMeta+Shift+c');
+  await expect
+    .poll(() =>
+      page.evaluate(async () =>
+        (await navigator.clipboard.read()).flatMap((item) => [...item.types]),
+      ),
+    )
+    .toContain('image/png');
+  expect(errors).toEqual([]);
 });
 
 /** What the page's loud rules would change of an element. */

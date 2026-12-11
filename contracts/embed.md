@@ -24,10 +24,26 @@ script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; worker-src 'self' blob:;
 img-src 'self' blob: data:; font-src 'self' data:; connect-src 'self' blob: data:
 ```
 
-with `'self'` standing for wherever the files are served (`frame-src` too, for `frame`). A canvas tab also
-needs `'unsafe-inline'` in `script-src` for now: its frames' script is inline in their `srcdoc`. The
+with `'self'` standing for wherever the files are served (`frame-src` too, for `frame`). The
 editor uses no inline script and no inline `<style>`; it sets styles through the CSSOM, which
-the policy allows.
+the policy allows. `'wasm-unsafe-eval'` is for the engines, which are WebAssembly; `data:` and
+`blob:` pictures are the editor's cursors and backgrounds and a canvas's assets.
+
+A canvas tab's frames are sandboxed iframes (`allow-scripts`, an origin of their own) whose
+`srcdoc` takes the page's policy. The scripts they run are files of the embed's
+(`assets/canvas-runtime-*.js`, and `canvas-player-*.js` and `canvas-export-*.js` for Present and
+exports), loaded with `<script src>`, so `script-src 'self'` runs them. A
+canvas tab also needs `'unsafe-inline'` in `style-src`:
+
+```
+script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; ...
+```
+
+because a design's styles are inline (`<style>` and `style` attributes) and the frame has the
+page's policy. Without it the frames run and edit, unstyled. Inline styles run no code, and the
+page's scripts stay `'self'` alone. A design's own inline scripts run only where the page's
+`script-src` allows inline scripts: under a strict policy they do not, and the design is shown
+and edited without them.
 
 ## Options
 

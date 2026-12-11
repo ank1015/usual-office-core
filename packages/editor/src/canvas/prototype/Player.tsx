@@ -1,5 +1,5 @@
 // The prototype player (CANVAS-PROTO-013 to -019): screens are live iframes of their frames'
-// render forms, each running the player's frame runtime (`PROTO_RUNTIME`), which reports
+// render forms, each running the player's frame runtime (`protoRuntimeSlot()`), which reports
 // triggers as `uo:proto-action`. `PlayerController` keeps the history stack, the overlays and
 // the transitions; this draws them.
 //

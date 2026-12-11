@@ -33,13 +33,18 @@ const TYPES: Record<string, string> = {
   '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
 };
 
-/** The policy a careful site sends: its own origin and the frame's second one, nothing inline. */
-function policy(): string {
+/**
+ * The policy a careful site sends: its own origin and the frame's second one, nothing inline.
+ * A page asked for with `?policy=canvas` also allows inline styles, which a canvas's frames need
+ * (contracts/embed.md): a frame's `srcdoc` takes the page's policy, and a design's styles are
+ * inline. Its scripts stay `'self'` alone.
+ */
+function policy(name: string | null): string {
   const frames = `'self' http://127.0.0.1:${port} http://localhost:${port}`;
   return [
     "default-src 'self'",
     "script-src 'self' 'wasm-unsafe-eval'",
-    "style-src 'self'",
+    name === 'canvas' ? "style-src 'self' 'unsafe-inline'" : "style-src 'self'",
     "img-src 'self' blob: data:",
     "font-src 'self' data:",
     "connect-src 'self' blob: data:",
@@ -51,7 +56,8 @@ function policy(): string {
 }
 
 createServer(async (request, response) => {
-  const path = decodeURIComponent(new URL(request.url ?? '/', 'http://x').pathname);
+  const url = new URL(request.url ?? '/', 'http://x');
+  const path = decodeURIComponent(url.pathname);
   const place = PLACES.find(([prefix]) => path.startsWith(prefix));
   if (!place) return void response.writeHead(404).end();
   let file = normalize(join(place[1], path.slice(place[0].length)));
@@ -67,7 +73,9 @@ createServer(async (request, response) => {
     'content-type': type,
     'cache-control': 'no-store',
     'access-control-allow-origin': '*',
-    ...(type.startsWith('text/html') && { 'content-security-policy': policy() }),
+    ...(type.startsWith('text/html') && {
+      'content-security-policy': policy(url.searchParams.get('policy')),
+    }),
   });
   createReadStream(file).pipe(response);
 }).listen(port, () => console.log(`http://localhost:${port}/`));

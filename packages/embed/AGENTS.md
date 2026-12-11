@@ -15,7 +15,10 @@ decision 0045). Its options, handle, element and frame messages are a contract:
 - Strict Content Security Policy is a requirement: no inline script, no inline `<style>`, no
   `eval`, workers and wasm from the files' origin. `e2e/embed.spec.ts` serves the example site
   (`examples/embed-script`, `scripts/serve-embed.ts`) under such a policy and fails on any
-  violation.
+  violation. A canvas's frames are `srcdoc` and take the page's policy: their scripts are files
+  the build emits (`canvasRuntime()`, `packages/editor/src/canvas/runtime/vitePlugin.ts`),
+  never inline, and a design's styles need `style-src 'unsafe-inline'` (`?policy=canvas` in
+  `serve-embed.ts`; `e2e/element.spec.ts`'s canvas test).
 - In a shadow root, `@font-face` rules do not apply: `addFonts` adds the editor's fonts to
   `document.fonts`. The build copies `:root` rules to `:host`, so the `--uo-*` variables reach
   the editor inside the element. The editor's own Shadow DOM work (focus, selection, events,
