@@ -80,7 +80,19 @@
         "@vitejs/plugin-react",
         "vite",
         "vite-plugin-pwa"
-      ]
+      ],
+      "forbidden": {
+        "names": [
+          "indexedDB",
+          "IDBKeyRange",
+          "IDBDatabase",
+          "IDBFactory",
+          "IDBObjectStore",
+          "IDBTransaction",
+          "IDBRequest"
+        ],
+        "because": "the app keeps workbooks through @usual-office/session, whose backend is the only code that touches IndexedDB"
+      }
     },
     "@usual-office/session": {
       "workspace": ["@usual-office/core"],

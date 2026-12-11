@@ -92,6 +92,7 @@ export type {
   BookOp,
   BookPart as Part,
   BookTab as Tab,
+  BookAuthor as Author,
   BookTime as Time,
 };
 

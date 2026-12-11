@@ -3,6 +3,7 @@
 // system clipboard; Paste, Paste Over and Paste to Replace add them back as one batch. A token
 // this browser does not hold pastes the HTML as an HTML file (CANVAS-IO-016).
 
+import { keptValues } from '@usual-office/session/indexeddb';
 import type { AssetEntry, FontFace, Op } from '@usual-office/core/canvas';
 
 import type { CanvasSession } from '../session.ts';
@@ -47,42 +48,16 @@ export type PasteHow =
 
 // --- Storage: one clip, kept until the next copy -------------------------------------------
 
-const DB = 'usual-office-canvas-clipboard';
-const STORE = 'clip';
+const clips = keptValues<Clip>('usual-office-canvas-clips');
 const KEY = 'last';
-
-function openDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB, 1);
-    request.addEventListener('upgradeneeded', () => request.result.createObjectStore(STORE));
-    request.addEventListener('success', () => resolve(request.result));
-    request.addEventListener('error', () => reject(request.error));
-  });
-}
-
-async function withStore<T>(
-  mode: IDBTransactionMode,
-  use: (store: IDBObjectStore) => IDBRequest<T>,
-) {
-  const db = await openDb();
-  try {
-    return await new Promise<T>((resolve, reject) => {
-      const request = use(db.transaction(STORE, mode).objectStore(STORE));
-      request.addEventListener('success', () => resolve(request.result));
-      request.addEventListener('error', () => reject(request.error));
-    });
-  } finally {
-    db.close();
-  }
-}
 
 /** The last clip of this browser, by its token. */
 export async function storedClip(token: string): Promise<Clip | undefined> {
-  const clip = await withStore<Clip | undefined>('readonly', (store) => store.get(KEY));
+  const clip = await clips.get(KEY);
   return clip?.token === token ? clip : undefined;
 }
 
-const saveClip = (clip: Clip) => withStore('readwrite', (store) => store.put(clip, KEY));
+const saveClip = (clip: Clip) => clips.put(KEY, clip);
 
 // --- The system clipboard's form ------------------------------------------------------------
 

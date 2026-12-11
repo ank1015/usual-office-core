@@ -1,0 +1,223 @@
+// The open workbook over any backend (decision 0042): two copies of one workbook follow each
+// other, each undoes its own changes, and asset bytes travel with the changes that name them.
+
+import { expect, test } from 'vitest';
+
+import { Document } from '@usual-office/core';
+import { Sheets } from '@usual-office/core/sheets';
+
+import { memoryBackend, type MemoryBackend } from '../src/memory.ts';
+import { openWorkbook, type Session, type SessionChange } from '../src/session.ts';
+
+const ana = { id: 'u1', kind: 'person', name: 'Ana' } as const;
+const ben = { id: 'u2', kind: 'person', name: 'Ben' } as const;
+
+const BOOK = {
+  id: 'w1',
+  name: 'Budget',
+  timezone: 'Europe/Berlin',
+  tabs: [
+    { id: 'd1', kind: 'document', name: 'Notes' },
+    { id: 's1', kind: 'sheet', name: 'Sheet1', part: 'sheet-1' },
+  ],
+};
+
+async function created(): Promise<MemoryBackend> {
+  const backend = memoryBackend();
+  using doc = Document.create();
+  doc.apply({ type: 'setDoc', paragraphs: [{ id: 'p1', style: 'Normal', runs: [] }] });
+  using grids = Sheets.create();
+  grids.apply({ type: 'renameSheet', sheet: grids.sheets()[0]?.id ?? '', name: 'Sheet1' });
+  const sheets = JSON.parse(grids.toJson()) as { sheets: { id: string }[] };
+  const json = grids.toJson().replaceAll(sheets.sheets[0]?.id ?? '', 'sheet-1');
+  await backend.create(BOOK, [
+    { of: 'd1', json: doc.toJson() },
+    { of: 'sheets', json },
+  ]);
+  return backend;
+}
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
+const text = (s: Session) =>
+  (s.workbook.engine<Document>('d1')?.toJson() ?? '').match(/"text":"([^"]*)"/)?.[1];
+const grid = (s: Session) =>
+  [0, 1].map((row) => s.workbook.engine<Sheets>('sheets')?.cell('sheet-1', row, 0)?.input);
+const cell = (s: Session) => s.workbook.engine<Sheets>('sheets')?.cell('sheet-1', 0, 0)?.input;
+
+test('a session opens every tab, edits across engines in one change, and the log accepts it', async () => {
+  const backend = await created();
+  await using a = await openWorkbook({ backend, id: 'w1', author: ana });
+  expect(a.workbook.targets().toSorted()).toEqual(['d1', 'sheets']);
+  const statuses: string[] = [];
+  a.on('status', (s) => statuses.push(s));
+  a.edit(
+    a
+      .change({ id: 'c1' })
+      .document('d1', { type: 'insertText', paragraph: 'p1', at: 0, text: 'Hi' })
+      .sheets({ type: 'setCell', sheet: 'sheet-1', row: 0, col: 0, input: '=1+2' }),
+  );
+  expect(a.status).toBe('saving');
+  await a.flush();
+  expect(a.status).toBe('saved');
+  expect(statuses).toEqual(['saving', 'saved']);
+  expect(a.revision).toBe(1);
+  expect((await backend.open('w1').changesAfter(0))?.map((x) => x.change.id)).toEqual(['c1']);
+});
+
+test('two sessions follow each other, in order, and end the same', async () => {
+  const backend = await created();
+  await using a = await openWorkbook({ backend, id: 'w1', author: ana });
+  await using b = await openWorkbook({ backend, id: 'w1', author: ben });
+  const seen: SessionChange[] = [];
+  b.on('change', (c) => seen.push(c));
+  a.edit(a.change().document('d1', { type: 'insertText', paragraph: 'p1', at: 0, text: 'Hello' }));
+  a.edit(a.change().sheets({ type: 'setCell', sheet: 'sheet-1', row: 0, col: 0, input: '7' }));
+  await a.flush();
+  await settle();
+  expect(b.revision).toBe(2);
+  expect(text(b)).toBe('Hello');
+  expect(cell(b)).toBe('7');
+  expect(seen.map((c) => c.own)).toEqual([false, false]);
+  // A third session opened now is the same.
+  await using c = await openWorkbook({ backend, id: 'w1', author: ana });
+  expect([text(c), cell(c)]).toEqual([text(a), cell(a)]);
+});
+
+test("undo and redo take back and apply again the session's own changes, as changes others follow", async () => {
+  const backend = await created();
+  await using a = await openWorkbook({ backend, id: 'w1', author: ana });
+  await using b = await openWorkbook({ backend, id: 'w1', author: ben });
+  a.edit(a.change().sheets({ type: 'setCell', sheet: 'sheet-1', row: 0, col: 0, input: '1' }));
+  a.edit(a.change().sheets({ type: 'setCell', sheet: 'sheet-1', row: 0, col: 0, input: '2' }));
+  expect(a.undo()).toBe(true);
+  expect(cell(a)).toBe('1');
+  expect(a.canRedo).toBe(true);
+  expect(a.redo()).toBe(true);
+  expect(cell(a)).toBe('2');
+  expect(a.undo() && a.undo()).toBe(true);
+  expect(cell(a)).toBeUndefined();
+  expect(a.undo()).toBe(false);
+  await a.flush();
+  await settle();
+  expect(b.revision).toBe(a.revision);
+  expect(cell(b)).toBeUndefined();
+  // Ben's history is his own.
+  expect(b.canUndo).toBe(false);
+});
+
+test('a session behind applies the others first, then its own again', async () => {
+  const backend = await created();
+  await using a = await openWorkbook({ backend, id: 'w1', author: ana });
+  await using b = await openWorkbook({ backend, id: 'w1', author: ben });
+  // Both edit before either hears of the other.
+  a.edit(a.change().sheets({ type: 'setCell', sheet: 'sheet-1', row: 0, col: 0, input: 'A' }));
+  b.edit(b.change().sheets({ type: 'setCell', sheet: 'sheet-1', row: 1, col: 0, input: 'B' }));
+  await a.flush();
+  await b.flush();
+  await settle();
+  await a.flush();
+  await settle();
+  expect(a.revision).toBe(2);
+  expect(b.revision).toBe(2);
+  expect(grid(a)).toEqual(['A', 'B']);
+  expect(grid(b)).toEqual(grid(a));
+});
+
+test('a change that does not apply throws and changes nothing', async () => {
+  const backend = await created();
+  await using a = await openWorkbook({ backend, id: 'w1', author: ana });
+  expect(() =>
+    a.edit(a.change().document('d1', { type: 'insertText', paragraph: 'nope', at: 0, text: 'x' })),
+  ).toThrow();
+  expect(a.canUndo).toBe(false);
+  expect(a.status).toBe('saved');
+});
+
+test('the bytes of a picture a change names reach the log, and the other session', async () => {
+  const backend = await created();
+  await using a = await openWorkbook({ backend, id: 'w1', author: ana });
+  await using b = await openWorkbook({ backend, id: 'w1', author: ben });
+  const png = Uint8Array.from(
+    atob(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+    ),
+    (c) => c.charCodeAt(0),
+  );
+  const asset = a.assets.put(png);
+  a.edit(
+    a.change().document('d1', {
+      type: 'insertText',
+      paragraph: 'p1',
+      at: 0,
+      text: '\ufffc',
+      marks: { object: { kind: 'picture', asset, format: 'png', width: 10, height: 10 } },
+    }),
+  );
+  await a.flush();
+  await settle();
+  expect(await backend.open('w1').assets.has([asset])).toEqual(new Set([asset]));
+  expect(b.assets.has(asset)).toBe(true);
+  expect(b.workbook.engine<Document>('d1')?.toJson()).toContain(asset);
+});
+
+test('closing commits what is left and folds the engines into the log', async () => {
+  const backend = await created();
+  const a = await openWorkbook({ backend, id: 'w1', author: ana });
+  a.edit(a.change().sheets({ type: 'setCell', sheet: 'sheet-1', row: 0, col: 0, input: '5' }));
+  await a.close();
+  const content = await backend.open('w1').content('sheets');
+  expect(content?.revision).toBe(1);
+  backend.compact('w1');
+  await using b = await openWorkbook({ backend, id: 'w1', author: ben });
+  expect(cell(b)).toBe('5');
+});
+
+test("a link to this workbook gives its engine's value and tells of changes; another workbook's comes from links", async () => {
+  const backend = await created();
+  const asked: string[] = [];
+  await using a = await openWorkbook({
+    backend,
+    id: 'w1',
+    author: ana,
+    links: { get: async (ref) => (asked.push(ref.file), 'elsewhere') },
+  });
+  a.edit(a.change().sheets({ type: 'setCell', sheet: 'sheet-1', row: 0, col: 0, input: '41' }));
+  const ref = { file: 'w1', part: 'sheet-1', at: { range: 'A1' }, shown: 'A1' };
+  expect(await a.linkValue(ref)).toMatchObject({ type: 'value' });
+  const seen: unknown[] = [];
+  const stop = a.watchLink(ref, (v) => seen.push(v));
+  a.edit(a.change().sheets({ type: 'setCell', sheet: 'sheet-1', row: 0, col: 0, input: '42' }));
+  a.edit(a.change().document('d1', { type: 'insertText', paragraph: 'p1', at: 0, text: 'x' }));
+  stop();
+  // Told once at first and once for the new value: the document's change gives no new value.
+  expect(seen).toHaveLength(2);
+  expect(JSON.stringify(seen[1])).toContain('42');
+  expect(await a.linkValue({ ...ref, file: 'w9' })).toBe('elsewhere');
+  expect(asked).toEqual(['w9']);
+  await expect(a.linkValue({ ...ref, part: 'none' })).rejects.toThrow();
+});
+
+test('presence travels over the host channel; a session sees the others, not itself', async () => {
+  const backend = await created();
+  const states = new Map<string, import('../src/session.ts').Presence>();
+  const listeners = new Set<(peers: import('../src/session.ts').Presence[]) => void>();
+  const channel = {
+    publish(state: import('../src/session.ts').Presence) {
+      states.set(state.author.id, state);
+      for (const l of listeners) l([...states.values()]);
+    },
+    subscribe(l: (peers: import('../src/session.ts').Presence[]) => void) {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+  };
+  await using a = await openWorkbook({ backend, id: 'w1', author: ana, presence: channel });
+  await using b = await openWorkbook({ backend, id: 'w1', author: ben, presence: channel });
+  const told: number[] = [];
+  a.on('presence', (peers) => told.push(peers.length));
+  b.presence.set({ tab: 's1' });
+  a.presence.set({ tab: 'd1' });
+  expect(a.presence.peers()).toEqual([{ author: ben, tab: 's1' }]);
+  expect(b.presence.peers()).toEqual([{ author: ana, tab: 'd1' }]);
+  expect(told.at(-1)).toBe(1);
+});

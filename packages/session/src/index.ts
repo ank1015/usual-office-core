@@ -7,5 +7,6 @@ export * from './cache.ts';
 export * from './copy.ts';
 export * from './history.ts';
 export * from './options.ts';
+export * from './session.ts';
 export * from './shown.ts';
 export * from './workbook.ts';
