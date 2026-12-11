@@ -1,0 +1,3753 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DocumentFile",
+  "description": "A document's native file: one document and the comment threads anchored in its text, as\n`Document::to_json` writes it and `Document::from_json` reads it.",
+  "type": "object",
+  "properties": {
+    "assets": {
+      "description": "The bytes of the assets it names, as base64 by asset ID (the SHA-256 of the bytes), when\nwritten with them (`to_json_with_assets`).",
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      },
+      "default": {}
+    },
+    "comments": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/CommentThread"
+      }
+    },
+    "doc": {
+      "$ref": "#/$defs/Doc"
+    },
+    "version": {
+      "description": "Version 1: a newer one is refused as written by a newer app.",
+      "type": "integer",
+      "format": "uint32",
+      "const": 1,
+      "minimum": 0
+    }
+  },
+  "additionalProperties": false,
+  "required": ["version", "doc"],
+  "$defs": {
+    "BandRevision": {
+      "type": "object",
+      "properties": {
+        "before": {
+          "$ref": "#/$defs/DocTable"
+        },
+        "description": {
+          "type": "string"
+        },
+        "mark": {
+          "$ref": "#/$defs/Suggestion"
+        }
+      },
+      "required": ["mark", "description", "before"]
+    },
+    "BlockInput": {
+      "description": "A block as `insertParagraphs` and `setDoc`'s `paragraphs` read it: a block, or a paragraph\nwithout `kind`, as histories of version 20 have them.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DocBlock"
+        },
+        {
+          "$ref": "#/$defs/Paragraph"
+        }
+      ]
+    },
+    "Bookmark": {
+      "description": "A named text range. Links address its stable ID independently of its Word name.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "range": {
+          "$ref": "#/$defs/DocRange"
+        }
+      },
+      "required": ["id", "name", "range"]
+    },
+    "Border": {
+      "description": "A stroke on a cell edge, shared between documents and spreadsheets.",
+      "type": "object",
+      "properties": {
+        "color": {
+          "type": "string"
+        },
+        "style": {
+          "$ref": "#/$defs/BorderStyle"
+        },
+        "weight": {
+          "description": "Line weight in eighths of a point, as stored in Word.",
+          "type": ["integer", "null"],
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": ["style", "color"]
+    },
+    "BorderEdge": {
+      "description": "One marked line segment along the top or left edge at `(row, col)`.",
+      "type": "object",
+      "properties": {
+        "border": {
+          "$ref": "#/$defs/Border"
+        },
+        "col": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "row": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": ["row", "col", "border"]
+    },
+    "BorderLines": {
+      "description": "Marked horizontal and vertical edges, each ordered by row then column.",
+      "type": "object",
+      "properties": {
+        "horizontal": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BorderEdge"
+          }
+        },
+        "vertical": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BorderEdge"
+          }
+        }
+      },
+      "required": ["horizontal", "vertical"]
+    },
+    "BorderStyle": {
+      "description": "Stroke styles supported on a cell edge (superset covering both Word and Excel).",
+      "type": "string",
+      "enum": [
+        "hairline",
+        "solid",
+        "solidMedium",
+        "solidThick",
+        "dashed",
+        "dotted",
+        "double",
+        "mediumDashed",
+        "dashDot",
+        "mediumDashDot",
+        "dashDotDot",
+        "mediumDashDotDot",
+        "slantDashDot"
+      ]
+    },
+    "CaptionLabel": {
+      "type": "string",
+      "enum": ["Figure", "Table", "Equation"]
+    },
+    "Comment": {
+      "description": "One message of a comment thread (shared by documents and spreadsheets).",
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "number",
+          "format": "double"
+        },
+        "author": {
+          "type": "string"
+        },
+        "editedAt": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["id", "author", "text", "at"]
+    },
+    "CommentThread": {
+      "description": "A comment thread on a text range. Its ID is its first message's.",
+      "type": "object",
+      "properties": {
+        "deleted": {
+          "type": "boolean"
+        },
+        "from": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DocPlace"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "messages": {
+          "description": "The first message, then the replies in the order they were added. Never empty.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Comment"
+          }
+        },
+        "resolved": {
+          "type": "boolean"
+        },
+        "to": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DocPlace"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": ["id", "resolved", "messages"]
+    },
+    "Doc": {
+      "description": "A document's content: its page, and its paragraphs in order.",
+      "type": "object",
+      "properties": {
+        "blocks": {
+          "description": "At least one.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BlockInput"
+          },
+          "minItems": 1
+        },
+        "bookmarks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Bookmark"
+          }
+        },
+        "endnoteOptions": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NoteOptions"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "footer": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Paragraph"
+          }
+        },
+        "footnoteOptions": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NoteOptions"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "header": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Paragraph"
+          }
+        },
+        "notes": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/DocNote"
+          }
+        },
+        "page": {
+          "$ref": "#/$defs/DocPage"
+        },
+        "styleDefaults": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NamedStyle"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "styles": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/NamedStyle"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": ["page", "blocks"]
+    },
+    "DocBlock": {
+      "oneOf": [
+        {
+          "description": "A paragraph of a document: its ID, its style, its text in runs, and what it sets\napart from its style (what is left out is its style's).",
+          "type": "object",
+          "properties": {
+            "align": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ParagraphAlign"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "bidi": {
+              "type": ["boolean", "null"]
+            },
+            "borders": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ParagraphBorders"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "columnBreakBefore": {
+              "type": ["boolean", "null"]
+            },
+            "contextualSpacing": {
+              "type": ["boolean", "null"]
+            },
+            "firstPageOnly": {
+              "description": "Part of the distinct first-page header or footer that contains a cover drawing.",
+              "type": ["boolean", "null"]
+            },
+            "formatted": {
+              "type": ["array", "null"],
+              "items": {
+                "$ref": "#/$defs/FormatRevision"
+              }
+            },
+            "id": {
+              "type": "string"
+            },
+            "indentFirst": {
+              "description": "Points: below 0, its first line hangs.",
+              "type": ["number", "null"],
+              "format": "double"
+            },
+            "indentLeft": {
+              "description": "Points.",
+              "type": ["number", "null"],
+              "format": "double"
+            },
+            "indentRight": {
+              "description": "Points.",
+              "type": ["number", "null"],
+              "format": "double"
+            },
+            "inserted": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Suggestion"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "joined": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Suggestion"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "keepLines": {
+              "type": ["boolean", "null"]
+            },
+            "keepNext": {
+              "type": ["boolean", "null"]
+            },
+            "kind": {
+              "type": "string",
+              "const": "paragraph"
+            },
+            "label": {
+              "type": ["string", "null"]
+            },
+            "lineRule": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/LineRule"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "lineSpacing": {
+              "description": "A multiple of a line: 1, 1.15, 2.",
+              "type": ["number", "null"],
+              "format": "double"
+            },
+            "list": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ParagraphList"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "mark": {
+              "description": "Direct character formatting of the paragraph mark.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Marks"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "numbering": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ListNumbering"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "pageBreakAfter": {
+              "description": "A run-level page break ending this paragraph, before its paragraph mark.",
+              "type": ["boolean", "null"]
+            },
+            "pageBreakBefore": {
+              "type": ["boolean", "null"]
+            },
+            "runs": {
+              "type": "array",
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/Run"
+              }
+            },
+            "sectionBreakAfter": {
+              "type": ["boolean", "null"]
+            },
+            "sectionEnd": {
+              "description": "Properties of the section ending with this paragraph mark.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/DocPage"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "shading": {
+              "type": ["string", "null"]
+            },
+            "spaceAfter": {
+              "description": "Points.",
+              "type": ["number", "null"],
+              "format": "double"
+            },
+            "spaceBefore": {
+              "description": "Points.",
+              "type": ["number", "null"],
+              "format": "double"
+            },
+            "style": {
+              "type": "string"
+            },
+            "suppressLineNumbers": {
+              "type": ["boolean", "null"]
+            },
+            "suppressStyleList": {
+              "type": ["boolean", "null"]
+            },
+            "tabStops": {
+              "type": ["array", "null"],
+              "items": {
+                "$ref": "#/$defs/TabStop"
+              }
+            },
+            "widowControl": {
+              "type": ["boolean", "null"]
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind", "id", "style"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "align": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ParagraphAlign"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "autoFit": {
+              "type": ["boolean", "null"]
+            },
+            "columns": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "double"
+              }
+            },
+            "description": {
+              "type": ["string", "null"]
+            },
+            "id": {
+              "type": "string"
+            },
+            "indent": {
+              "type": ["number", "null"],
+              "format": "double"
+            },
+            "kind": {
+              "type": "string",
+              "const": "table"
+            },
+            "look": {
+              "type": ["integer", "null"],
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0
+            },
+            "margins": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/DocMargins"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/TableRevision"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "rows": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/DocRow"
+              }
+            },
+            "style": {
+              "type": ["string", "null"]
+            },
+            "title": {
+              "type": ["string", "null"]
+            },
+            "wordStyle": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WordTableStyle"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind", "id", "columns", "rows"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "entries": {
+              "type": ["array", "null"],
+              "items": {
+                "$ref": "#/$defs/TocEntry"
+              }
+            },
+            "firstLevel": {
+              "description": "First outline level when the field includes a subrange such as 2–4.",
+              "type": ["integer", "null"],
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0
+            },
+            "id": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "toc"
+            },
+            "levels": {
+              "type": "integer",
+              "format": "uint8",
+              "default": 3,
+              "maximum": 255,
+              "minimum": 0
+            },
+            "manualRows": {
+              "description": "Authored rows supplied alongside an empty field. Update Table replaces these with the live outline.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/TocEntry"
+              }
+            },
+            "mappedOnly": {
+              "type": ["boolean", "null"]
+            },
+            "options": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/TocOptions"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "styleLevels": {
+              "description": "Word's explicit style-name to TOC-level mappings.",
+              "type": "object",
+              "additionalProperties": {
+                "type": "integer",
+                "format": "uint8",
+                "maximum": 255,
+                "minimum": 0
+              }
+            },
+            "wordSwitches": {
+              "description": "Additional Word switches, including outline levels and web view, when different from the defaults.",
+              "type": ["array", "null"],
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind", "id"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "linked"
+            }
+          },
+          "$ref": "#/$defs/LinkedBlock",
+          "required": ["kind"]
+        }
+      ]
+    },
+    "DocBorder": {
+      "type": "object",
+      "properties": {
+        "color": {
+          "type": "string"
+        },
+        "display": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DocBorderDisplay"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "effect": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DocBorderEffect"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fromText": {
+          "type": ["boolean", "null"]
+        },
+        "offset": {
+          "type": "number",
+          "format": "double"
+        },
+        "offsets": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DocMargins"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sides": {
+          "type": ["array", "null"],
+          "items": {
+            "$ref": "#/$defs/DocBorderSide"
+          }
+        },
+        "style": {
+          "$ref": "#/$defs/DocBorderStyle"
+        },
+        "width": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["style", "width", "color", "offset"]
+    },
+    "DocBorderDisplay": {
+      "type": "string",
+      "enum": ["firstPage", "notFirstPage"]
+    },
+    "DocBorderEffect": {
+      "type": "string",
+      "enum": ["shadow", "threeD"]
+    },
+    "DocBorderSide": {
+      "type": "string",
+      "enum": ["top", "left", "bottom", "right"]
+    },
+    "DocBorderStyle": {
+      "type": "string",
+      "enum": ["wave", "thinThickThinSmallGap", "single", "double", "dotted", "dashed"]
+    },
+    "DocCell": {
+      "type": "object",
+      "properties": {
+        "borders": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BorderLines"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "paragraphs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Paragraph"
+          }
+        },
+        "rowSpan": {
+          "type": ["integer", "null"],
+          "format": "uint",
+          "minimum": 0
+        },
+        "shading": {
+          "type": ["string", "null"]
+        },
+        "span": {
+          "type": ["integer", "null"],
+          "format": "uint",
+          "minimum": 0
+        },
+        "tablesBefore": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/DocTable"
+            }
+          }
+        },
+        "textFormat": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Marks"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "vAlign": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VerticalAlign"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": ["id", "paragraphs"]
+    },
+    "DocColumns": {
+      "description": "Text columns in reading order. Widths share the space left after the gutters.",
+      "type": "object",
+      "properties": {
+        "count": {
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "gaps": {
+          "type": ["array", "null"],
+          "items": {
+            "type": "number",
+            "format": "double"
+          }
+        },
+        "line": {
+          "type": ["boolean", "null"]
+        },
+        "spacing": {
+          "type": "number",
+          "format": "double"
+        },
+        "widths": {
+          "type": ["array", "null"],
+          "items": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": ["count", "spacing"]
+    },
+    "DocLineNumbers": {
+      "description": "Line numbering for the body, with the first displayed number in start.",
+      "type": "object",
+      "properties": {
+        "countBy": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "distance": {
+          "description": "Points from the text's left edge. None uses automatic distance.",
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "restart": {
+          "$ref": "#/$defs/LineNumberRestart"
+        },
+        "start": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": ["restart", "start", "countBy"]
+    },
+    "DocMargins": {
+      "description": "A page's margins, in points.",
+      "type": "object",
+      "properties": {
+        "bottom": {
+          "type": "number",
+          "format": "double"
+        },
+        "left": {
+          "type": "number",
+          "format": "double"
+        },
+        "right": {
+          "type": "number",
+          "format": "double"
+        },
+        "top": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["top", "right", "bottom", "left"]
+    },
+    "DocNote": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/NoteKind"
+        },
+        "label": {
+          "type": ["string", "null"]
+        },
+        "paragraphs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Paragraph"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": ["id", "kind", "paragraphs"]
+    },
+    "DocObject": {
+      "oneOf": [
+        {
+          "description": "Last resolved state of a data link (shared between document links and sheet data links).",
+          "type": "object",
+          "properties": {
+            "cached": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/LinkValue"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "checked": {
+              "type": "number",
+              "format": "double"
+            },
+            "error": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/LinkError"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "const": "link"
+            },
+            "link": {
+              "$ref": "#/$defs/LinkReference"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind", "link", "checked"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "attachment"
+            },
+            "markup": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "parts": {
+              "type": "array",
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/EmbeddedPart"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind", "name", "markup"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "equation"
+            },
+            "linear": {
+              "type": ["string", "null"]
+            },
+            "namespaces": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "omml": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind", "omml"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "sequence"
+            },
+            "label": {
+              "$ref": "#/$defs/CaptionLabel"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind", "label", "value"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "anchor": {
+              "type": "string"
+            },
+            "display": {
+              "$ref": "#/$defs/ReferenceDisplay"
+            },
+            "kind": {
+              "type": "string",
+              "const": "reference"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind", "anchor", "display", "value"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "alt": {
+              "type": ["string", "null"]
+            },
+            "anchor": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/DrawingAnchor"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "appearance": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/PictureAppearance"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "asset": {
+              "description": "The asset ID of its bytes (CHANGE-ASSET-001).",
+              "type": "string"
+            },
+            "border": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/PictureBorder"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "decorative": {
+              "type": ["boolean", "null"]
+            },
+            "format": {
+              "$ref": "#/$defs/ImageFormat"
+            },
+            "height": {
+              "type": "number",
+              "format": "double"
+            },
+            "kind": {
+              "type": "string",
+              "const": "picture"
+            },
+            "original": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/OriginalPicture"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "width": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind", "format", "asset", "width", "height"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "alt": {
+              "type": ["string", "null"]
+            },
+            "anchor": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/DrawingAnchor"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "decorative": {
+              "type": ["boolean", "null"]
+            },
+            "fill": {
+              "type": ["string", "null"]
+            },
+            "height": {
+              "type": "number",
+              "format": "double"
+            },
+            "kind": {
+              "type": "string",
+              "const": "shape"
+            },
+            "paragraphs": {
+              "description": "Each entry is a separate Word text-box paragraph; None is a shape without text.",
+              "type": ["array", "null"],
+              "items": {
+                "type": "string"
+              }
+            },
+            "preset": {
+              "type": "string"
+            },
+            "story": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/TextBoxStory"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "width": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind", "preset", "width", "height"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "page"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "pages"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "sectionPages"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "tab"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "note"
+            },
+            "note": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind", "note"]
+        }
+      ]
+    },
+    "DocPage": {
+      "description": "A document's page: its size and margins, in points.",
+      "type": "object",
+      "properties": {
+        "border": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DocBorder"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "color": {
+          "type": ["string", "null"]
+        },
+        "columns": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DocColumns"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "defaultTabStop": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "footerDistance": {
+          "type": "number",
+          "format": "double",
+          "default": 36.0
+        },
+        "headerDistance": {
+          "type": "number",
+          "format": "double",
+          "default": 36.0
+        },
+        "height": {
+          "type": "number",
+          "format": "double"
+        },
+        "lineNumbers": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DocLineNumbers"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "margins": {
+          "$ref": "#/$defs/DocMargins"
+        },
+        "section": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SectionOptions"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "width": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["width", "height", "margins"]
+    },
+    "DocPart": {
+      "type": "string",
+      "enum": ["header", "footer"]
+    },
+    "DocPictureSize": {
+      "description": "The dimensions of a resized inline picture, in points.",
+      "type": "object",
+      "properties": {
+        "height": {
+          "type": "number",
+          "format": "double"
+        },
+        "width": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["width", "height"]
+    },
+    "DocPlace": {
+      "description": "A position between UTF-16 code units in a document paragraph.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "paragraph": {
+          "type": "string"
+        }
+      },
+      "required": ["paragraph", "at"]
+    },
+    "DocRange": {
+      "description": "A comment's two ends. A deleted range is collapsed at the former text.",
+      "type": "object",
+      "properties": {
+        "deleted": {
+          "type": "boolean"
+        },
+        "from": {
+          "$ref": "#/$defs/DocPlace"
+        },
+        "to": {
+          "$ref": "#/$defs/DocPlace"
+        }
+      },
+      "required": ["from", "to"]
+    },
+    "DocRow": {
+      "type": "object",
+      "properties": {
+        "cells": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DocCell"
+          }
+        },
+        "exactHeight": {
+          "type": ["boolean", "null"]
+        },
+        "header": {
+          "type": ["boolean", "null"]
+        },
+        "height": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["id", "cells"]
+    },
+    "DocTable": {
+      "type": "object",
+      "properties": {
+        "align": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ParagraphAlign"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "autoFit": {
+          "type": ["boolean", "null"]
+        },
+        "columns": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          }
+        },
+        "description": {
+          "type": ["string", "null"]
+        },
+        "id": {
+          "type": "string"
+        },
+        "indent": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "look": {
+          "type": ["integer", "null"],
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "margins": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DocMargins"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "revision": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TableRevision"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DocRow"
+          }
+        },
+        "style": {
+          "type": ["string", "null"]
+        },
+        "title": {
+          "type": ["string", "null"]
+        },
+        "wordStyle": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WordTableStyle"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": ["id", "columns", "rows"]
+    },
+    "DrawingAnchor": {
+      "type": "object",
+      "properties": {
+        "distance": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DocMargins"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "horizontal": {
+          "$ref": "#/$defs/DrawingAxis"
+        },
+        "layer": {
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        },
+        "vertical": {
+          "$ref": "#/$defs/DrawingAxis"
+        },
+        "wrap": {
+          "$ref": "#/$defs/PictureWrap"
+        },
+        "wrapSide": {
+          "type": ["string", "null"]
+        }
+      },
+      "additionalProperties": false,
+      "required": ["wrap", "horizontal", "vertical"]
+    },
+    "DrawingAxis": {
+      "type": "object",
+      "properties": {
+        "align": {
+          "type": ["string", "null"]
+        },
+        "offset": {
+          "type": "number",
+          "format": "double",
+          "default": 0.0
+        },
+        "relativeFrom": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["relativeFrom"]
+    },
+    "EmbeddedPart": {
+      "type": "object",
+      "properties": {
+        "asset": {
+          "description": "The asset ID of its bytes (CHANGE-ASSET-001).",
+          "type": "string"
+        },
+        "contentType": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "relation": {
+          "type": "string"
+        }
+      },
+      "required": ["id", "relation", "name", "contentType", "asset"]
+    },
+    "FormatProperty": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "bold": {
+              "type": ["boolean", "null"]
+            }
+          },
+          "additionalProperties": false,
+          "required": ["bold"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "italic": {
+              "type": ["boolean", "null"]
+            }
+          },
+          "additionalProperties": false,
+          "required": ["italic"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "underline": {
+              "type": ["boolean", "null"]
+            }
+          },
+          "additionalProperties": false,
+          "required": ["underline"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "caps": {
+              "type": ["boolean", "null"]
+            }
+          },
+          "additionalProperties": false,
+          "required": ["caps"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "smallCaps": {
+              "type": ["boolean", "null"]
+            }
+          },
+          "additionalProperties": false,
+          "required": ["smallCaps"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "underlineStyle": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/UnderlineStyle"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": ["underlineStyle"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "underlineColor": {
+              "type": ["string", "null"]
+            }
+          },
+          "additionalProperties": false,
+          "required": ["underlineColor"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "strike": {
+              "type": ["boolean", "null"]
+            }
+          },
+          "additionalProperties": false,
+          "required": ["strike"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "script": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/TextScript"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": ["script"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "font": {
+              "type": ["string", "null"]
+            }
+          },
+          "additionalProperties": false,
+          "required": ["font"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "size": {
+              "type": ["number", "null"],
+              "format": "double"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["size"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "color": {
+              "type": ["string", "null"]
+            }
+          },
+          "additionalProperties": false,
+          "required": ["color"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "highlight": {
+              "type": ["string", "null"]
+            }
+          },
+          "additionalProperties": false,
+          "required": ["highlight"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "link": {
+              "type": ["string", "null"]
+            }
+          },
+          "additionalProperties": false,
+          "required": ["link"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "characterStyle": {
+              "type": ["string", "null"]
+            }
+          },
+          "additionalProperties": false,
+          "required": ["characterStyle"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "align": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ParagraphAlign"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": ["align"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "indentLeft": {
+              "type": ["number", "null"],
+              "format": "double"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["indentLeft"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "indentRight": {
+              "type": ["number", "null"],
+              "format": "double"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["indentRight"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "indentFirst": {
+              "type": ["number", "null"],
+              "format": "double"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["indentFirst"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "spaceBefore": {
+              "type": ["number", "null"],
+              "format": "double"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["spaceBefore"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "spaceAfter": {
+              "type": ["number", "null"],
+              "format": "double"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["spaceAfter"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "lineSpacing": {
+              "type": ["number", "null"],
+              "format": "double"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["lineSpacing"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "list": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ParagraphList"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": ["list"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "pageBreakBefore": {
+              "type": ["boolean", "null"]
+            }
+          },
+          "additionalProperties": false,
+          "required": ["pageBreakBefore"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "columnBreakBefore": {
+              "type": ["boolean", "null"]
+            }
+          },
+          "additionalProperties": false,
+          "required": ["columnBreakBefore"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "pageBreakAfter": {
+              "type": ["boolean", "null"]
+            }
+          },
+          "additionalProperties": false,
+          "required": ["pageBreakAfter"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "sectionBreakAfter": {
+              "type": ["boolean", "null"]
+            }
+          },
+          "additionalProperties": false,
+          "required": ["sectionBreakAfter"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "sectionEnd": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/DocPage"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": ["sectionEnd"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "numbering": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ListNumbering"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": ["numbering"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "tabStops": {
+              "type": ["array", "null"],
+              "items": {
+                "$ref": "#/$defs/TabStop"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": ["tabStops"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "bidi": {
+              "type": ["boolean", "null"]
+            }
+          },
+          "additionalProperties": false,
+          "required": ["bidi"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "keepNext": {
+              "type": ["boolean", "null"]
+            }
+          },
+          "additionalProperties": false,
+          "required": ["keepNext"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "keepLines": {
+              "type": ["boolean", "null"]
+            }
+          },
+          "additionalProperties": false,
+          "required": ["keepLines"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "widowControl": {
+              "type": ["boolean", "null"]
+            }
+          },
+          "additionalProperties": false,
+          "required": ["widowControl"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "contextualSpacing": {
+              "type": ["boolean", "null"]
+            }
+          },
+          "additionalProperties": false,
+          "required": ["contextualSpacing"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "lineRule": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/LineRule"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": ["lineRule"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "shading": {
+              "type": ["string", "null"]
+            }
+          },
+          "additionalProperties": false,
+          "required": ["shading"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "borders": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ParagraphBorders"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": ["borders"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "mark": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Marks"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": ["mark"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "suppressLineNumbers": {
+              "type": ["boolean", "null"]
+            }
+          },
+          "additionalProperties": false,
+          "required": ["suppressLineNumbers"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "suppressStyleList": {
+              "type": ["boolean", "null"]
+            }
+          },
+          "additionalProperties": false,
+          "required": ["suppressStyleList"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "style": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["style"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "finalSection": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SectionOptions"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": ["finalSection"]
+        }
+      ]
+    },
+    "FormatRevision": {
+      "type": "object",
+      "properties": {
+        "after": {
+          "$ref": "#/$defs/FormatProperty"
+        },
+        "before": {
+          "$ref": "#/$defs/FormatProperty"
+        },
+        "mark": {
+          "$ref": "#/$defs/Suggestion"
+        }
+      },
+      "required": ["mark", "before", "after"]
+    },
+    "ImageFormat": {
+      "description": "Image formats accepted by documents, sheets, and assets.",
+      "type": "string",
+      "enum": ["png", "jpeg", "gif", "webp", "bmp", "tiff", "ico", "svg", "emf", "wmf"]
+    },
+    "LineNumberRestart": {
+      "type": "string",
+      "enum": ["continuous", "newPage", "newSection"]
+    },
+    "LineRule": {
+      "type": "string",
+      "enum": ["exact", "atLeast"]
+    },
+    "LinkAddress": {
+      "description": "An anchor's ID, or an address in the part's own form (`B4:D20`).",
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "anchor": {
+              "type": "string"
+            }
+          },
+          "required": ["anchor"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "range": {
+              "type": "string"
+            }
+          },
+          "required": ["range"]
+        }
+      ]
+    },
+    "LinkCell": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LinkScalar"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["text"]
+    },
+    "LinkColumn": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": ["name"]
+    },
+    "LinkError": {
+      "description": "Why a data link could not be resolved (`LINK-ERROR-001`).",
+      "type": "string",
+      "enum": ["missingFile", "missingAddress", "noAccess", "wrongKind", "cycle"]
+    },
+    "LinkParagraph": {
+      "type": "object",
+      "properties": {
+        "style": {
+          "type": ["string", "null"]
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": ["text"]
+    },
+    "LinkReference": {
+      "description": "Where a data link points: `file` the workbook, `part` the document/sheet/canvas, `at` the\nanchor or range, and `shown` its display text (`LINK-REF-001`).",
+      "type": "object",
+      "properties": {
+        "at": {
+          "$ref": "#/$defs/LinkAddress"
+        },
+        "file": {
+          "type": "string"
+        },
+        "part": {
+          "type": ["string", "null"]
+        },
+        "shown": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["file", "at", "shown"]
+    },
+    "LinkScalar": {
+      "description": "One scalar value carried by a data link.",
+      "anyOf": [
+        {
+          "type": "number",
+          "format": "double"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "boolean"
+        }
+      ]
+    },
+    "LinkValue": {
+      "description": "What resolving a data link yields (`LINK-VALUE-001`, plus canvas `picture`).",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "paragraphs": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/LinkParagraph"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "text"
+            }
+          },
+          "required": ["type", "paragraphs"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "format": {
+              "type": ["string", "null"]
+            },
+            "text": {
+              "type": ["string", "null"]
+            },
+            "type": {
+              "type": "string",
+              "const": "value"
+            },
+            "value": {
+              "$ref": "#/$defs/LinkScalar"
+            }
+          },
+          "required": ["type", "value"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "columns": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/LinkColumn"
+              }
+            },
+            "header": {
+              "description": "Whether `columns` are the source's own header row rather than generated names\n(`Column 1`, ...).",
+              "type": ["boolean", "null"]
+            },
+            "rows": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/LinkCell"
+                }
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "table"
+            }
+          },
+          "required": ["type", "columns", "rows"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "alt": {
+              "type": ["string", "null"]
+            },
+            "asset": {
+              "type": "string"
+            },
+            "format": {
+              "type": "string"
+            },
+            "height": {
+              "type": "integer",
+              "format": "uint32",
+              "default": 0,
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "picture"
+            },
+            "width": {
+              "type": "integer",
+              "format": "uint32",
+              "default": 0,
+              "minimum": 0
+            }
+          },
+          "required": ["type", "format", "asset"]
+        }
+      ]
+    },
+    "LinkedBlock": {
+      "type": "object",
+      "properties": {
+        "cached": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LinkValue"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "checked": {
+          "type": "number",
+          "format": "double"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LinkError"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "id": {
+          "type": "string"
+        },
+        "link": {
+          "$ref": "#/$defs/LinkReference"
+        },
+        "look": {
+          "type": ["integer", "null"],
+          "format": "uint16",
+          "default": null,
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "style": {
+          "type": ["string", "null"],
+          "default": null
+        }
+      },
+      "required": ["id", "link", "checked"]
+    },
+    "ListLevel": {
+      "type": "object",
+      "properties": {
+        "font": {
+          "type": ["string", "null"]
+        },
+        "indentFirst": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "indentLeft": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "list": {
+          "$ref": "#/$defs/ParagraphList"
+        },
+        "pattern": {
+          "type": "string"
+        },
+        "restart": {
+          "type": ["integer", "null"],
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "start": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "startOverride": {
+          "type": ["integer", "null"],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "style": {
+          "type": ["string", "null"]
+        },
+        "wordFormat": {
+          "type": ["string", "null"]
+        }
+      },
+      "required": ["list", "pattern", "start"]
+    },
+    "ListNumbering": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "levels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ListLevel"
+          }
+        },
+        "values": {
+          "description": "Current counters through this paragraph's level. Derived along with its visible label.",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          }
+        }
+      },
+      "required": ["id", "levels"]
+    },
+    "MarginStory": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "paragraphs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Paragraph"
+          }
+        },
+        "part": {
+          "$ref": "#/$defs/DocPart"
+        },
+        "variant": {
+          "$ref": "#/$defs/MarginVariant"
+        }
+      },
+      "required": ["id", "part", "variant", "paragraphs"]
+    },
+    "MarginVariant": {
+      "type": "string",
+      "enum": ["default", "first", "even"]
+    },
+    "MarkChanges": {
+      "description": "Marks set on text: each a value, or `null` to take it out (back to the style's).\nOne left out stays as it is.",
+      "type": "object",
+      "properties": {
+        "bold": {
+          "type": ["boolean", "null"]
+        },
+        "caps": {
+          "type": ["boolean", "null"]
+        },
+        "characterStyle": {
+          "type": ["string", "null"]
+        },
+        "color": {
+          "description": "As `#RRGGBB`.",
+          "type": ["string", "null"]
+        },
+        "deleted": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Suggestion"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "drawing": {
+          "description": "Replace a drawing in place, keeping comment and selection endpoints intact.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DocObject"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "font": {
+          "type": ["string", "null"]
+        },
+        "formatted": {
+          "type": ["array", "null"],
+          "items": {
+            "$ref": "#/$defs/FormatRevision"
+          }
+        },
+        "highlight": {
+          "description": "As `#RRGGBB`.",
+          "type": ["string", "null"]
+        },
+        "inserted": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Suggestion"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "italic": {
+          "type": ["boolean", "null"]
+        },
+        "link": {
+          "type": ["string", "null"]
+        },
+        "pictureAlt": {
+          "description": "New alternative text for the pictures in the span.",
+          "type": ["string", "null"]
+        },
+        "pictureSize": {
+          "description": "New dimensions for the pictures in the span.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DocPictureSize"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "script": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TextScript"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "size": {
+          "description": "In points.",
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "smallCaps": {
+          "type": ["boolean", "null"]
+        },
+        "strike": {
+          "type": ["boolean", "null"]
+        },
+        "underline": {
+          "type": ["boolean", "null"]
+        },
+        "underlineColor": {
+          "type": ["string", "null"]
+        },
+        "underlineStyle": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UnderlineStyle"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "Marks": {
+      "description": "The marks of a piece of text: each left out is its paragraph's style's, and\n`null` is the same as left out. Keys it does not know are ignored.",
+      "type": "object",
+      "properties": {
+        "bold": {
+          "type": ["boolean", "null"]
+        },
+        "caps": {
+          "type": ["boolean", "null"]
+        },
+        "characterStyle": {
+          "type": ["string", "null"]
+        },
+        "color": {
+          "type": ["string", "null"]
+        },
+        "deleted": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Suggestion"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "font": {
+          "type": ["string", "null"]
+        },
+        "formatted": {
+          "type": ["array", "null"],
+          "items": {
+            "$ref": "#/$defs/FormatRevision"
+          }
+        },
+        "highlight": {
+          "type": ["string", "null"]
+        },
+        "inserted": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Suggestion"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "italic": {
+          "type": ["boolean", "null"]
+        },
+        "legacyLiteral": {
+          "type": "boolean",
+          "default": false
+        },
+        "link": {
+          "type": ["string", "null"]
+        },
+        "object": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DocObject"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "script": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TextScript"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "size": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "smallCaps": {
+          "type": ["boolean", "null"]
+        },
+        "strike": {
+          "type": ["boolean", "null"]
+        },
+        "underline": {
+          "type": ["boolean", "null"]
+        },
+        "underlineColor": {
+          "type": ["string", "null"]
+        },
+        "underlineStyle": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UnderlineStyle"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "NamedStyle": {
+      "description": "The properties explicitly set by one named Word style. References use stable style keys.",
+      "type": "object",
+      "properties": {
+        "basedOn": {
+          "type": ["string", "null"]
+        },
+        "character": {
+          "type": ["boolean", "null"]
+        },
+        "clearedTabs": {
+          "description": "Positions at which this style cancels an inherited tab stop.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          }
+        },
+        "extra": {
+          "type": ["string", "null"]
+        },
+        "letterSpacing": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "linked": {
+          "type": ["string", "null"]
+        },
+        "name": {
+          "type": "string"
+        },
+        "next": {
+          "type": ["string", "null"]
+        },
+        "outlineLevel": {
+          "type": ["integer", "null"],
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "paragraph": {
+          "$ref": "#/$defs/ParagraphChanges",
+          "default": {}
+        },
+        "recommended": {
+          "type": ["boolean", "null"]
+        },
+        "run": {
+          "$ref": "#/$defs/MarkChanges",
+          "default": {}
+        },
+        "wordProperties": {
+          "description": "For richer Word properties, the editable projection and original property XML.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 2,
+            "minItems": 2
+          }
+        }
+      },
+      "required": ["name"]
+    },
+    "NoteFormat": {
+      "type": "string",
+      "enum": ["decimal", "lowerLetter", "lowerRoman", "symbol"]
+    },
+    "NoteKind": {
+      "type": "string",
+      "enum": ["foot", "end"]
+    },
+    "NoteOptions": {
+      "type": "object",
+      "properties": {
+        "format": {
+          "$ref": "#/$defs/NoteFormat"
+        },
+        "placement": {
+          "$ref": "#/$defs/NotePlacement"
+        },
+        "restart": {
+          "$ref": "#/$defs/NoteRestart"
+        },
+        "start": {
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        }
+      },
+      "required": ["format", "start", "restart", "placement"]
+    },
+    "NotePlacement": {
+      "type": "string",
+      "enum": ["pageBottom", "beneathText", "docEnd", "sectEnd"]
+    },
+    "NoteRestart": {
+      "type": "string",
+      "enum": ["continuous", "eachSect", "eachPage"]
+    },
+    "NumberingFormat": {
+      "description": "How a numbered paragraph's number is written.",
+      "type": "string",
+      "enum": [
+        "1.",
+        "1)",
+        "(1)",
+        "a.",
+        "a)",
+        "(a)",
+        "A.",
+        "A)",
+        "(A)",
+        "i.",
+        "i)",
+        "(i)",
+        "I.",
+        "I)",
+        "(I)"
+      ]
+    },
+    "OriginalPicture": {
+      "type": "object",
+      "properties": {
+        "asset": {
+          "description": "The asset ID of its bytes (CHANGE-ASSET-001).",
+          "type": "string"
+        },
+        "format": {
+          "$ref": "#/$defs/ImageFormat"
+        },
+        "height": {
+          "type": "number",
+          "format": "double"
+        },
+        "width": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["format", "asset", "width", "height"]
+    },
+    "PageNumberFormat": {
+      "type": "string",
+      "enum": ["decimal", "lowerRoman", "upperRoman", "lowerLetter", "upperLetter"]
+    },
+    "Paragraph": {
+      "description": "A paragraph of a document: its ID, its style, its text in runs, and what it sets\napart from its style (what is left out is its style's).",
+      "type": "object",
+      "properties": {
+        "align": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ParagraphAlign"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "bidi": {
+          "type": ["boolean", "null"]
+        },
+        "borders": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ParagraphBorders"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "columnBreakBefore": {
+          "type": ["boolean", "null"]
+        },
+        "contextualSpacing": {
+          "type": ["boolean", "null"]
+        },
+        "firstPageOnly": {
+          "description": "Part of the distinct first-page header or footer that contains a cover drawing.",
+          "type": ["boolean", "null"]
+        },
+        "formatted": {
+          "type": ["array", "null"],
+          "items": {
+            "$ref": "#/$defs/FormatRevision"
+          }
+        },
+        "id": {
+          "type": "string"
+        },
+        "indentFirst": {
+          "description": "Points: below 0, its first line hangs.",
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "indentLeft": {
+          "description": "Points.",
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "indentRight": {
+          "description": "Points.",
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "inserted": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Suggestion"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "joined": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Suggestion"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "keepLines": {
+          "type": ["boolean", "null"]
+        },
+        "keepNext": {
+          "type": ["boolean", "null"]
+        },
+        "label": {
+          "type": ["string", "null"]
+        },
+        "lineRule": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LineRule"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "lineSpacing": {
+          "description": "A multiple of a line: 1, 1.15, 2.",
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "list": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ParagraphList"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "mark": {
+          "description": "Direct character formatting of the paragraph mark.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Marks"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "numbering": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ListNumbering"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "pageBreakAfter": {
+          "description": "A run-level page break ending this paragraph, before its paragraph mark.",
+          "type": ["boolean", "null"]
+        },
+        "pageBreakBefore": {
+          "type": ["boolean", "null"]
+        },
+        "runs": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Run"
+          }
+        },
+        "sectionBreakAfter": {
+          "type": ["boolean", "null"]
+        },
+        "sectionEnd": {
+          "description": "Properties of the section ending with this paragraph mark.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DocPage"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "shading": {
+          "type": ["string", "null"]
+        },
+        "spaceAfter": {
+          "description": "Points.",
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "spaceBefore": {
+          "description": "Points.",
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "style": {
+          "type": "string"
+        },
+        "suppressLineNumbers": {
+          "type": ["boolean", "null"]
+        },
+        "suppressStyleList": {
+          "type": ["boolean", "null"]
+        },
+        "tabStops": {
+          "type": ["array", "null"],
+          "items": {
+            "$ref": "#/$defs/TabStop"
+          }
+        },
+        "widowControl": {
+          "type": ["boolean", "null"]
+        }
+      },
+      "additionalProperties": false,
+      "required": ["id", "style"]
+    },
+    "ParagraphAlign": {
+      "description": "How a paragraph's lines are placed between its indents.",
+      "type": "string",
+      "enum": ["left", "center", "right", "justify"]
+    },
+    "ParagraphBorders": {
+      "type": "object",
+      "properties": {
+        "between": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DocBorder"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "bottom": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DocBorder"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "left": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DocBorder"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "right": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DocBorder"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "top": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DocBorder"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "ParagraphChanges": {
+      "description": "What a paragraph sets apart from its style: each a value, or `null` to take it out\n(back to the style's). One left out stays as it is.",
+      "type": "object",
+      "properties": {
+        "align": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ParagraphAlign"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "bidi": {
+          "type": ["boolean", "null"]
+        },
+        "borders": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ParagraphBorders"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "columnBreakBefore": {
+          "type": ["boolean", "null"]
+        },
+        "contextualSpacing": {
+          "type": ["boolean", "null"]
+        },
+        "firstPageOnly": {
+          "description": "Part of the distinct first-page header or footer that contains a cover drawing.",
+          "type": ["boolean", "null"]
+        },
+        "formatted": {
+          "type": ["array", "null"],
+          "items": {
+            "$ref": "#/$defs/FormatRevision"
+          }
+        },
+        "indentFirst": {
+          "description": "Points: below 0, its first line hangs.",
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "indentLeft": {
+          "description": "Points.",
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "indentRight": {
+          "description": "Points.",
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "inserted": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Suggestion"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "joined": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Suggestion"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "keepLines": {
+          "type": ["boolean", "null"]
+        },
+        "keepNext": {
+          "type": ["boolean", "null"]
+        },
+        "lineRule": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LineRule"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "lineSpacing": {
+          "description": "A multiple of a line: 1, 1.15, 2.",
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "list": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ParagraphList"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "mark": {
+          "description": "Direct character formatting of the paragraph mark.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Marks"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "numbering": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ListNumbering"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "pageBreakAfter": {
+          "description": "A run-level page break ending this paragraph, before its paragraph mark.",
+          "type": ["boolean", "null"]
+        },
+        "pageBreakBefore": {
+          "type": ["boolean", "null"]
+        },
+        "sectionBreakAfter": {
+          "type": ["boolean", "null"]
+        },
+        "sectionEnd": {
+          "description": "Properties of the section ending with this paragraph mark.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DocPage"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "shading": {
+          "type": ["string", "null"]
+        },
+        "spaceAfter": {
+          "description": "Points.",
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "spaceBefore": {
+          "description": "Points.",
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "suppressLineNumbers": {
+          "type": ["boolean", "null"]
+        },
+        "suppressStyleList": {
+          "type": ["boolean", "null"]
+        },
+        "tabStops": {
+          "type": ["array", "null"],
+          "items": {
+            "$ref": "#/$defs/TabStop"
+          }
+        },
+        "widowControl": {
+          "type": ["boolean", "null"]
+        }
+      },
+      "additionalProperties": false
+    },
+    "ParagraphList": {
+      "description": "The list a paragraph is in, at its level (0 to 8).",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "bullet": {
+              "description": "Its character: `•`, `○`, `▪` by level when left out, over again.",
+              "type": ["string", "null"]
+            },
+            "kind": {
+              "type": "string",
+              "const": "bullet"
+            },
+            "level": {
+              "type": "integer",
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind", "level"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "format": {
+              "description": "`1.`, `a.`, `i.` by level when left out, over again.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/NumberingFormat"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "const": "number"
+            },
+            "level": {
+              "type": "integer",
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind", "level"]
+        }
+      ]
+    },
+    "PictureAppearance": {
+      "description": "`DrawingML` preset geometry and effect chosen in Picture Styles.",
+      "type": "object",
+      "properties": {
+        "effect": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PictureEffect"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "geometry": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["geometry"]
+    },
+    "PictureBorder": {
+      "type": "object",
+      "properties": {
+        "color": {
+          "type": "string"
+        },
+        "style": {
+          "$ref": "#/$defs/DocBorderStyle"
+        },
+        "width": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["color", "width", "style"]
+    },
+    "PictureEffect": {
+      "type": "string",
+      "enum": ["shadow", "reflection", "softEdge", "bevel"]
+    },
+    "PictureWrap": {
+      "type": "string",
+      "enum": ["square", "tight", "through", "topAndBottom", "behindText", "inFrontOfText"]
+    },
+    "ReferenceDisplay": {
+      "type": "string",
+      "enum": ["text", "page", "position"]
+    },
+    "Run": {
+      "description": "A piece of a paragraph's text with its marks. Runs side by side are never the same in\nevery mark, and none is empty.",
+      "type": "object",
+      "properties": {
+        "bold": {
+          "type": ["boolean", "null"]
+        },
+        "caps": {
+          "type": ["boolean", "null"]
+        },
+        "characterStyle": {
+          "type": ["string", "null"]
+        },
+        "color": {
+          "type": ["string", "null"]
+        },
+        "deleted": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Suggestion"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "font": {
+          "type": ["string", "null"]
+        },
+        "formatted": {
+          "type": ["array", "null"],
+          "items": {
+            "$ref": "#/$defs/FormatRevision"
+          }
+        },
+        "highlight": {
+          "type": ["string", "null"]
+        },
+        "inserted": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Suggestion"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "italic": {
+          "type": ["boolean", "null"]
+        },
+        "legacyLiteral": {
+          "type": "boolean",
+          "default": false
+        },
+        "link": {
+          "type": ["string", "null"]
+        },
+        "object": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DocObject"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "script": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TextScript"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "size": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "smallCaps": {
+          "type": ["boolean", "null"]
+        },
+        "strike": {
+          "type": ["boolean", "null"]
+        },
+        "text": {
+          "description": "UTF-16 editing offsets count a tab or a manual line break as one.",
+          "type": "string"
+        },
+        "underline": {
+          "type": ["boolean", "null"]
+        },
+        "underlineColor": {
+          "type": ["string", "null"]
+        },
+        "underlineStyle": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UnderlineStyle"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["text"]
+    },
+    "SectionOptions": {
+      "type": "object",
+      "properties": {
+        "differentEven": {
+          "type": ["boolean", "null"]
+        },
+        "differentFirst": {
+          "type": ["boolean", "null"]
+        },
+        "numberFormat": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PageNumberFormat"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "numberStart": {
+          "type": ["integer", "null"],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "start": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SectionStart"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "stories": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MarginStory"
+          }
+        }
+      }
+    },
+    "SectionStart": {
+      "type": "string",
+      "enum": ["nextPage", "continuous", "evenPage", "oddPage"]
+    },
+    "Suggestion": {
+      "description": "A tracked change, identified and dated by its authoring envelope.",
+      "type": "object",
+      "properties": {
+        "author": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "time": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "required": ["id", "author", "time"]
+    },
+    "TabAlignment": {
+      "type": "string",
+      "enum": ["left", "center", "right", "decimal", "bar"]
+    },
+    "TabLeader": {
+      "type": "string",
+      "enum": ["none", "dot", "hyphen", "underscore"]
+    },
+    "TabStop": {
+      "type": "object",
+      "properties": {
+        "alignment": {
+          "$ref": "#/$defs/TabAlignment"
+        },
+        "leader": {
+          "$ref": "#/$defs/TabLeader"
+        },
+        "position": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "required": ["position", "alignment", "leader"]
+    },
+    "TableCondition": {
+      "type": "object",
+      "properties": {
+        "bold": {
+          "type": ["boolean", "null"]
+        },
+        "borders": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BorderLines"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "color": {
+          "type": ["string", "null"]
+        },
+        "fill": {
+          "type": ["string", "null"]
+        }
+      }
+    },
+    "TableRevision": {
+      "type": "object",
+      "properties": {
+        "accompanying": {
+          "description": "Empty writing paragraphs created alongside an inserted table.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "bands": {
+          "description": "Further independently reviewable edits on the same set of rows or columns.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BandRevision"
+          }
+        },
+        "deleted": {
+          "type": "boolean"
+        },
+        "description": {
+          "type": "string"
+        },
+        "mark": {
+          "$ref": "#/$defs/Suggestion"
+        },
+        "original": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DocTable"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": ["mark", "description", "deleted"]
+    },
+    "TextBoxStory": {
+      "description": "Editable drawing text, using the same paragraph identities and offsets as other Word stories.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "paragraphs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Paragraph"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": ["id", "paragraphs"]
+    },
+    "TextScript": {
+      "description": "Sub- or superscript.",
+      "type": "string",
+      "enum": ["sub", "super"]
+    },
+    "TocEntry": {
+      "type": "object",
+      "properties": {
+        "cachedPage": {
+          "type": ["string", "null"]
+        },
+        "level": {
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "paragraph": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["paragraph", "level", "text"]
+    },
+    "TocOptions": {
+      "type": "object",
+      "properties": {
+        "hyperlinks": {
+          "type": "boolean"
+        },
+        "leader": {
+          "$ref": "#/$defs/TabLeader"
+        },
+        "omitPageLevels": {
+          "type": ["array", "null"],
+          "items": {
+            "type": "integer",
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
+        "pageNumbers": {
+          "type": "boolean"
+        },
+        "rightAlign": {
+          "type": "boolean"
+        },
+        "separator": {
+          "description": "Optional Word field arguments used by imported tables.",
+          "type": ["string", "null"]
+        }
+      },
+      "additionalProperties": false,
+      "required": ["leader", "pageNumbers", "rightAlign", "hyperlinks"]
+    },
+    "UnderlineStyle": {
+      "type": "string",
+      "enum": ["double", "words"]
+    },
+    "VerticalAlign": {
+      "type": "string",
+      "enum": ["top", "middle", "bottom"]
+    },
+    "WordTableStyle": {
+      "type": "object",
+      "properties": {
+        "conditions": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/TableCondition"
+          }
+        },
+        "definitions": {
+          "description": "Word style definitions, including the basedOn chain. Keep properties outside\nthe editor's display subset when writing the document back to Word.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": ["id", "conditions"]
+    }
+  }
+}

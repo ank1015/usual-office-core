@@ -1,13 +1,14 @@
-//! SLIDES-AGENT-008: the JSON Schema of a slides operation, generated from the Rust types, is the
-//! one `contracts/ops/` keeps: it cannot drift. `UPDATE_SCHEMA=1 cargo test -p usual-slides
-//! --test schema` writes it again after a change to the types (then `pnpm fix` formats it: it is
-//! compared as JSON, not as text). Every operation is in it, with an example that applies.
+//! SLIDES-AGENT-008: the JSON Schemas of a slides operation and of the native deck file,
+//! generated from the Rust types, are the ones `contracts/ops/` and `contracts/files/` keep: they
+//! cannot drift. `UPDATE_SCHEMA=1 cargo test -p usual-slides --test schema` writes them again
+//! after a change to the types (then `pnpm fix` formats them: they are compared as JSON, not as
+//! text). Every operation is in the operation schema, with an example that applies.
 
 use std::path::PathBuf;
 
 fn kept(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../contracts/ops")
+        .join("../../contracts")
         .join(name)
 }
 
@@ -31,7 +32,15 @@ fn same(name: &str, schema: &schemars::Schema) {
 
 #[test]
 fn the_kept_schema_is_the_types() {
-    same("slides.op.schema.json", &usual_slides::schema::op());
+    same("ops/slides.op.schema.json", &usual_slides::schema::op());
+}
+
+#[test]
+fn the_kept_file_schema_is_the_types() {
+    same(
+        "files/slides.file.schema.json",
+        &usual_slides::schema::file(),
+    );
 }
 
 #[test]

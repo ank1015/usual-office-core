@@ -1,0 +1,5108 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SheetsFile",
+  "description": "A workbook's native file, `usual-office/workbook` version 1, as `file::to_json` writes it and\n`file::from_json` reads it: the grid sheets of a workbook and what is on them.",
+  "type": "object",
+  "properties": {
+    "assets": {
+      "description": "The bytes of the assets its pictures name, as base64 by asset ID (the SHA-256 of the\nbytes), when written with them (`to_json_with_assets`).",
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      },
+      "default": {}
+    },
+    "calculationMode": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CalculationMode"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "dataLinks": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/LinkState"
+      }
+    },
+    "definedNames": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/DefinedName"
+      }
+    },
+    "format": {
+      "type": "string",
+      "const": "usual-office/workbook"
+    },
+    "lastChange": {
+      "description": "Absent from files no change was applied to, and from those written before changes had\nIDs.",
+      "type": ["string", "null"],
+      "default": null
+    },
+    "sheets": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/SheetFile"
+      }
+    },
+    "structurePassword": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PasswordHash"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "structureProtected": {
+      "type": "boolean",
+      "default": false
+    },
+    "theme": {
+      "type": ["array", "null"],
+      "default": null,
+      "items": {
+        "type": "string"
+      }
+    },
+    "version": {
+      "type": "integer",
+      "format": "uint32",
+      "const": 1,
+      "minimum": 0
+    },
+    "xlsxDefaultFont": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CellFormat"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    }
+  },
+  "additionalProperties": false,
+  "required": ["format", "version", "sheets"],
+  "$defs": {
+    "AllowedAction": {
+      "type": "string",
+      "enum": [
+        "selectLockedCells",
+        "selectUnlockedCells",
+        "formatCells",
+        "formatColumns",
+        "formatRows",
+        "insertColumns",
+        "insertRows",
+        "insertHyperlinks",
+        "deleteColumns",
+        "deleteRows",
+        "sort",
+        "useAutoFilter",
+        "usePivotTable",
+        "editObjects",
+        "editScenarios"
+      ]
+    },
+    "AxisOptions": {
+      "description": "The options of one axis, as Sheets' Customize tab has them for the horizontal and vertical\naxis and for their gridlines and ticks. The defaults draw it as Sheets does.",
+      "type": "object",
+      "properties": {
+        "appearance": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChartAxisAppearance"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "format": {
+          "description": "How its labels show their numbers; the data's format when absent.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NumberFormat"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "gridlines": {
+          "description": "Its gridlines and ticks.",
+          "$ref": "#/$defs/Gridlines"
+        },
+        "hidden": {
+          "type": "boolean"
+        },
+        "hideLabels": {
+          "description": "Without its labels.",
+          "type": "boolean"
+        },
+        "logScale": {
+          "description": "For an axis of values: powers of ten apart instead of evenly.",
+          "type": "boolean"
+        },
+        "max": {
+          "description": "For an axis of values: where it ends.",
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "min": {
+          "description": "For an axis of values: where it starts, instead of a round number below the data.",
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "reverse": {
+          "description": "Drawn the other way: values from the top (or the right), labels from the last.",
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Baseline": {
+      "description": "Placement of a glyph above or below its usual baseline.",
+      "type": "string",
+      "enum": ["superscript", "subscript"]
+    },
+    "Border": {
+      "description": "A stroke on a cell edge, shared between documents and spreadsheets.",
+      "type": "object",
+      "properties": {
+        "color": {
+          "type": "string"
+        },
+        "style": {
+          "$ref": "#/$defs/BorderStyle"
+        },
+        "weight": {
+          "description": "Line weight in eighths of a point, as stored in Word.",
+          "type": ["integer", "null"],
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": ["style", "color"]
+    },
+    "BorderStyle": {
+      "description": "Stroke styles supported on a cell edge (superset covering both Word and Excel).",
+      "type": "string",
+      "enum": [
+        "hairline",
+        "solid",
+        "solidMedium",
+        "solidThick",
+        "dashed",
+        "dotted",
+        "double",
+        "mediumDashed",
+        "dashDot",
+        "mediumDashDot",
+        "dashDotDot",
+        "mediumDashDotDot",
+        "slantDashDot"
+      ]
+    },
+    "CalculationMode": {
+      "type": "string",
+      "enum": ["automatic", "automaticExceptForDataTables", "manual"]
+    },
+    "Cell": {
+      "description": "A cell that is not blank: what was typed in it, and, for a formula in manual calculation,\nthe value it shows.",
+      "type": "object",
+      "properties": {
+        "cached": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Value"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "col": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "input": {
+          "type": "string"
+        },
+        "row": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": ["row", "col", "input"]
+    },
+    "CellFormat": {
+      "description": "The attributes of a cell, omitting those not set.",
+      "type": "object",
+      "properties": {
+        "accountingUnderline": {
+          "type": ["boolean", "null"]
+        },
+        "baseline": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Baseline"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "bold": {
+          "type": ["boolean", "null"]
+        },
+        "checkbox": {
+          "type": ["boolean", "null"]
+        },
+        "diagonalDown": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Border"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "diagonalUp": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Border"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "doubleUnderline": {
+          "type": ["boolean", "null"]
+        },
+        "fillColor": {
+          "type": ["string", "null"]
+        },
+        "fillGradient": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GradientFill"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fillPattern": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FillPattern"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fontFamily": {
+          "type": ["string", "null"]
+        },
+        "fontFamilyClass": {
+          "type": ["integer", "null"],
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "fontOutline": {
+          "type": ["boolean", "null"]
+        },
+        "fontShadow": {
+          "type": ["boolean", "null"]
+        },
+        "fontSize": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "hidden": {
+          "type": ["boolean", "null"]
+        },
+        "horizontalAlign": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HorizontalAlign"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "indent": {
+          "type": ["integer", "null"],
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "italic": {
+          "type": ["boolean", "null"]
+        },
+        "locked": {
+          "type": ["boolean", "null"]
+        },
+        "numberFormat": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NumberFormat"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rotation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Rotation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "strikethrough": {
+          "type": ["boolean", "null"]
+        },
+        "textColor": {
+          "type": ["string", "null"]
+        },
+        "underline": {
+          "type": ["boolean", "null"]
+        },
+        "verticalAlign": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VerticalAlign"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "wrap": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Wrap"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "CellLink": {
+      "description": "A cell that is a link, as `links(sheet)` lists it.",
+      "type": "object",
+      "properties": {
+        "col": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "row": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "url": {
+          "description": "What the link opens: a web or mail address as it was given, or `#...` for a place in\nthis workbook (as Sheets' `#gid=...` links). An address without a scheme, such as\n`example.com`, is opened as `https://`.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["row", "col", "url"]
+    },
+    "CellNote": {
+      "type": "object",
+      "properties": {
+        "author": {
+          "type": ["string", "null"]
+        },
+        "col": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "row": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["row", "col", "text"]
+    },
+    "CellRef": {
+      "description": "Where a cell is: its row and column, both from 0. `A1` is row 0, column 0.",
+      "type": "object",
+      "properties": {
+        "col": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "row": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": ["row", "col"]
+    },
+    "Chart": {
+      "description": "A chart on a sheet.",
+      "type": "object",
+      "properties": {
+        "anchor": {
+          "description": "Where its top-left corner is.",
+          "$ref": "#/$defs/ChartAnchor"
+        },
+        "height": {
+          "description": "In pixels.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "id": {
+          "description": "Unique among the workbook's charts.",
+          "type": "string"
+        },
+        "spec": {
+          "$ref": "#/$defs/ChartSpec"
+        },
+        "width": {
+          "description": "In pixels.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "z": {
+          "description": "Its place in the sheet's one stack of charts and drawings (see\n[`Sheets::object_order`]): higher is in front. Set by the workbook.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": ["id", "spec", "anchor", "width", "height"]
+    },
+    "ChartAnchor": {
+      "description": "Where a chart's top-left corner is: `dx` and `dy` pixels right of and below the top-left\ncorner of the cell at `row`, `col`. It moves with that cell when rows and columns are\ninserted or deleted; when the cell is deleted, it goes to the first row (or column) after\nthe deleted ones.",
+      "type": "object",
+      "properties": {
+        "col": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "dx": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "dy": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "row": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": ["row", "col", "dx", "dy"]
+    },
+    "ChartAppearance": {
+      "type": "object",
+      "properties": {
+        "altText": {
+          "type": ["string", "null"]
+        },
+        "dataTable": {
+          "type": "boolean"
+        },
+        "gapWidth": {
+          "type": ["integer", "null"],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "legendText": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChartTextStyle"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "titlePosition": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChartTitlePosition"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "titleText": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChartTextStyle"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "ChartAxisAppearance": {
+      "description": "Optional sizing, ticks and label formatting for one axis.",
+      "type": "object",
+      "properties": {
+        "crossesAt": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "majorTicks": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChartTickPosition"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "majorUnit": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "minorTicks": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChartTickPosition"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "minorUnit": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "text": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChartTextStyle"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "ChartKind": {
+      "description": "Sheets' common chart types.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "column",
+            "bar",
+            "line",
+            "area",
+            "pie",
+            "doughnut",
+            "scatter",
+            "bubble",
+            "histogram",
+            "pareto",
+            "boxAndWhisker",
+            "treemap",
+            "sunburst",
+            "waterfall",
+            "radar",
+            "funnel"
+          ]
+        },
+        {
+          "description": "Each series a column, line or area (see [`ChartSeries::kind`]).",
+          "type": "string",
+          "const": "combo"
+        }
+      ]
+    },
+    "ChartLine": {
+      "type": "string",
+      "enum": ["none", "straight", "smooth"]
+    },
+    "ChartOptions": {
+      "type": "object",
+      "properties": {
+        "bins": {
+          "type": ["integer", "null"],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "bubbleSizes": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DataRange"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "dataTable": {
+          "type": ["boolean", "null"]
+        },
+        "filledRadar": {
+          "type": ["boolean", "null"]
+        },
+        "hierarchy": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DataRange"
+          }
+        },
+        "line": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChartLine"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "markers": {
+          "type": ["boolean", "null"]
+        },
+        "overlayTitle": {
+          "type": ["boolean", "null"]
+        },
+        "totalPoints": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "ChartSeries": {
+      "description": "One series of a chart.",
+      "type": "object",
+      "properties": {
+        "color": {
+          "description": "`#rrggbb`; the app's palette when absent.",
+          "type": ["string", "null"]
+        },
+        "dataLabels": {
+          "description": "Its values written by its marks; none when absent.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DataLabels"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "kind": {
+          "description": "For a combo chart: how this series is drawn. Absent, the first series is columns and\nthe others lines, as in Sheets.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SeriesKind"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "lineWidth": {
+          "description": "A line's (or an area's outline) thickness in pixels, 0 to 32; 2 when absent.",
+          "type": ["integer", "null"],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "name": {
+          "type": ["string", "null"]
+        },
+        "outline": {
+          "type": ["string", "null"]
+        },
+        "pointShape": {
+          "description": "Circles when absent.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PointShape"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "pointSize": {
+          "description": "The size of its points in pixels, 0 to 64; absent, a scatter chart's are 7 and a\nline's are not drawn.",
+          "type": ["integer", "null"],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "range": {
+          "$ref": "#/$defs/DataRange"
+        },
+        "rightAxis": {
+          "description": "Drawn against an axis on the right.",
+          "type": "boolean",
+          "default": false
+        },
+        "trendline": {
+          "description": "None when absent.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Trendline"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": ["range"]
+    },
+    "ChartSpec": {
+      "description": "What a chart shows and how, as Sheets' chart editor sets it.",
+      "type": "object",
+      "properties": {
+        "appearance": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChartAppearance"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "background": {
+          "description": "The chart's background, `#rrggbb`; white when absent.",
+          "type": ["string", "null"]
+        },
+        "border": {
+          "description": "The colour of the chart's border, `#rrggbb`; none when absent.",
+          "type": ["string", "null"]
+        },
+        "font": {
+          "description": "The font of all the chart's text; the app's when absent.",
+          "type": ["string", "null"]
+        },
+        "header": {
+          "description": "Sheets' \"Use row 1 as headers\": the first cell of each range is a header, not data;\na series' header is its name.",
+          "type": "boolean",
+          "default": false
+        },
+        "hole": {
+          "description": "The hole of a pie, as a percentage of its radius: 0 for none. Absent, a doughnut's is\n50 and a pie's 0.",
+          "type": ["integer", "null"],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "horizontalAxis": {
+          "description": "The axis along the bottom: the labels' (a bar chart's values, a scatter chart's x).",
+          "$ref": "#/$defs/AxisOptions"
+        },
+        "includeHidden": {
+          "description": "Sheets' \"Plot hidden data\": without it, rows and columns hidden (by hand or by the\nsheet's filter) are left out of the data.",
+          "type": "boolean",
+          "default": false
+        },
+        "insertOptions": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChartOptions"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/ChartKind"
+        },
+        "labels": {
+          "description": "The labels (Sheets' X-axis, a pie's slices; a scatter chart's x values), one row or\none column of cells.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DataRange"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "legend": {
+          "$ref": "#/$defs/LegendPosition",
+          "default": "auto"
+        },
+        "pieLabel": {
+          "description": "What a pie's slices are labelled with.",
+          "$ref": "#/$defs/PieLabel"
+        },
+        "rightVerticalAxis": {
+          "description": "The axis on the right, of the series drawn against it.",
+          "$ref": "#/$defs/AxisOptions"
+        },
+        "series": {
+          "description": "The series, each one row or one column of cells. A pie or doughnut draws the first.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ChartSeries"
+          }
+        },
+        "stacking": {
+          "description": "For column, bar, area and line charts: none, stacked, or stacked to 100%.",
+          "$ref": "#/$defs/Stacking",
+          "default": "none"
+        },
+        "subtitle": {
+          "type": ["string", "null"]
+        },
+        "title": {
+          "type": ["string", "null"]
+        },
+        "verticalAxis": {
+          "description": "The axis on the left: the values' (a bar chart's labels).",
+          "$ref": "#/$defs/AxisOptions"
+        },
+        "xAxisTitle": {
+          "description": "The horizontal axis's title (for a bar chart, the axis of the labels is vertical).",
+          "type": ["string", "null"]
+        },
+        "yAxisTitle": {
+          "type": ["string", "null"]
+        }
+      },
+      "additionalProperties": false,
+      "required": ["kind", "series"]
+    },
+    "ChartTextStyle": {
+      "type": "object",
+      "properties": {
+        "bold": {
+          "type": "boolean"
+        },
+        "color": {
+          "type": ["string", "null"]
+        },
+        "italic": {
+          "type": "boolean"
+        },
+        "size": {
+          "type": ["integer", "null"],
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "ChartTickPosition": {
+      "type": "string",
+      "enum": ["none", "inside", "outside", "cross"]
+    },
+    "ChartTitlePosition": {
+      "type": "string",
+      "enum": ["none", "above", "overlay"]
+    },
+    "ColorFilter": {
+      "description": "Filter by colour: rows whose cell has this fill (or text) colour are shown.",
+      "type": "object",
+      "properties": {
+        "color": {
+          "description": "`#rrggbb`. A cell with no fill is white (`#ffffff`), with no text colour black.",
+          "type": "string"
+        },
+        "target": {
+          "$ref": "#/$defs/ColorTarget"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["target", "color"]
+    },
+    "ColorStop": {
+      "type": "object",
+      "properties": {
+        "at": {
+          "$ref": "#/$defs/Threshold"
+        },
+        "color": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["at", "color"]
+    },
+    "ColorTarget": {
+      "description": "Which of a cell's colours a colour filter looks at.",
+      "type": "string",
+      "enum": ["fill", "text"]
+    },
+    "ColumnFilter": {
+      "description": "One column's criteria in a filter.",
+      "type": "object",
+      "properties": {
+        "column": {
+          "description": "The sheet's column (not the column's place in the range).",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "criteria": {
+          "$ref": "#/$defs/FilterCriteria"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["column", "criteria"]
+    },
+    "ColumnLayout": {
+      "description": "Overrides for one column, or for each of a run of them, from `col` to `end`.",
+      "type": "object",
+      "properties": {
+        "automatic": {
+          "description": "The width was grown on entry, so a later entry may grow it further.",
+          "type": ["boolean", "null"]
+        },
+        "col": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "end": {
+          "description": "The run's last column, when it has more than one.",
+          "type": ["integer", "null"],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "hidden": {
+          "type": ["boolean", "null"]
+        },
+        "width": {
+          "type": ["integer", "null"],
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": ["col"]
+    },
+    "ColumnType": {
+      "description": "What a table's column holds, as Sheets' column types: what the app shows, formats and\noffers for its cells. `auto` is Sheets' \"None\": no type.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "auto"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "text"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "number"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "percent"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "currency"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "date"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "time"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "dateTime"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "duration"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type"]
+        },
+        {
+          "description": "TRUE and FALSE, shown as checkboxes.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "checkbox"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type"]
+        },
+        {
+          "description": "One of the options, picked from a list.",
+          "type": "object",
+          "properties": {
+            "options": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/DropdownOption"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "dropdown"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "options"]
+        },
+        {
+          "description": "A number of stars, 0 to 5.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "rating"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type"]
+        }
+      ]
+    },
+    "Comment": {
+      "description": "One message of a comment thread (shared by documents and spreadsheets).",
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "number",
+          "format": "double"
+        },
+        "author": {
+          "type": "string"
+        },
+        "editedAt": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["id", "author", "text", "at"]
+    },
+    "CommentThread": {
+      "description": "A comment thread at a cell. Its ID is its first message's.",
+      "type": "object",
+      "properties": {
+        "col": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "id": {
+          "type": "string"
+        },
+        "messages": {
+          "description": "The first message, then the replies in the order they were added. Never empty.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Comment"
+          }
+        },
+        "resolved": {
+          "type": "boolean"
+        },
+        "row": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": ["id", "row", "col", "resolved", "messages"]
+    },
+    "Condition": {
+      "description": "Sheets' filter conditions. Text conditions compare the text the cell shows (by its number\nformat), without case, except\n`textIsExactly`, which keeps it. Number conditions show only numbers (`notEqualTo` shows\nevery value but the number). Dates are day numbers, as cells hold them (1 is 31 December\n1899, as in Sheets): `dateIs` compares the day, ignoring the time. The relative date\nconditions (`dateIsRelative`…) compare with a day counted from today, by the clock the app\ngives the engine. `between` includes both ends, in either order.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "isEmpty"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "isNotEmpty"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "textContains"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "value"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "textDoesNotContain"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "value"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "textStartsWith"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "value"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "textEndsWith"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "value"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "textIsExactly"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "value"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "date": {
+              "type": "number",
+              "format": "double"
+            },
+            "type": {
+              "type": "string",
+              "const": "dateIs"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "date"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "date": {
+              "type": "number",
+              "format": "double"
+            },
+            "type": {
+              "type": "string",
+              "const": "dateIsBefore"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "date"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "date": {
+              "type": "number",
+              "format": "double"
+            },
+            "type": {
+              "type": "string",
+              "const": "dateIsAfter"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "date"]
+        },
+        {
+          "description": "The day is today, tomorrow or yesterday, or in the past week, month or year (from that\nlong before today to today, both included).",
+          "type": "object",
+          "properties": {
+            "date": {
+              "$ref": "#/$defs/RelativeDate"
+            },
+            "type": {
+              "type": "string",
+              "const": "dateIsRelative"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "date"]
+        },
+        {
+          "description": "The day is before today, tomorrow, yesterday, or one week, month or year before today.",
+          "type": "object",
+          "properties": {
+            "date": {
+              "$ref": "#/$defs/RelativeDate"
+            },
+            "type": {
+              "type": "string",
+              "const": "dateIsBeforeRelative"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "date"]
+        },
+        {
+          "description": "The day is after today, tomorrow, yesterday, or one week, month or year before today.",
+          "type": "object",
+          "properties": {
+            "date": {
+              "$ref": "#/$defs/RelativeDate"
+            },
+            "type": {
+              "type": "string",
+              "const": "dateIsAfterRelative"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "date"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "greaterThan"
+            },
+            "value": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "value"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "greaterThanOrEqualTo"
+            },
+            "value": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "value"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "lessThan"
+            },
+            "value": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "value"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "lessThanOrEqualTo"
+            },
+            "value": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "value"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "equalTo"
+            },
+            "value": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "value"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "notEqualTo"
+            },
+            "value": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "value"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "high": {
+              "type": "number",
+              "format": "double"
+            },
+            "low": {
+              "type": "number",
+              "format": "double"
+            },
+            "type": {
+              "type": "string",
+              "const": "between"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "low", "high"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "high": {
+              "type": "number",
+              "format": "double"
+            },
+            "low": {
+              "type": "number",
+              "format": "double"
+            },
+            "type": {
+              "type": "string",
+              "const": "notBetween"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "low", "high"]
+        },
+        {
+          "description": "A formula (`=...`) written for the first row below the header: for each row its\nrelative references move down with it, as when copied. The row is shown when it is\nTRUE or a nonzero number.",
+          "type": "object",
+          "properties": {
+            "formula": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "customFormula"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "formula"]
+        }
+      ]
+    },
+    "ConditionalEffect": {
+      "oneOf": [
+        {
+          "description": "Text, emptiness and custom formula conditions (the filter's conditions).",
+          "type": "object",
+          "properties": {
+            "condition": {
+              "$ref": "#/$defs/Condition"
+            },
+            "format": {
+              "$ref": "#/$defs/FormatPatch"
+            },
+            "type": {
+              "type": "string",
+              "const": "condition"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "condition", "format"]
+        },
+        {
+          "description": "Excel's \"Cell Value\": the value compared with one operand, or two for between and\noutside (Excel's not between). Operands are formulas (`=10`, `=\"Done\"`, `=$B$1`),\nwritten for the rule's anchor. An empty cell compares as 0 with a number and as empty\ntext with text, as in Excel.",
+          "type": "object",
+          "properties": {
+            "format": {
+              "$ref": "#/$defs/FormatPatch"
+            },
+            "formulas": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "operator": {
+              "$ref": "#/$defs/ValidationOperator"
+            },
+            "type": {
+              "type": "string",
+              "const": "cellValue"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "operator", "formulas", "format"]
+        },
+        {
+          "description": "Excel's \"A Date Occurring\", by the workbook's clock. Weeks run Sunday to Saturday.",
+          "type": "object",
+          "properties": {
+            "format": {
+              "$ref": "#/$defs/FormatPatch"
+            },
+            "period": {
+              "$ref": "#/$defs/DatePeriod"
+            },
+            "type": {
+              "type": "string",
+              "const": "dateOccurring"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "period", "format"]
+        },
+        {
+          "description": "Cells with an error value, or with `errors` false, those without one.",
+          "type": "object",
+          "properties": {
+            "errors": {
+              "type": "boolean"
+            },
+            "format": {
+              "$ref": "#/$defs/FormatPatch"
+            },
+            "type": {
+              "type": "string",
+              "const": "errors"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "errors", "format"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "format": {
+              "$ref": "#/$defs/FormatPatch"
+            },
+            "type": {
+              "type": "string",
+              "const": "duplicate"
+            },
+            "unique": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "unique", "format"]
+        },
+        {
+          "description": "Top or bottom items (1 to 1,000) or percent (1 to 100). Ties at the cutoff all match.",
+          "type": "object",
+          "properties": {
+            "bottom": {
+              "type": "boolean"
+            },
+            "count": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "format": {
+              "$ref": "#/$defs/FormatPatch"
+            },
+            "percent": {
+              "type": "boolean"
+            },
+            "type": {
+              "type": "string",
+              "const": "rank"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "bottom", "percent", "count", "format"]
+        },
+        {
+          "description": "Above or below the mean of the rule's numbers; with `equal`, the mean itself too; with\n`stdDev` (1 to 3), at least that many population standard deviations away from it.",
+          "type": "object",
+          "properties": {
+            "below": {
+              "type": "boolean"
+            },
+            "equal": {
+              "type": "boolean"
+            },
+            "format": {
+              "$ref": "#/$defs/FormatPatch"
+            },
+            "stdDev": {
+              "type": "integer",
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "average"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "below", "format"]
+        },
+        {
+          "description": "Bars from `min` to `max`, by default Excel's automatic ones: the lowest value or 0,\nand the highest value or 0. Negative values default to red.",
+          "type": "object",
+          "properties": {
+            "barOnly": {
+              "description": "Excel's Show Bar Only: the cell's value is not shown.",
+              "type": "boolean"
+            },
+            "color": {
+              "type": "string"
+            },
+            "gradient": {
+              "type": "boolean"
+            },
+            "legacy": {
+              "description": "Excel 2007's bars, from a workbook without Excel 2010's settings for them: from the\nlowest value to the highest, 10% to 90% of the cell, with no axis and one colour.",
+              "type": "boolean"
+            },
+            "max": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Threshold"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "min": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Threshold"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "negativeColor": {
+              "type": ["string", "null"]
+            },
+            "type": {
+              "type": "string",
+              "const": "dataBar"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "color"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "stops": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ColorStop"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "colorScale"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "stops"]
+        },
+        {
+          "description": "A value at or above a threshold gets the next icon up.",
+          "type": "object",
+          "properties": {
+            "iconOnly": {
+              "description": "Excel's Show Icon Only: the cell's value is not shown.",
+              "type": "boolean"
+            },
+            "reverse": {
+              "type": "boolean"
+            },
+            "set": {
+              "$ref": "#/$defs/IconSet"
+            },
+            "thresholds": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Threshold"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "icons"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "set", "thresholds", "reverse"]
+        }
+      ]
+    },
+    "ConditionalRule": {
+      "description": "One rule and all places it applies.",
+      "type": "object",
+      "properties": {
+        "anchor": {
+          "description": "The cell for which the rule's formulas are written (a custom formula, a cell value\ncomparison's operands), including after clearing part of a rule. Relative references\nmove from it to each cell, as when a formula is copied.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CellRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "border": {
+          "description": "An outline shown around each matching cell.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Border"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "effect": {
+          "$ref": "#/$defs/ConditionalEffect"
+        },
+        "id": {
+          "type": "string"
+        },
+        "ranges": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Range"
+          }
+        },
+        "stopIfTrue": {
+          "description": "Excel's Stop If True: where this rule holds, rules of lower priority are not applied.",
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["id", "ranges", "effect"]
+    },
+    "DataAxis": {
+      "type": "string",
+      "enum": ["rows", "columns"]
+    },
+    "DataLabels": {
+      "description": "A series' data labels: each value written by its mark.",
+      "type": "object",
+      "properties": {
+        "color": {
+          "description": "`#rrggbb`; the chart's text colour when absent.",
+          "type": ["string", "null"]
+        },
+        "format": {
+          "description": "How the values are written; the data's format when absent.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NumberFormat"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "position": {
+          "$ref": "#/$defs/LabelPosition",
+          "default": "auto"
+        },
+        "text": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChartTextStyle"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "DataRange": {
+      "description": "Cells of a sheet in the workbook (not necessarily the chart's).",
+      "type": "object",
+      "properties": {
+        "range": {
+          "$ref": "#/$defs/Range"
+        },
+        "sheet": {
+          "description": "The sheet's ID.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["sheet", "range"]
+    },
+    "DataValidation": {
+      "type": "object",
+      "properties": {
+        "criteria": {
+          "$ref": "#/$defs/ValidationCriteria"
+        },
+        "errorAlert": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ValidationAlert"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ignoreBlank": {
+          "type": "boolean"
+        },
+        "inCellDropdown": {
+          "description": "Excel's In-cell dropdown, for a list: whether the cell offers its choices.",
+          "type": "boolean"
+        },
+        "inputMessage": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ValidationMessage"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": ["criteria", "ignoreBlank"]
+    },
+    "DatePeriod": {
+      "description": "Excel's \"A Date Occurring\" choices.",
+      "type": "string",
+      "enum": [
+        "yesterday",
+        "today",
+        "tomorrow",
+        "last7Days",
+        "lastWeek",
+        "thisWeek",
+        "nextWeek",
+        "lastMonth",
+        "thisMonth",
+        "nextMonth"
+      ]
+    },
+    "DefinedName": {
+      "description": "A named expression, with a stable identity and a sheet for unqualified references.",
+      "type": "object",
+      "properties": {
+        "anchor": {
+          "description": "The cell `refersTo` is written from: Excel's active cell when the name was defined. A\nformula using the name reads its relative references (`A1`, not `$A$1`) moved by as much\nas the formula's cell is from this one, wrapping round the sheet's edges as Excel's do.\nWithout one, they are read as written.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CellRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "comment": {
+          "type": ["string", "null"]
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "description": "Unique without case in its scope; Excel's rules (a letter or `_` first, then letters,\ndigits, `_` and `.`, not a cell's address, up to 255 characters).",
+          "type": "string"
+        },
+        "refersTo": {
+          "type": "string"
+        },
+        "scope": {
+          "description": "Excel's Scope: the sheet (by ID) whose formulas see this name, before a workbook name\nof the same name; other sheets reach it as `Sheet!Name`. Without one, the workbook's.",
+          "type": ["string", "null"]
+        },
+        "sheet": {
+          "description": "The sheet unqualified references in `refersTo` are on.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["id", "name", "sheet", "refersTo"]
+    },
+    "Drawing": {
+      "type": "object",
+      "properties": {
+        "content": {
+          "$ref": "#/$defs/DrawingContent"
+        },
+        "details": {
+          "$ref": "#/$defs/DrawingDetails"
+        },
+        "flipHorizontal": {
+          "description": "Mirrored left to right (a line drawn from right to left).",
+          "type": "boolean"
+        },
+        "flipVertical": {
+          "description": "Mirrored top to bottom (a line drawn upwards).",
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "lockAspect": {
+          "description": "Resizing keeps its width to height ratio, as Excel's pictures do.",
+          "type": "boolean"
+        },
+        "placement": {
+          "$ref": "#/$defs/DrawingPlacement"
+        },
+        "rotation": {
+          "description": "Clockwise, in degrees: from 0 up to 360. Only a floating drawing turns.",
+          "type": "number",
+          "format": "double"
+        },
+        "z": {
+          "description": "Its place in the sheet's one stack of charts and drawings (see\n[`Sheets::object_order`]): higher is in front. Set by the workbook, not by `setDrawing`.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": ["id", "placement", "content"]
+    },
+    "DrawingContent": {
+      "oneOf": [
+        {
+          "description": "Points in the unit square of the floating drawing, in pen travel order.",
+          "type": "object",
+          "properties": {
+            "color": {
+              "type": "string"
+            },
+            "points": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "number",
+                  "format": "double"
+                },
+                "maxItems": 2,
+                "minItems": 2
+              }
+            },
+            "tool": {
+              "$ref": "#/$defs/InkTool"
+            },
+            "type": {
+              "type": "string",
+              "const": "ink"
+            },
+            "width": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "tool", "color", "width", "points"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "altText": {
+              "type": "string"
+            },
+            "asset": {
+              "description": "The asset ID of the image file: its SHA-256, as 64 lowercase hex digits. The workbook\nkeeps the bytes beside its content (CHANGE-ASSET-001).",
+              "type": "string"
+            },
+            "format": {
+              "$ref": "#/$defs/ImageFormat"
+            },
+            "type": {
+              "type": "string",
+              "const": "picture"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "format", "asset"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "shape": {
+              "type": "string"
+            },
+            "style": {
+              "$ref": "#/$defs/DrawingStyle"
+            },
+            "text": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "shape"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "shape"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "style": {
+              "$ref": "#/$defs/DrawingStyle"
+            },
+            "text": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "textBox"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "text"]
+        }
+      ]
+    },
+    "DrawingDetails": {
+      "description": "Editor properties shared by shapes, text boxes, and pictures.",
+      "type": "object",
+      "properties": {
+        "altDescription": {
+          "type": "string"
+        },
+        "altTitle": {
+          "type": "string"
+        },
+        "border": {
+          "type": ["string", "null"]
+        },
+        "crop": {
+          "description": "Percentage trimmed at each edge, in top, right, bottom, left order.",
+          "type": ["array", "null"],
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 4,
+          "minItems": 4
+        },
+        "group": {
+          "type": ["string", "null"]
+        },
+        "name": {
+          "type": ["string", "null"]
+        },
+        "shadow": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "DrawingPlacement": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "cell": {
+              "$ref": "#/$defs/CellRef"
+            },
+            "type": {
+              "type": "string",
+              "const": "inCell"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "cell"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "anchor": {
+              "$ref": "#/$defs/ChartAnchor"
+            },
+            "height": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "overCells"
+            },
+            "width": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "anchor", "width", "height"]
+        }
+      ]
+    },
+    "DrawingStyle": {
+      "type": "object",
+      "properties": {
+        "bold": {
+          "type": "boolean"
+        },
+        "fill": {
+          "type": ["string", "null"]
+        },
+        "font": {
+          "type": ["string", "null"]
+        },
+        "fontSize": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "italic": {
+          "type": "boolean"
+        },
+        "strikethrough": {
+          "type": "boolean"
+        },
+        "stroke": {
+          "type": ["string", "null"]
+        },
+        "textColor": {
+          "type": ["string", "null"]
+        },
+        "underline": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "DropdownOption": {
+      "description": "One choice of a dropdown column.",
+      "type": "object",
+      "properties": {
+        "color": {
+          "description": "The chip's colour, `#rrggbb`.",
+          "type": ["string", "null"]
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["value"]
+    },
+    "EditRange": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "password": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PasswordHash"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "range": {
+          "$ref": "#/$defs/Range"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["name", "range"]
+    },
+    "FillPattern": {
+      "description": "A patterned fill: lines or dots of `color` over the cell's fill colour (white without one).",
+      "type": "object",
+      "properties": {
+        "color": {
+          "type": "string"
+        },
+        "style": {
+          "$ref": "#/$defs/PatternStyle"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["style", "color"]
+    },
+    "Filter": {
+      "description": "A sheet's filter.",
+      "type": "object",
+      "properties": {
+        "criteria": {
+          "description": "The columns with criteria, in column order.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ColumnFilter"
+          }
+        },
+        "range": {
+          "description": "The filtered cells. Its first row is the header, which is never hidden.",
+          "$ref": "#/$defs/Range"
+        },
+        "sort": {
+          "description": "The last sort of this filter's data, when it has one.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SortKey"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": ["range", "criteria"]
+    },
+    "FilterCriteria": {
+      "description": "What a row's cell in one column must be for the row to be shown. Each part given must\nhold: a row is shown when its cell's value is not among `hiddenValues`, it meets\n`condition`, and it has `color`. A row is shown when it meets every column's criteria.",
+      "type": "object",
+      "properties": {
+        "color": {
+          "description": "Filter by colour: the cell's fill or text colour.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ColorFilter"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "condition": {
+          "description": "Filter by condition.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Condition"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "hiddenValues": {
+          "description": "Filter by values: the values whose rows are hidden, as text as their cells show them,\nby their number format (`$1,234.50`, `1/2/2027`, `TRUE`, \"\" for blanks), as Sheets\nlists them. Compared exactly.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "FormatPatch": {
+      "description": "Changes to the attributes of cells in a range.",
+      "type": "object",
+      "properties": {
+        "accountingUnderline": {
+          "type": ["boolean", "null"]
+        },
+        "baseline": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Baseline"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "bold": {
+          "type": ["boolean", "null"]
+        },
+        "checkbox": {
+          "type": ["boolean", "null"]
+        },
+        "diagonalDown": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Border"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "diagonalUp": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Border"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "doubleUnderline": {
+          "type": ["boolean", "null"]
+        },
+        "fillColor": {
+          "type": ["string", "null"]
+        },
+        "fillGradient": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GradientFill"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fillPattern": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FillPattern"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fontFamily": {
+          "type": ["string", "null"]
+        },
+        "fontFamilyClass": {
+          "type": ["integer", "null"],
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "fontOutline": {
+          "type": ["boolean", "null"]
+        },
+        "fontShadow": {
+          "type": ["boolean", "null"]
+        },
+        "fontSize": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "hidden": {
+          "type": ["boolean", "null"]
+        },
+        "horizontalAlign": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HorizontalAlign"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "indent": {
+          "type": ["integer", "null"],
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "italic": {
+          "type": ["boolean", "null"]
+        },
+        "locked": {
+          "type": ["boolean", "null"]
+        },
+        "numberFormat": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NumberFormat"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rotation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Rotation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "strikethrough": {
+          "type": ["boolean", "null"]
+        },
+        "textColor": {
+          "type": ["string", "null"]
+        },
+        "underline": {
+          "type": ["boolean", "null"]
+        },
+        "verticalAlign": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VerticalAlign"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "wrap": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Wrap"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "FormulaError": {
+      "description": "The error a formula evaluates to (not a refusal to apply an operation).",
+      "type": "string",
+      "enum": [
+        "#NULL!",
+        "#DIV/0!",
+        "#VALUE!",
+        "#REF!",
+        "#NAME?",
+        "#N/A",
+        "#NUM!",
+        "#SPILL!",
+        "#CALC!"
+      ]
+    },
+    "GradientFill": {
+      "description": "A gradient fill, as Excel keeps it. A linear one runs at `degree` (0 from left to right, 90\nfrom top to bottom); a path one runs from the rectangle `left`, `right`, `top` and `bottom`\n(fractions of the cell) out to the cell's edges.",
+      "type": "object",
+      "properties": {
+        "bottom": {
+          "type": "number",
+          "format": "double"
+        },
+        "degree": {
+          "type": "number",
+          "format": "double"
+        },
+        "kind": {
+          "$ref": "#/$defs/GradientKind"
+        },
+        "left": {
+          "type": "number",
+          "format": "double"
+        },
+        "right": {
+          "type": "number",
+          "format": "double"
+        },
+        "stops": {
+          "description": "At least two, in order of `position` (from 0 to 1).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GradientStop"
+          }
+        },
+        "top": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["kind", "stops"]
+    },
+    "GradientKind": {
+      "description": "How a gradient fill runs: along a line at an angle, or out from a rectangle.",
+      "type": "string",
+      "enum": ["linear", "path"]
+    },
+    "GradientStop": {
+      "description": "A colour of a gradient and where it is, from 0 to 1.",
+      "type": "object",
+      "properties": {
+        "color": {
+          "type": "string"
+        },
+        "position": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["position", "color"]
+    },
+    "Gridlines": {
+      "description": "An axis's gridlines and tick marks, as Sheets' \"Gridlines and ticks\".",
+      "type": "object",
+      "properties": {
+        "major": {
+          "description": "The major gridlines: absent, an axis of values has them and an axis of labels not.",
+          "type": ["boolean", "null"]
+        },
+        "majorColor": {
+          "description": "`#rrggbb`; a light grey when absent.",
+          "type": ["string", "null"]
+        },
+        "majorTicks": {
+          "description": "Tick marks at the major gridlines, outside the plot.",
+          "type": "boolean"
+        },
+        "minor": {
+          "description": "Minor gridlines, between the major ones.",
+          "type": "boolean"
+        },
+        "minorColor": {
+          "description": "`#rrggbb`; a lighter grey when absent.",
+          "type": ["string", "null"]
+        },
+        "minorCount": {
+          "description": "How many minor gridlines between two major ones, 1 to 10; 1 when absent.",
+          "type": ["integer", "null"],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "minorTicks": {
+          "description": "Tick marks at the minor gridlines.",
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "HeaderFooter": {
+      "description": "A sheet's printed header and footer; with `different_first`, its first page has its own.",
+      "type": "object",
+      "properties": {
+        "differentFirst": {
+          "type": "boolean"
+        },
+        "firstFooter": {
+          "$ref": "#/$defs/HeaderFooterText"
+        },
+        "firstHeader": {
+          "$ref": "#/$defs/HeaderFooterText"
+        },
+        "footer": {
+          "$ref": "#/$defs/HeaderFooterText"
+        },
+        "header": {
+          "$ref": "#/$defs/HeaderFooterText"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["header", "footer", "differentFirst", "firstHeader", "firstFooter"]
+    },
+    "HeaderFooterText": {
+      "description": "A header's or footer's left, centre and right sections, with Excel's codes: `&P` the page\nnumber, `&N` the number of pages, `&D` the date, `&T` the time, `&F` the file's name, `&A`\nthe sheet's, `&&` an ampersand, and the formatting codes (`header_codes.rs`).",
+      "type": "object",
+      "properties": {
+        "center": {
+          "type": "string"
+        },
+        "left": {
+          "type": "string"
+        },
+        "right": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["left", "center", "right"]
+    },
+    "HorizontalAlign": {
+      "description": "Placement on the horizontal axis; `fill` repeats the text, `justify` spreads it.",
+      "type": "string",
+      "enum": ["left", "center", "right", "fill", "justify", "distributed"]
+    },
+    "IconSet": {
+      "description": "The icon treatment and bin count. Each set orders its icons from lowest to highest.",
+      "type": "string",
+      "enum": [
+        "threeArrows",
+        "threeArrowsGray",
+        "threeTriangles",
+        "threeTrafficLights",
+        "threeTrafficLightsRimmed",
+        "threeSigns",
+        "threeSymbolsCircled",
+        "threeSymbols",
+        "threeFlags",
+        "threeStars",
+        "fourArrows",
+        "fourArrowsGray",
+        "fourTrafficLights",
+        "fourRatings",
+        "fourRedToBlack",
+        "fiveArrows",
+        "fiveArrowsGray",
+        "fiveRatings",
+        "fiveQuarters",
+        "fiveBoxes"
+      ]
+    },
+    "ImageFormat": {
+      "description": "Image formats accepted by documents, sheets, and assets.",
+      "type": "string",
+      "enum": ["png", "jpeg", "gif", "webp", "bmp", "tiff", "ico", "svg", "emf", "wmf"]
+    },
+    "ImportedTableHeader": {
+      "type": "object",
+      "properties": {
+        "input": {
+          "type": ["string", "null"]
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["name"]
+    },
+    "InkTool": {
+      "type": "string",
+      "enum": ["pen", "highlighter"]
+    },
+    "InsertObjects": {
+      "type": "object",
+      "properties": {
+        "drawings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Drawing"
+          }
+        },
+        "pivots": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PivotTable"
+          }
+        },
+        "slicers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Slicer"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "LabelPosition": {
+      "description": "Where a data label is, by its mark: the first five for columns and bars, Auto, Center and\nthe last four for points.",
+      "type": "string",
+      "enum": [
+        "auto",
+        "center",
+        "insideEnd",
+        "insideBase",
+        "outsideEnd",
+        "above",
+        "below",
+        "left",
+        "right"
+      ]
+    },
+    "LegendPosition": {
+      "description": "Where the legend is.",
+      "type": "string",
+      "enum": ["auto", "top", "bottom", "left", "right", "inside", "none"]
+    },
+    "LineSpan": {
+      "description": "A run of rows or columns, both ends included.",
+      "type": "object",
+      "properties": {
+        "end": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "start": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": ["start", "end"]
+    },
+    "LinkAddress": {
+      "description": "An anchor's ID, or an address in the part's own form (`B4:D20`).",
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "anchor": {
+              "type": "string"
+            }
+          },
+          "required": ["anchor"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "range": {
+              "type": "string"
+            }
+          },
+          "required": ["range"]
+        }
+      ]
+    },
+    "LinkCell": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LinkScalar"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["text"]
+    },
+    "LinkColumn": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": ["name"]
+    },
+    "LinkError": {
+      "description": "Why a data link could not be resolved (`LINK-ERROR-001`).",
+      "type": "string",
+      "enum": ["missingFile", "missingAddress", "noAccess", "wrongKind", "cycle"]
+    },
+    "LinkParagraph": {
+      "type": "object",
+      "properties": {
+        "style": {
+          "type": ["string", "null"]
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": ["text"]
+    },
+    "LinkReference": {
+      "description": "Where a data link points: `file` the workbook, `part` the document/sheet/canvas, `at` the\nanchor or range, and `shown` its display text (`LINK-REF-001`).",
+      "type": "object",
+      "properties": {
+        "at": {
+          "$ref": "#/$defs/LinkAddress"
+        },
+        "file": {
+          "type": "string"
+        },
+        "part": {
+          "type": ["string", "null"]
+        },
+        "shown": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["file", "at", "shown"]
+    },
+    "LinkScalar": {
+      "description": "One scalar value carried by a data link.",
+      "anyOf": [
+        {
+          "type": "number",
+          "format": "double"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "boolean"
+        }
+      ]
+    },
+    "LinkState": {
+      "description": "Last resolved state of a data link (shared between document links and sheet data links).",
+      "type": "object",
+      "properties": {
+        "cached": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LinkValue"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "checked": {
+          "type": "number",
+          "format": "double"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LinkError"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "link": {
+          "$ref": "#/$defs/LinkReference"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["link", "checked"]
+    },
+    "LinkValue": {
+      "description": "What resolving a data link yields (`LINK-VALUE-001`, plus canvas `picture`).",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "paragraphs": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/LinkParagraph"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "text"
+            }
+          },
+          "required": ["type", "paragraphs"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "format": {
+              "type": ["string", "null"]
+            },
+            "text": {
+              "type": ["string", "null"]
+            },
+            "type": {
+              "type": "string",
+              "const": "value"
+            },
+            "value": {
+              "$ref": "#/$defs/LinkScalar"
+            }
+          },
+          "required": ["type", "value"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "columns": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/LinkColumn"
+              }
+            },
+            "header": {
+              "description": "Whether `columns` are the source's own header row rather than generated names\n(`Column 1`, ...).",
+              "type": ["boolean", "null"]
+            },
+            "rows": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/LinkCell"
+                }
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "table"
+            }
+          },
+          "required": ["type", "columns", "rows"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "alt": {
+              "type": ["string", "null"]
+            },
+            "asset": {
+              "type": "string"
+            },
+            "format": {
+              "type": "string"
+            },
+            "height": {
+              "type": "integer",
+              "format": "uint32",
+              "default": 0,
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "picture"
+            },
+            "width": {
+              "type": "integer",
+              "format": "uint32",
+              "default": 0,
+              "minimum": 0
+            }
+          },
+          "required": ["type", "format", "asset"]
+        }
+      ]
+    },
+    "NumberFormat": {
+      "description": "A number display kind and its optional Sheets pattern.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/NumberFormatKind"
+        },
+        "pattern": {
+          "type": ["string", "null"]
+        }
+      },
+      "additionalProperties": false,
+      "required": ["kind"]
+    },
+    "NumberFormatKind": {
+      "description": "How the value is displayed.",
+      "type": "string",
+      "enum": [
+        "automatic",
+        "number",
+        "percent",
+        "scientific",
+        "accounting",
+        "financial",
+        "currency",
+        "currencyRounded",
+        "date",
+        "time",
+        "dateTime",
+        "duration",
+        "text",
+        "custom"
+      ]
+    },
+    "OutlineGroup": {
+      "type": "object",
+      "properties": {
+        "axis": {
+          "$ref": "#/$defs/DataAxis"
+        },
+        "collapsed": {
+          "type": "boolean"
+        },
+        "end": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "id": {
+          "type": "string"
+        },
+        "start": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": ["id", "axis", "start", "end", "collapsed"]
+    },
+    "PageCentering": {
+      "description": "Content alignment within the sheet's print margins.",
+      "type": "object",
+      "properties": {
+        "horizontal": {
+          "type": "boolean"
+        },
+        "vertical": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["horizontal", "vertical"]
+    },
+    "PageLayout": {
+      "description": "Sheet direction, print rectangles and page breaks. A break is before the given line.",
+      "type": "object",
+      "properties": {
+        "columnBreaks": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          }
+        },
+        "headerFooter": {
+          "$ref": "#/$defs/HeaderFooter"
+        },
+        "printAreas": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Range"
+          }
+        },
+        "printTitles": {
+          "$ref": "#/$defs/PrintTitles"
+        },
+        "rightToLeft": {
+          "type": "boolean"
+        },
+        "rowBreaks": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          }
+        },
+        "setup": {
+          "$ref": "#/$defs/PageSetup"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["setup", "rightToLeft", "printAreas", "rowBreaks", "columnBreaks"]
+    },
+    "PageMargins": {
+      "description": "Excel's margins: its three presets, or custom ones in inches.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": ["normal", "wide", "narrow"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "custom": {
+              "type": "object",
+              "properties": {
+                "bottom": {
+                  "type": "number",
+                  "format": "double"
+                },
+                "left": {
+                  "type": "number",
+                  "format": "double"
+                },
+                "right": {
+                  "type": "number",
+                  "format": "double"
+                },
+                "top": {
+                  "type": "number",
+                  "format": "double"
+                }
+              },
+              "required": ["top", "bottom", "left", "right"]
+            }
+          },
+          "additionalProperties": false,
+          "required": ["custom"]
+        }
+      ]
+    },
+    "PageOrder": {
+      "description": "Excel's page order: down the rows of pages then over, or over then down.",
+      "type": "string",
+      "enum": ["downThenOver", "overThenDown"]
+    },
+    "PageOrientation": {
+      "type": "string",
+      "enum": ["portrait", "landscape"]
+    },
+    "PageScale": {
+      "description": "Excel's scaling. A fitted scale is never below Excel's 10 percent.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "actual"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "fitPage"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "fitColumns"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "fitRows"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "percent": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "custom"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "percent"]
+        },
+        {
+          "description": "Fit to so many pages wide by so many tall; 0 leaves that direction automatic.",
+          "type": "object",
+          "properties": {
+            "height": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "fitTo"
+            },
+            "width": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "width", "height"]
+        }
+      ]
+    },
+    "PageSetup": {
+      "description": "Print settings for one worksheet.",
+      "type": "object",
+      "properties": {
+        "centering": {
+          "$ref": "#/$defs/PageCentering"
+        },
+        "color": {
+          "$ref": "#/$defs/PrintColor"
+        },
+        "gridlines": {
+          "type": "boolean"
+        },
+        "headings": {
+          "type": "boolean"
+        },
+        "margins": {
+          "$ref": "#/$defs/PageMargins"
+        },
+        "orientation": {
+          "$ref": "#/$defs/PageOrientation"
+        },
+        "pageOrder": {
+          "description": "The order pages are numbered and printed in.",
+          "$ref": "#/$defs/PageOrder"
+        },
+        "paper": {
+          "$ref": "#/$defs/PaperSize"
+        },
+        "repeatFrozenRows": {
+          "type": "boolean"
+        },
+        "scale": {
+          "$ref": "#/$defs/PageScale"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "paper",
+        "orientation",
+        "margins",
+        "scale",
+        "gridlines",
+        "headings",
+        "color",
+        "centering",
+        "repeatFrozenRows"
+      ]
+    },
+    "PaperSize": {
+      "type": "string",
+      "enum": ["letter", "legal", "statement", "executive", "a3", "a4", "a5", "b4", "b5", "tabloid"]
+    },
+    "PasswordHash": {
+      "type": "object",
+      "properties": {
+        "algorithmName": {
+          "type": "string"
+        },
+        "hashValue": {
+          "type": "string"
+        },
+        "saltValue": {
+          "type": "string"
+        },
+        "spinCount": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": ["algorithmName", "saltValue", "spinCount", "hashValue"]
+    },
+    "PatternStyle": {
+      "description": "Excel's fill patterns other than solid: dots or lines over the fill colour.",
+      "type": "string",
+      "enum": [
+        "darkGray",
+        "mediumGray",
+        "lightGray",
+        "gray125",
+        "gray0625",
+        "darkHorizontal",
+        "darkVertical",
+        "darkDown",
+        "darkUp",
+        "darkGrid",
+        "darkTrellis",
+        "lightHorizontal",
+        "lightVertical",
+        "lightDown",
+        "lightUp",
+        "lightGrid",
+        "lightTrellis"
+      ]
+    },
+    "PieLabel": {
+      "description": "What a pie's slices are labelled with, as Sheets' \"Slice label\".",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": ["none"]
+        },
+        {
+          "description": "Its share of the whole, as Sheets labels a new pie.",
+          "type": "string",
+          "const": "percent"
+        },
+        {
+          "description": "Its value.",
+          "type": "string",
+          "const": "value"
+        },
+        {
+          "description": "Its label.",
+          "type": "string",
+          "const": "label"
+        }
+      ]
+    },
+    "PivotAggregate": {
+      "type": "string",
+      "enum": [
+        "sum",
+        "count",
+        "countNumbers",
+        "average",
+        "min",
+        "max",
+        "product",
+        "standardDeviation",
+        "standardDeviationPopulation",
+        "variance",
+        "variancePopulation"
+      ]
+    },
+    "PivotDesign": {
+      "type": "object",
+      "properties": {
+        "bandedColumns": {
+          "type": ["boolean", "null"]
+        },
+        "bandedRows": {
+          "type": ["boolean", "null"]
+        },
+        "blankRows": {
+          "type": ["boolean", "null"]
+        },
+        "columnHeaders": {
+          "type": ["boolean", "null"]
+        },
+        "expandButtons": {
+          "type": ["boolean", "null"]
+        },
+        "fieldHeaders": {
+          "type": ["boolean", "null"]
+        },
+        "grandColumns": {
+          "type": ["boolean", "null"]
+        },
+        "grandRows": {
+          "type": ["boolean", "null"]
+        },
+        "indent": {
+          "type": ["integer", "null"],
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "layout": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PivotLayout"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "repeatLabels": {
+          "type": ["boolean", "null"]
+        },
+        "rowHeaders": {
+          "type": ["boolean", "null"]
+        },
+        "style": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TableStylePreset"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "subtotals": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PivotSubtotals"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "PivotFilter": {
+      "type": "object",
+      "properties": {
+        "field": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "selected": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Value"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": ["field", "selected"]
+    },
+    "PivotLayout": {
+      "type": "string",
+      "enum": ["compact", "outline", "tabular"]
+    },
+    "PivotMeasure": {
+      "type": "object",
+      "properties": {
+        "aggregate": {
+          "$ref": "#/$defs/PivotAggregate"
+        },
+        "baseField": {
+          "type": ["integer", "null"],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "baseItem": {
+          "type": ["string", "null"]
+        },
+        "field": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "name": {
+          "description": "Value Field Settings' Custom Name; without it, Excel's \"Sum of Sales\".",
+          "type": ["string", "null"]
+        },
+        "showAs": {
+          "$ref": "#/$defs/PivotShowAs"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["field", "aggregate"]
+    },
+    "PivotShowAs": {
+      "description": "Excel's Show Values As: a measure's numbers as they are, or as a fraction of a total.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "percentOfGrandTotal",
+            "percentOfColumnTotal",
+            "percentOfRowTotal",
+            "percentOf",
+            "percentOfParentRowTotal",
+            "percentOfParentColumnTotal",
+            "percentOfParentTotal",
+            "differenceFrom",
+            "percentDifferenceFrom",
+            "runningTotalIn",
+            "percentRunningTotalIn",
+            "rankSmallestToLargest",
+            "rankLargestToSmallest",
+            "index"
+          ]
+        },
+        {
+          "description": "No Calculation.",
+          "type": "string",
+          "const": "normal"
+        }
+      ]
+    },
+    "PivotSort": {
+      "description": "How the row items are ordered, among those with the same outer item.",
+      "type": "object",
+      "properties": {
+        "descending": {
+          "type": "boolean"
+        },
+        "measure": {
+          "description": "By this measure's totals (an index into the measures); without it, by the labels.",
+          "type": ["integer", "null"],
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": ["descending"]
+    },
+    "PivotSource": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "range": {
+              "$ref": "#/$defs/Range"
+            },
+            "sheet": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "range"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "sheet", "range"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "table": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "table"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "table"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "missing"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type"]
+        }
+      ]
+    },
+    "PivotSubtotals": {
+      "type": "string",
+      "enum": ["top", "bottom", "none"]
+    },
+    "PivotTable": {
+      "type": "object",
+      "properties": {
+        "anchor": {
+          "$ref": "#/$defs/CellRef"
+        },
+        "columns": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          }
+        },
+        "design": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PivotDesign"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "filters": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PivotFilter"
+          }
+        },
+        "id": {
+          "type": "string"
+        },
+        "labelFilters": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PivotFilter"
+          }
+        },
+        "measures": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PivotMeasure"
+          }
+        },
+        "name": {
+          "type": ["string", "null"]
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          }
+        },
+        "sort": {
+          "description": "Without it, the row items are in Excel's order: by label, ascending, (blank) last.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PivotSort"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "source": {
+          "$ref": "#/$defs/PivotSource"
+        },
+        "valueFilters": {
+          "description": "At most one for each row or column field.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PivotValueFilter"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": ["id", "anchor", "source", "rows", "columns", "measures", "filters"]
+    },
+    "PivotTopBy": {
+      "description": "Excel's Top 10 counts items, a percent of the total, or items up to a sum.",
+      "type": "string",
+      "enum": ["items", "percent", "sum"]
+    },
+    "PivotValueCondition": {
+      "description": "What a value filter keeps: the items whose value of its value field passes.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "equal"
+            },
+            "value": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "value"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "notEqual"
+            },
+            "value": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "value"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "greater"
+            },
+            "value": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "value"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "greaterOrEqual"
+            },
+            "value": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "value"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "less"
+            },
+            "value": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "value"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "lessOrEqual"
+            },
+            "value": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "value"]
+        },
+        {
+          "description": "From `from` to `to`, both kept, in either order.",
+          "type": "object",
+          "properties": {
+            "from": {
+              "type": "number",
+              "format": "double"
+            },
+            "to": {
+              "type": "number",
+              "format": "double"
+            },
+            "type": {
+              "type": "string",
+              "const": "between"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "from", "to"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "from": {
+              "type": "number",
+              "format": "double"
+            },
+            "to": {
+              "type": "number",
+              "format": "double"
+            },
+            "type": {
+              "type": "string",
+              "const": "notBetween"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "from", "to"]
+        },
+        {
+          "description": "Excel's Top 10: the `count` largest items (or smallest, with `bottom`), the largest items\nmaking up `count` percent of their total, or up to a sum of `count`.",
+          "type": "object",
+          "properties": {
+            "bottom": {
+              "type": "boolean"
+            },
+            "by": {
+              "$ref": "#/$defs/PivotTopBy"
+            },
+            "count": {
+              "type": "number",
+              "format": "double"
+            },
+            "type": {
+              "type": "string",
+              "const": "top"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "count", "by", "bottom"]
+        }
+      ]
+    },
+    "PivotValueFilter": {
+      "description": "Excel's Value Filters, on a row or column field: its items (within each item around them)\nwhose value of a value field fails the condition are left out of the report, its totals too.",
+      "type": "object",
+      "properties": {
+        "condition": {
+          "$ref": "#/$defs/PivotValueCondition"
+        },
+        "field": {
+          "description": "The row or column field it is on.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "measure": {
+          "description": "The value field it reads: an index into the measures.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": ["field", "measure", "condition"]
+    },
+    "PointShape": {
+      "description": "The shape of a series' points.",
+      "type": "string",
+      "enum": ["circle", "triangle", "square", "diamond", "star", "polygon"]
+    },
+    "PrintColor": {
+      "description": "Whether pages use the workbook's colors.",
+      "type": "string",
+      "enum": ["color", "blackAndWhite"]
+    },
+    "PrintTitles": {
+      "description": "Excel's Print Titles: rows repeated at the top of every page, columns at its left.",
+      "type": "object",
+      "properties": {
+        "columns": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LineSpan"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rows": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LineSpan"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "Protection": {
+      "type": "object",
+      "properties": {
+        "allowed": {
+          "type": "array",
+          "default": ["selectLockedCells", "selectUnlockedCells"],
+          "items": {
+            "$ref": "#/$defs/AllowedAction"
+          }
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "password": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PasswordHash"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ranges": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EditRange"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": ["enabled"]
+    },
+    "Range": {
+      "description": "A rectangle of cells. Both ends are included.",
+      "type": "object",
+      "properties": {
+        "endCol": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "endRow": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "startCol": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "startRow": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": ["startRow", "startCol", "endRow", "endCol"]
+    },
+    "Region": {
+      "description": "A rectangle of cells (or of the lines between them) with one value, as a sheet keeps its\nformats, borders and validation rules.",
+      "type": "object",
+      "properties": {
+        "range": {
+          "$ref": "#/$defs/Range"
+        },
+        "value": {
+          "$ref": "#/$defs/CellFormat"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["range", "value"]
+    },
+    "Region2": {
+      "description": "A rectangle of cells (or of the lines between them) with one value, as a sheet keeps its\nformats, borders and validation rules.",
+      "type": "object",
+      "properties": {
+        "range": {
+          "$ref": "#/$defs/Range"
+        },
+        "value": {
+          "$ref": "#/$defs/Border"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["range", "value"]
+    },
+    "Region3": {
+      "description": "A rectangle of cells (or of the lines between them) with one value, as a sheet keeps its\nformats, borders and validation rules.",
+      "type": "object",
+      "properties": {
+        "range": {
+          "$ref": "#/$defs/Range"
+        },
+        "value": {
+          "$ref": "#/$defs/DataValidation"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["range", "value"]
+    },
+    "RelativeDate": {
+      "description": "A day counted from today, as Sheets' date conditions offer them.",
+      "type": "string",
+      "enum": ["today", "tomorrow", "yesterday", "pastWeek", "pastMonth", "pastYear"]
+    },
+    "Rotation": {
+      "description": "Either a rotation in degrees or stacked letters.",
+      "anyOf": [
+        {
+          "type": "number",
+          "format": "double"
+        },
+        {
+          "$ref": "#/$defs/StackedRotation"
+        }
+      ]
+    },
+    "RowLayout": {
+      "description": "Overrides for one row, or for each of a run of them, from `row` to `end`.",
+      "type": "object",
+      "properties": {
+        "automatic": {
+          "description": "Height measured or stored by the producer while automatic sizing was on.",
+          "type": ["boolean", "null"]
+        },
+        "end": {
+          "description": "The run's last row, when it has more than one.",
+          "type": ["integer", "null"],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "height": {
+          "type": ["integer", "null"],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "hidden": {
+          "type": ["boolean", "null"]
+        },
+        "row": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": ["row"]
+    },
+    "SeriesKind": {
+      "description": "How a combo chart draws one series.",
+      "type": "string",
+      "enum": ["column", "line", "area"]
+    },
+    "SheetData": {
+      "type": "object",
+      "properties": {
+        "outlines": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/OutlineGroup"
+          }
+        },
+        "validation": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Region3"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": ["outlines", "validation"]
+    },
+    "SheetFile": {
+      "description": "A grid sheet.",
+      "type": "object",
+      "properties": {
+        "cells": {
+          "description": "In row and then column order.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Cell"
+          }
+        },
+        "charts": {
+          "description": "Bottom to top.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Chart"
+          }
+        },
+        "color": {
+          "type": ["string", "null"]
+        },
+        "comments": {
+          "description": "In the order they were added.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CommentThread"
+          }
+        },
+        "conditionalRules": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ConditionalRule"
+          }
+        },
+        "data": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SheetData"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "filter": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Filter"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "formats": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Region"
+          }
+        },
+        "hidden": {
+          "type": "boolean"
+        },
+        "horizontal": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Region2"
+          }
+        },
+        "id": {
+          "type": "string"
+        },
+        "insert": {
+          "$ref": "#/$defs/InsertObjects",
+          "default": {}
+        },
+        "layout": {
+          "$ref": "#/$defs/SheetLayout"
+        },
+        "links": {
+          "description": "In row and then column order.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CellLink"
+          }
+        },
+        "merges": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Range"
+          }
+        },
+        "name": {
+          "type": "string"
+        },
+        "notes": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/CellNote"
+          }
+        },
+        "pageLayout": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PageLayout"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "protection": {
+          "$ref": "#/$defs/Protection",
+          "default": {
+            "allowed": ["selectLockedCells", "selectUnlockedCells"],
+            "enabled": false
+          }
+        },
+        "tables": {
+          "description": "In the order they were added.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Table"
+          }
+        },
+        "vertical": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Region2"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "hidden",
+        "layout",
+        "cells",
+        "formats",
+        "horizontal",
+        "vertical",
+        "merges",
+        "links",
+        "comments",
+        "tables",
+        "charts"
+      ]
+    },
+    "SheetLayout": {
+      "description": "Size and dimension overrides for one sheet. Every sheet has Excel's 1,048,576 rows and 16,384\ncolumns. Unlisted rows are 20 pixels high and unlisted columns are 64 pixels wide. Hidden\nentries do not change those defaults.",
+      "type": "object",
+      "properties": {
+        "columnCount": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "columns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ColumnLayout"
+          }
+        },
+        "frozenColumns": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "frozenRows": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "rowCount": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RowLayout"
+          }
+        },
+        "view": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorksheetView"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": ["rowCount", "columnCount", "columns", "rows", "frozenRows", "frozenColumns"]
+    },
+    "Slicer": {
+      "type": "object",
+      "properties": {
+        "anchor": {
+          "$ref": "#/$defs/ChartAnchor"
+        },
+        "field": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "height": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "id": {
+          "type": "string"
+        },
+        "pivots": {
+          "description": "The pivot tables it filters; empty when it filters a table.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "selected": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Value"
+          }
+        },
+        "table": {
+          "description": "The table whose rows it filters, as Excel's table slicer; then `field` is the table's\ncolumn, and `pivots` is empty.",
+          "type": ["string", "null"]
+        },
+        "timeline": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Timeline"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "width": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": ["id", "pivots", "field", "selected", "anchor", "width", "height"]
+    },
+    "SortKey": {
+      "description": "One column to sort by. Later keys decide between rows the earlier ones find equal.",
+      "type": "object",
+      "properties": {
+        "ascending": {
+          "description": "A to Z (smallest first); false for Z to A.",
+          "type": "boolean"
+        },
+        "column": {
+          "description": "The sheet's column (not the column's place in the range).",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": ["column", "ascending"]
+    },
+    "StackedRotation": {
+      "description": "The stacked rotation, called `vertical` on the wire.",
+      "type": "string",
+      "enum": ["vertical"]
+    },
+    "Stacking": {
+      "description": "How a chart's series stack.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": ["none", "stacked"]
+        },
+        {
+          "description": "Stacked, each label's total drawn as 100%.",
+          "type": "string",
+          "const": "percent"
+        }
+      ]
+    },
+    "Table": {
+      "description": "A table as it is kept (and written in the file).",
+      "type": "object",
+      "properties": {
+        "columns": {
+          "description": "One per column of the range, left to right.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TableColumn"
+          }
+        },
+        "hasHeader": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "range": {
+          "$ref": "#/$defs/Range"
+        },
+        "style": {
+          "$ref": "#/$defs/TableStyle"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["id", "name", "range", "hasHeader", "columns", "style"]
+    },
+    "TableColumn": {
+      "description": "A table's column as it is kept.",
+      "type": "object",
+      "properties": {
+        "columnType": {
+          "$ref": "#/$defs/ColumnType"
+        },
+        "importedHeader": {
+          "description": "A structured name from XLSX that differs from the header cell's actual input.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ImportedTableHeader"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "description": "The name, kept only for a table without a header: with one, the header cell names it.",
+          "type": ["string", "null"]
+        }
+      },
+      "additionalProperties": false,
+      "required": ["columnType"]
+    },
+    "TableStyle": {
+      "description": "How a table looks.",
+      "type": "object",
+      "properties": {
+        "altText": {
+          "type": ["string", "null"]
+        },
+        "altTitle": {
+          "type": ["string", "null"]
+        },
+        "cleared": {
+          "type": ["boolean", "null"]
+        },
+        "color": {
+          "description": "The table's colour, `#rrggbb`, from which the app draws its header and bands; the\napp's default colour when absent.",
+          "type": ["string", "null"]
+        },
+        "filterButton": {
+          "type": ["boolean", "null"]
+        },
+        "preset": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TableStylePreset"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "savedTotals": {
+          "type": ["array", "null"],
+          "items": {
+            "type": "string"
+          }
+        },
+        "showColumnStripes": {
+          "type": ["boolean", "null"]
+        },
+        "showFirstColumn": {
+          "type": ["boolean", "null"]
+        },
+        "showLastColumn": {
+          "type": ["boolean", "null"]
+        },
+        "showRowStripes": {
+          "type": ["boolean", "null"]
+        },
+        "totalRow": {
+          "type": ["boolean", "null"]
+        }
+      },
+      "additionalProperties": false
+    },
+    "TableStyleFamily": {
+      "type": "string",
+      "enum": ["light", "medium", "dark"]
+    },
+    "TableStylePreset": {
+      "type": "object",
+      "properties": {
+        "family": {
+          "$ref": "#/$defs/TableStyleFamily"
+        },
+        "index": {
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": ["family", "index"]
+    },
+    "Threshold": {
+      "description": "A point of a color scale, data bar or icon set, as Excel's rule editor chooses one.\nPercent and percentile are 0 to 100; a formula (`=...`) is worked out at the rule's anchor.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "min"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "max"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "number"
+            },
+            "value": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "value"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "percent"
+            },
+            "value": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "value"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "percentile"
+            },
+            "value": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "value"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "formula": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "formula"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "formula"]
+        }
+      ]
+    },
+    "Timeline": {
+      "type": "object",
+      "properties": {
+        "days": {
+          "type": ["array", "null"],
+          "items": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
+        "period": {
+          "$ref": "#/$defs/TimelinePeriod"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["period"]
+    },
+    "TimelinePeriod": {
+      "type": "string",
+      "enum": ["years", "quarters", "months", "days"]
+    },
+    "Trendline": {
+      "description": "A series' trendline, fitted to its points as Sheets fits it.",
+      "type": "object",
+      "properties": {
+        "color": {
+          "description": "`#rrggbb`; the series' when absent.",
+          "type": ["string", "null"]
+        },
+        "degree": {
+          "description": "For a polynomial: its degree, 2 to 10; 2 when absent.",
+          "type": ["integer", "null"],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "kind": {
+          "$ref": "#/$defs/TrendlineKind"
+        },
+        "period": {
+          "description": "For a moving average: how many points it averages, 2 to 10; 2 when absent.",
+          "type": ["integer", "null"],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "width": {
+          "description": "In pixels, 1 to 32; 2 when absent.",
+          "type": ["integer", "null"],
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": ["kind"]
+    },
+    "TrendlineKind": {
+      "description": "The curve a trendline fits to a series.",
+      "type": "string",
+      "enum": ["linear", "exponential", "polynomial", "logarithmic", "power", "movingAverage"]
+    },
+    "ValidationAlert": {
+      "type": "object",
+      "properties": {
+        "message": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ValidationMessage"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "style": {
+          "$ref": "#/$defs/ValidationAlertStyle"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["style"]
+    },
+    "ValidationAlertStyle": {
+      "oneOf": [
+        {
+          "description": "Excel's Stop: a failing input is refused.",
+          "type": "string",
+          "const": "blocking"
+        },
+        {
+          "description": "Excel's Warning: the person decides whether to keep a failing input (default No).",
+          "type": "string",
+          "const": "warning"
+        },
+        {
+          "description": "Excel's Information: the person is told, and keeps the input unless they cancel.",
+          "type": "string",
+          "const": "information"
+        }
+      ]
+    },
+    "ValidationBound": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "value"
+            },
+            "value": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "value"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "formula": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "formula"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "formula"]
+        }
+      ]
+    },
+    "ValidationComparison": {
+      "type": "object",
+      "properties": {
+        "first": {
+          "$ref": "#/$defs/ValidationBound"
+        },
+        "operator": {
+          "$ref": "#/$defs/ValidationOperator"
+        },
+        "second": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ValidationBound"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": ["operator", "first"]
+    },
+    "ValidationCriteria": {
+      "oneOf": [
+        {
+          "description": "Excel's Any value: only the input message is shown.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "any"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "comparison": {
+              "$ref": "#/$defs/ValidationComparison"
+            },
+            "type": {
+              "type": "string",
+              "const": "wholeNumber"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "comparison"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "comparison": {
+              "$ref": "#/$defs/ValidationComparison"
+            },
+            "type": {
+              "type": "string",
+              "const": "decimal"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "comparison"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "comparison": {
+              "$ref": "#/$defs/ValidationComparison"
+            },
+            "type": {
+              "type": "string",
+              "const": "date"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "comparison"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "comparison": {
+              "$ref": "#/$defs/ValidationComparison"
+            },
+            "type": {
+              "type": "string",
+              "const": "time"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "comparison"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "comparison": {
+              "$ref": "#/$defs/ValidationComparison"
+            },
+            "type": {
+              "type": "string",
+              "const": "textLength"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "comparison"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "source": {
+              "$ref": "#/$defs/ValidationList"
+            },
+            "type": {
+              "type": "string",
+              "const": "list"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "source"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "formula": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "custom"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "formula"]
+        }
+      ]
+    },
+    "ValidationList": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "values"
+            },
+            "values": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "values"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "source": {
+              "$ref": "#/$defs/ValidationRangeSource"
+            },
+            "type": {
+              "type": "string",
+              "const": "range"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "source"]
+        },
+        {
+          "description": "Excel's Source written as a formula (`=Fruits`, `=$A$1:$A$9`, `=INDIRECT(B1)`),\nfor the rule's first cell: its values, row by row, are the choices.",
+          "type": "object",
+          "properties": {
+            "formula": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "formula"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "formula"]
+        },
+        {
+          "description": "A list source removed by a structural edit.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "unavailable"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type"]
+        }
+      ]
+    },
+    "ValidationMessage": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": ["string", "null"]
+        },
+        "title": {
+          "type": ["string", "null"]
+        }
+      },
+      "additionalProperties": false
+    },
+    "ValidationOperator": {
+      "type": "string",
+      "enum": [
+        "between",
+        "outside",
+        "equal",
+        "notEqual",
+        "less",
+        "lessOrEqual",
+        "greater",
+        "greaterOrEqual"
+      ]
+    },
+    "ValidationRangeSource": {
+      "type": "object",
+      "properties": {
+        "range": {
+          "$ref": "#/$defs/Range"
+        },
+        "sheet": {
+          "type": "string"
+        }
+      },
+      "required": ["sheet", "range"]
+    },
+    "Value": {
+      "description": "What a cell's input stands for.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "number"
+            },
+            "value": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "required": ["type", "value"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "text"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": ["type", "value"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "bool"
+            },
+            "value": {
+              "type": "boolean"
+            }
+          },
+          "required": ["type", "value"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "empty"
+            }
+          },
+          "required": ["type"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "error"
+            },
+            "value": {
+              "$ref": "#/$defs/FormulaError"
+            }
+          },
+          "required": ["type", "value"]
+        }
+      ]
+    },
+    "VerticalAlign": {
+      "description": "Placement on the vertical axis; `justify` and `distributed` spread wrapped lines.",
+      "type": "string",
+      "enum": ["top", "middle", "bottom", "justify", "distributed"]
+    },
+    "WorksheetView": {
+      "description": "View saved with a worksheet by Excel.",
+      "type": "object",
+      "properties": {
+        "gridlines": {
+          "type": "boolean"
+        },
+        "zoom": {
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": ["gridlines", "zoom"]
+    },
+    "Wrap": {
+      "description": "What to do with content wider than its cell.",
+      "type": "string",
+      "enum": ["overflow", "wrap", "clip", "shrink"]
+    }
+  }
+}

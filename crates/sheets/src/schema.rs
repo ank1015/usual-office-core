@@ -1,3 +1,6 @@
+//! The JSON Schemas of a spreadsheet operation and of the native workbook file, generated from
+//! the types: `contracts/ops/` and `contracts/files/` keep them.
+
 use schemars::{Schema, schema_for};
 
 use crate::Op;
@@ -5,6 +8,13 @@ use crate::Op;
 /// The JSON Schema of an [`Op`].
 pub fn op() -> Schema {
     schema_for!(Op)
+}
+
+/// The JSON Schema of the native workbook file, as [`crate::file::to_json`] (and
+/// `to_json_with_assets`) writes it and [`crate::file::from_json`] reads it.
+#[cfg(feature = "json-snapshots")]
+pub fn file() -> Schema {
+    schema_for!(crate::file::snapshot::File)
 }
 
 /// Every kind of operation, as its `type` on the wire, in the order `Op` lists them.

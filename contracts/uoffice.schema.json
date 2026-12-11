@@ -1,0 +1,188 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Usual Office workbook file",
+  "description": "A workbook file (`.uoffice`, DOCS-BOOK-010): a workbook, or some of its tabs, as UTF-8 JSON. Every native file in it is a JSON string, its content described by `contentSchema` (an annotation: a validator checks it only when asked to). Opening one makes a new workbook, with new IDs, its links to the file's `id` and tabs pointed at the new ones. A reader ignores keys it does not know; the writer writes none.",
+  "type": "object",
+  "properties": {
+    "format": {
+      "const": "usual-office-workbook"
+    },
+    "version": {
+      "const": 1
+    },
+    "id": {
+      "description": "The workbook's ID when it was written, as its links name it.",
+      "$ref": "book.schema.json#/$defs/Id"
+    },
+    "name": {
+      "$ref": "book.schema.json#/$defs/Name"
+    },
+    "tabs": {
+      "description": "The tabs in tab order: one or more.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Tab"
+      },
+      "minItems": 1
+    },
+    "sheets": {
+      "description": "The grids of the file's sheet tabs: the spreadsheet engine's native file (`files/sheets.file.schema.json`), as JSON text, written without its pictures' bytes (they are in `assets`). `null` when there is no sheet tab.",
+      "anyOf": [
+        {
+          "type": "string",
+          "contentMediaType": "application/json",
+          "contentSchema": {
+            "$ref": "files/sheets.file.schema.json"
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "assets": {
+      "description": "The bytes of every picture its documents and sheets name, as base64, by asset ID: the SHA-256 of the bytes in lowercase hex. Left out when there is none.",
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[0-9a-f]{64}$"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9+/]*={0,2}$"
+      }
+    }
+  },
+  "required": ["format", "version", "id", "name", "tabs", "sheets"],
+  "if": {
+    "properties": {
+      "tabs": {
+        "contains": {
+          "properties": {
+            "kind": {
+              "const": "sheet"
+            }
+          },
+          "required": ["kind"]
+        }
+      }
+    },
+    "required": ["tabs"]
+  },
+  "then": {
+    "properties": {
+      "sheets": {
+        "type": "string"
+      }
+    }
+  },
+  "$defs": {
+    "Tab": {
+      "description": "A tab, as the book has it (`book.schema.json#/$defs/Tab`), with its content. A document tab carries its document's native file in `content`; a sheet tab names its grid sheet in `part`, the grids being the file's `sheets`; a canvas or HTML tab carries its canvas's native file in `canvas`; a slides tab its deck's native file in `slides`. The writer writes no other keys; a reader ignores other keys.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "book.schema.json#/$defs/TabKind"
+        },
+        "id": {
+          "$ref": "book.schema.json#/$defs/Id"
+        },
+        "name": {
+          "$ref": "book.schema.json#/$defs/Name"
+        },
+        "group": {
+          "$ref": "book.schema.json#/$defs/Group"
+        },
+        "color": {
+          "$ref": "book.schema.json#/$defs/Color"
+        },
+        "hidden": {
+          "description": "Written only when true. Only a sheet tab is hidden.",
+          "type": "boolean"
+        },
+        "content": {
+          "description": "A document tab's native file (`files/docs.file.schema.json`), as JSON text, written without its pictures' bytes: they are the file's `assets`.",
+          "type": "string",
+          "contentMediaType": "application/json",
+          "contentSchema": {
+            "$ref": "files/docs.file.schema.json"
+          }
+        },
+        "part": {
+          "description": "A sheet tab's grid sheet: the ID of a sheet in the file's `sheets`.",
+          "type": "string"
+        },
+        "canvas": {
+          "description": "A canvas or HTML tab's native file (`files/canvas.file.schema.json`), as JSON text, with its assets' bytes as base64 (CANVAS-IO-011).",
+          "type": "string",
+          "contentMediaType": "application/json",
+          "contentSchema": {
+            "$ref": "files/canvas.file.schema.json"
+          }
+        },
+        "slides": {
+          "description": "A slides tab's native file (`files/slides.file.schema.json`), as JSON text, with its assets' bytes as base64 (SLIDES-TAB-002).",
+          "type": "string",
+          "contentMediaType": "application/json",
+          "contentSchema": {
+            "$ref": "files/slides.file.schema.json"
+          }
+        }
+      },
+      "required": ["kind", "id", "name"],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "document"
+              }
+            },
+            "required": ["kind"]
+          },
+          "then": {
+            "required": ["content"]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "sheet"
+              }
+            },
+            "required": ["kind"]
+          },
+          "then": {
+            "required": ["part"]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "enum": ["canvas", "html"]
+              }
+            },
+            "required": ["kind"]
+          },
+          "then": {
+            "required": ["canvas"]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "slides"
+              }
+            },
+            "required": ["kind"]
+          },
+          "then": {
+            "required": ["slides"]
+          }
+        }
+      ]
+    }
+  }
+}

@@ -12,6 +12,7 @@ use crate::format::Change;
 /// A document's content: its page, and its paragraphs in order.
 #[derive(Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Doc {
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -34,6 +35,10 @@ pub struct Doc {
     pub page: DocPage,
     /// At least one.
     #[serde(alias = "paragraphs", deserialize_with = "super::blocks::read_blocks")]
+    #[cfg_attr(
+        feature = "schema",
+        schemars(with = "Vec<crate::schema::BlockInput>", length(min = 1))
+    )]
     pub blocks: Vec<super::DocBlock>,
     #[serde(default)]
     pub header: Vec<Paragraph>,

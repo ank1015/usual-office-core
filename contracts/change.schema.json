@@ -1,0 +1,206 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Change",
+  "description": "A change (CHANGE-ENV-001): who made it, when, and the operations of one or more engines, applied in order, all or none. Its reverse is a change too, with the ID `<id>:undo` (CHANGE-ENV-003).",
+  "type": "object",
+  "properties": {
+    "id": {
+      "description": "Unique to the change: 1 to 64 characters (counted in UTF-16 units). Devices use a random UUID.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "author": {
+      "$ref": "#/$defs/Author"
+    },
+    "time": {
+      "$ref": "#/$defs/Time"
+    },
+    "parts": {
+      "description": "Applied in order: one or more.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Part"
+      },
+      "minItems": 1
+    }
+  },
+  "required": ["id", "author", "time", "parts"],
+  "additionalProperties": false,
+  "$defs": {
+    "Author": {
+      "description": "Who made the change: a person or an agent. Other keys are ignored when read.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "1 to 128 characters (counted in UTF-16 units).",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["person", "agent"]
+        },
+        "name": {
+          "description": "1 to 100 characters (counted in UTF-16 units).",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        }
+      },
+      "required": ["id", "kind", "name"]
+    },
+    "Time": {
+      "description": "When the change was made, and the workbook timezone's offset from UTC at that instant (CHANGE-SAME-001).",
+      "type": "object",
+      "properties": {
+        "unixMs": {
+          "description": "Whole milliseconds since 1970-01-01 UTC, as JavaScript's `Date.now()`.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "utcOffsetMinutes": {
+          "description": "The offset from UTC in whole minutes.",
+          "type": "integer",
+          "minimum": -840,
+          "maximum": 840
+        }
+      },
+      "required": ["unixMs", "utcOffsetMinutes"],
+      "additionalProperties": false
+    },
+    "Part": {
+      "description": "One engine's operations, dispatched by `kind`: the engine registered for it applies `ops`. The kind `book` carries the workbook's structure (`book.schema.json`) and names no tab. A part of an engine that backs every tab of its kind (`sheets`, the grids of every sheet tab) names no tab; a part of an engine with one instance per tab (`document`, `canvas` for canvas and HTML tabs, `slides`) names its tab. The operations of the built-in kinds are those of `ops/`; another kind's are its engine's own, and whether it names a tab is its engine's span.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "description": "The engine the part is for. The built-in kinds are `book`, `document`, `sheets`, `canvas` and `slides`.",
+          "type": "string",
+          "minLength": 1
+        },
+        "tab": {
+          "description": "The ID of the tab whose engine applies the part.",
+          "type": "string",
+          "minLength": 1
+        },
+        "ops": {
+          "description": "The operations, applied as one batch.",
+          "type": "array"
+        },
+        "ifRevision": {
+          "description": "The revisions the author read, by the ID of what the engine counts them on (a frame, a slide, a layout or a master): the part is refused when one has moved on. Checked where the change is made; a change in the log carries none (decision 0038).",
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "required": ["kind", "ops"],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "book"
+              }
+            },
+            "required": ["kind"]
+          },
+          "then": {
+            "properties": {
+              "ops": {
+                "items": {
+                  "$ref": "book.schema.json#/$defs/BookOp"
+                }
+              },
+              "tab": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "document"
+              }
+            },
+            "required": ["kind"]
+          },
+          "then": {
+            "properties": {
+              "ops": {
+                "items": {
+                  "$ref": "ops/docs.op.schema.json"
+                }
+              }
+            },
+            "required": ["tab"]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "sheets"
+              }
+            },
+            "required": ["kind"]
+          },
+          "then": {
+            "properties": {
+              "ops": {
+                "items": {
+                  "$ref": "ops/sheets.op.schema.json"
+                }
+              },
+              "tab": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "canvas"
+              }
+            },
+            "required": ["kind"]
+          },
+          "then": {
+            "properties": {
+              "ops": {
+                "items": {
+                  "$ref": "ops/canvas.op.schema.json"
+                }
+              }
+            },
+            "required": ["tab"]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "slides"
+              }
+            },
+            "required": ["kind"]
+          },
+          "then": {
+            "properties": {
+              "ops": {
+                "items": {
+                  "$ref": "ops/slides.op.schema.json"
+                }
+              }
+            },
+            "required": ["tab"]
+          }
+        }
+      ]
+    }
+  }
+}
