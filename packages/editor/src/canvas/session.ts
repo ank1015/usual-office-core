@@ -21,7 +21,6 @@ import {
 } from '@usual-office/core/canvas';
 import { useState, useSyncExternalStore } from 'react';
 
-import { canUndoAdded, undoAdded } from '@usual-office/session';
 import { CanvasMirror } from './mirror.ts';
 import { UndoHistory, type Step } from './undo.ts';
 import { isBuiltIn } from '../extensions/registry.ts';
@@ -153,8 +152,17 @@ export type SessionOptions = {
   now?: (() => number) | undefined;
   /** The page to show first. */
   page?: string | undefined;
-  /** The workbook tab it is, whose first undo can take it away when just added. */
+  /** The workbook tab it is. */
   tab?: string | undefined;
+  /** The tab just added (SLIDES-TAB-003): while it is, an undo with no step of its own takes
+   * it away. */
+  added?: AddedTab | undefined;
+};
+
+/** Whether a tab is the one just added to its workbook, and taking it away. */
+export type AddedTab = {
+  canUndo(): boolean;
+  undo(): Promise<boolean>;
 };
 
 /** How many pages' cameras are kept (CANVAS-STAGE-003). */
@@ -213,7 +221,7 @@ export class CanvasSession {
       tool: 'select',
       camera: { x: 80, y: 80, zoom: 1 },
       generation: 0,
-      canUndo: canUndoAdded(options.tab),
+      canUndo: options.added?.canUndo() ?? false,
       canRedo: false,
     };
     this.#settled = this.#view;
@@ -605,7 +613,7 @@ export class CanvasSession {
   // Undo and redo.
 
   #canUndo(): boolean {
-    return this.#history.canUndo || canUndoAdded(this.#options.tab);
+    return this.#history.canUndo || (this.#options.added?.canUndo() ?? false);
   }
 
   /**
@@ -631,7 +639,7 @@ export class CanvasSession {
       await this.settle();
       const step = kind === 'undo' ? this.#history.takeUndo() : this.#history.takeRedo();
       if (!step) {
-        if (kind === 'undo') await undoAdded(this.#options.tab);
+        if (kind === 'undo') await this.#options.added?.undo();
         return;
       }
       // Undo and redo are changes too: each batch a part of one (CHANGE-LOG-002).
@@ -717,8 +725,9 @@ export class CanvasSession {
     return () => this.#disposers.delete(listener);
   }
 
-  /** Frees the engine handle, after telling what hangs on the session. */
-  dispose(): void {
+  /** Frees the engine handle, after telling what hangs on the session. `keepCanvas`: the
+   * handle is someone else's to free (the workbook's session still has it, or freed it). */
+  dispose({ keepCanvas = false }: { keepCanvas?: boolean } = {}): void {
     if (this.#disposed) return;
     for (const listener of this.#disposers) listener();
     this.#disposed = true;
@@ -729,7 +738,7 @@ export class CanvasSession {
     this.#filledListeners.clear();
     this.#settlers.clear();
     this.#canvas.setDeltaListener(undefined);
-    this.#canvas.free();
+    if (!keepCanvas) this.#canvas.free();
   }
 }
 

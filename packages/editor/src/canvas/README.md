@@ -96,10 +96,11 @@ One per open canvas tab. It owns the engine handle (`session.canvas`) and frees 
 
 ## The workbook around a canvas (`assets/workbook.ts`)
 
-`shell/CanvasTab.tsx` calls `useCanvasWorkbook(session, file, docs)` once. It records the
-workbook, this tab and the workbook's tabs for the parts that reach other tabs (`workbookOf`),
-and gives the engine the other canvas tabs' publications with `canvas.setLibraries` when the
-canvas opens and whenever another canvas tab of the workbook saves (CANVAS-COMP-029).
+`shell/CanvasTab.tsx` calls `useCanvasWorkbook(session, workbook, file, docs)` once. It records
+the workbook (its id and the editor's `Session` of it), this tab and the workbook's tabs for the
+parts that reach other tabs (`workbookOf`), and gives the engine the other canvas tabs'
+publications with `canvas.setLibraries` when the canvas opens and whenever another canvas tab of
+the workbook changes (CANVAS-COMP-029).
 `useLibraries(session)` re-renders on a change; `consumersOf(session)` says what each other tab
 links from this tab's library.
 

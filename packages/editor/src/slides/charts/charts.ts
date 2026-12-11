@@ -1,10 +1,11 @@
 // Charts in the editor (SLIDES-CHART-004, SLIDES-RIBBON-003): inserting one with PowerPoint's
 // sample data in a sheet tab of the same workbook, and the link to that range, which the chart
 // follows.
+import type { Change } from '@usual-office/core/book';
 import type { ChartLink, ChartSpec, ChartView, Op } from '@usual-office/core/slides';
 import { useEffect } from 'react';
 
-import { addSheet, renameDocument } from '@usual-office/session/indexeddb';
+import { addSheet, renameDocument } from '../../workbook/tabOps.ts';
 import { idMaker, run } from '../commands.ts';
 import type { SlidesBook } from '../slidesBook.ts';
 import type { SlidesView } from '../view.ts';
@@ -164,13 +165,15 @@ function columnName(n: number): string {
  */
 async function dataSheet(book: SlidesBook, data: Data): Promise<ChartLink | undefined> {
   const workbook = book.workbook;
-  const taken = new Set(workbook.book.value.tabs.map((t) => t.name.toLowerCase()));
+  const taken = new Set(workbook.workbook.book.value.tabs.map((t) => t.name.toLowerCase()));
   let name = 'Chart Data';
   for (let n = 2; taken.has(name.toLowerCase()); n++) name = `Chart Data ${n}`;
-  const tab = await addSheet(workbook.id);
+  const tab = await addSheet(workbook);
   if (!tab.sheet) return undefined;
-  await renameDocument(workbook.id, tab.id, name);
-  if (!workbook.grids) await workbook.loadGrids();
+  // A workbook's first sheet tab brings the grids' first content: the log has it once accepted.
+  await workbook.flush();
+  if (!(await book.grids())) return undefined;
+  await renameDocument(workbook, tab.id, name);
   const sheet = tab.sheet;
   const ops = data.flatMap((row, r) =>
     row.flatMap((value, col) =>
@@ -179,7 +182,7 @@ async function dataSheet(book: SlidesBook, data: Data): Promise<ChartLink | unde
         : [{ type: 'setCell' as const, sheet, row: r, col, input: String(value) }],
     ),
   );
-  workbook.edit([{ kind: 'sheets', ops }]);
+  workbook.edit({ ...workbook.envelope(), parts: [{ kind: 'sheets', ops }] }, { undoable: false });
   const width = Math.max(...data.map((row) => row.length));
   return { tab: tab.id, range: `A1:${columnName(width - 1)}${data.length}` };
 }
@@ -218,7 +221,7 @@ export function chartOf(book: SlidesBook, id: string): ChartView | null {
 
 /** A sheet tab of the workbook, by its book tab, with its grids sheet. */
 export function sheetTabs(book: SlidesBook): { tab: string; sheet: string; name: string }[] {
-  return book.workbook.book.value.tabs.flatMap((t) =>
+  return book.workbook.workbook.book.value.tabs.flatMap((t) =>
     t.kind === 'sheet' && t.part ? [{ tab: t.id, sheet: t.part, name: t.name }] : [],
   );
 }
@@ -230,7 +233,7 @@ export async function readLink(
 ): Promise<Data | undefined> {
   const sheet = sheetTabs(book).find((t) => t.tab === link.tab)?.sheet;
   if (!sheet) return undefined;
-  const grids = book.workbook.grids ?? (await book.workbook.loadGrids())?.model;
+  const grids = await book.grids();
   if (!grids) return undefined;
   try {
     const read = grids.readRange(sheet, link.range.replace(/^.*!/, ''));
@@ -301,7 +304,15 @@ export function useChartLinks(book: SlidesBook): void {
       });
     };
     check();
-    const stop = book.workbook.subscribe({ changed: check });
+    // The workbook's changes, here or by others, other than this deck's own.
+    const stop = book.workbook.on('change', ({ change }) => {
+      if (!onlyDeck(change, book.tab)) check();
+    });
     return () => stop();
   }, [book]);
+}
+
+/** Whether a change is of this deck alone: no sheet it links to changed. */
+export function onlyDeck(change: Change, tab: string): boolean {
+  return change.parts.every((p) => p.kind === 'slides' && p.tab === tab);
 }

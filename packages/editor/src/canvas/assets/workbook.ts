@@ -2,13 +2,16 @@
 // parts that reach other tabs (CANVAS-COMP-029 libraries, CANVAS-LINK-010 sources). The canvas
 // tab calls `useCanvasWorkbook` once; the libraries are given to the engine with
 // `canvas.setLibraries` when the canvas opens and whenever another canvas tab of the workbook
-// saves (it may have published).
+// changes (it may have published).
 
+import { load } from '@usual-office/core';
+import type { Change } from '@usual-office/core/book';
 import { Canvas, type Library, type LibraryAsset } from '@usual-office/core/canvas';
+import type { Session } from '@usual-office/session';
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 
-import { type FileRecord, readCanvasAssets, watchSaves } from '@usual-office/session/indexeddb';
-import { openLatestCanvas } from '@usual-office/session/indexeddb';
+import type { TabFile } from '../../workbook/files.ts';
+import { withEngine } from '../../workbook/others.ts';
 import type { CanvasSession } from '../session.ts';
 
 export type CanvasWorkbook = {
@@ -17,7 +20,9 @@ export type CanvasWorkbook = {
   /** This canvas tab's id. */
   tab: string;
   /** The workbook's tabs, this one included. */
-  docs: readonly FileRecord[];
+  docs: readonly TabFile[];
+  /** The editor's session of the workbook. */
+  session: Session;
 };
 
 /** A library tab as the Assets tab shows it: its publication, and its canvas for previews. */
@@ -107,18 +112,23 @@ export function useLibraries(session: CanvasSession): readonly LibraryTab[] {
   return librariesOf(session);
 }
 
+/** How long after the last change to another canvas tab its library is read again. */
+const SYNC_MS = 250;
+
 type SiblingRead = {
   consumer: ConsumerTab;
   library?: LibraryTab;
   assets: LibraryAsset[];
 };
 
-async function readSibling(doc: FileRecord, currentTab: string): Promise<SiblingRead | undefined> {
-  // Hydrate directly from IDB v2 binary checkpoint without `checkpointToJson()` -> `fromJson()`
-  // double-hydration and without loading asset bytes unless the sibling actually publishes a library.
-  const opened = await openLatestCanvas(doc.id, { withAssets: false }).catch(() => undefined);
-  if (!opened) return undefined;
-  const { canvas, record } = opened;
+/** What a sibling canvas tab links from this tab, and what it publishes: a copy of it for the
+ * previews, which the caller frees, and the published assets' bytes. */
+function readCanvas(
+  canvas: Canvas,
+  doc: TabFile,
+  currentTab: string,
+  session: Session,
+): SiblingRead {
   const consumer: ConsumerTab = {
     tab: doc.id,
     name: doc.name,
@@ -128,24 +138,19 @@ async function readSibling(doc: FileRecord, currentTab: string): Promise<Sibling
       .map(({ component, version }) => ({ component, version })),
   };
   const publication = canvas.publication();
-  if (!publication) {
-    canvas.free();
-    return { consumer, assets: [] };
-  }
-  const storedAssets = await readCanvasAssets(record).catch(() => new Map<string, Uint8Array>());
-  for (const [id, data] of storedAssets) {
-    try {
-      canvas.fillAsset(id, data);
-    } catch {
-      // Already populated or unknown asset id.
-    }
-  }
+  if (!publication) return { consumer, assets: [] };
   const assets: LibraryAsset[] = [];
   const known = new Map(canvas.assets().map((a) => [a.id, a]));
   for (const id of publication.assets) {
     const asset = known.get(id);
-    const bytes = storedAssets.get(id);
-    if (!asset || !bytes) continue;
+    if (!asset) continue;
+    let bytes: Uint8Array | undefined;
+    try {
+      bytes = canvas.assetBytes(id);
+    } catch {
+      // A video still loading has no bytes yet.
+    }
+    if (!bytes) continue;
     assets.push({
       tab: doc.id,
       id,
@@ -155,7 +160,23 @@ async function readSibling(doc: FileRecord, currentTab: string): Promise<Sibling
       bytes,
     });
   }
-  return { consumer, library: { tab: doc.id, name: doc.name, publication, canvas }, assets };
+  // The copy's assets' bytes come from the workbook's store, which has the tab's.
+  const copy = Canvas.fromJson(canvas.toJson({ assetData: false }), undefined, {
+    assets: session.assets,
+  });
+  return { consumer, library: { tab: doc.id, name: doc.name, publication, canvas: copy }, assets };
+}
+
+async function readSibling(
+  session: Session,
+  doc: TabFile,
+  currentTab: string,
+): Promise<SiblingRead | undefined> {
+  // Read from the tab's canvas as the workbook's session has it, opened for the read when no
+  // one here has it open.
+  return withEngine(session, doc.id, (engine) =>
+    readCanvas(engine as Canvas, doc, currentTab, session),
+  ).catch(() => undefined);
 }
 
 /**
@@ -166,7 +187,10 @@ export async function readLibraries(
   workbook: CanvasWorkbook,
 ): Promise<{ libraries: LibraryTab[]; assets: LibraryAsset[]; consumers: ConsumerTab[] }> {
   const siblings = workbook.docs.filter((d) => d.kind === 'canvas' && d.id !== workbook.tab);
-  const results = await Promise.all(siblings.map((doc) => readSibling(doc, workbook.tab)));
+  await load({ engines: ['canvas'] });
+  const results = await Promise.all(
+    siblings.map((doc) => readSibling(workbook.session, doc, workbook.tab)),
+  );
   const libraries: LibraryTab[] = [];
   const assets: LibraryAsset[] = [];
   const consumers: ConsumerTab[] = [];
@@ -218,7 +242,7 @@ export function resyncLibraries(session: CanvasSession) {
 }
 
 /** What the parts show of a workbook's tabs: their ids, names, kinds and order. */
-function tabsKey(docs: readonly FileRecord[]): string {
+function tabsKey(docs: readonly TabFile[]): string {
   return docs.map((d) => `${d.id}\0${d.name}\0${d.kind ?? ''}\0${d.hidden ? 1 : 0}`).join('\n');
 }
 
@@ -228,8 +252,9 @@ function tabsKey(docs: readonly FileRecord[]): string {
  */
 export function useCanvasWorkbook(
   session: CanvasSession | undefined,
-  file: FileRecord,
-  docs: readonly FileRecord[],
+  workbookSession: Session,
+  file: TabFile,
+  docs: readonly TabFile[],
 ) {
   const docsRef = useRef(docs);
 
@@ -237,9 +262,19 @@ export function useCanvasWorkbook(
   useEffect(() => {
     docsRef.current = docs;
     if (!session) return;
-    const workbook: CanvasWorkbook = { book: file.book, tab: file.id, docs };
+    const workbook: CanvasWorkbook = {
+      book: file.book,
+      tab: file.id,
+      docs,
+      session: workbookSession,
+    };
     const before = entries.get(session);
-    if (before && before.workbook.book === file.book && before.workbook.tab === file.id) {
+    if (
+      before &&
+      before.workbook.book === file.book &&
+      before.workbook.tab === file.id &&
+      before.workbook.session === workbookSession
+    ) {
       const same = tabsKey(before.workbook.docs) === tabsKey(docs);
       before.workbook = workbook;
       // The same tabs: nothing shown changes. A renamed or added tab is shown (library names).
@@ -256,7 +291,7 @@ export function useCanvasWorkbook(
       version: (before?.version ?? 0) + 1,
     });
     changed();
-  }, [session, file.book, file.id, docs]);
+  }, [session, workbookSession, file.book, file.id, docs]);
 
   // Only re-read libraries when the sibling canvas tab set (ids/names) changes.
   const siblingsKey = docs
@@ -272,7 +307,7 @@ export function useCanvasWorkbook(
     const currentWorkbook = (): CanvasWorkbook => {
       const existing = entries.get(session)?.workbook;
       if (existing && existing.book === file.book && existing.tab === file.id) return existing;
-      return { book: file.book, tab: file.id, docs: docsRef.current };
+      return { book: file.book, tab: file.id, docs: docsRef.current, session: workbookSession };
     };
     const siblingIds = siblingsKey
       ? siblingsKey.split('\n').map((row) => row.slice(0, row.indexOf('\0')))
@@ -300,11 +335,14 @@ export function useCanvasWorkbook(
       }
     }
     const others = new Set(siblingIds);
+    const touchesOthers = (change: Change) =>
+      change.parts.some((p) => p.kind === 'canvas' && p.tab !== undefined && others.has(p.tab));
     let soon: ReturnType<typeof setTimeout> | undefined;
-    const stop = watchSaves((notice) => {
-      if (!others.has(notice.file)) return;
+    // A change to another canvas tab, here or by another copy, may publish.
+    const stop = workbookSession.on('change', ({ change }) => {
+      if (!touchesOthers(change)) return;
       clearTimeout(soon);
-      soon = setTimeout(runSync, 50);
+      soon = setTimeout(runSync, SYNC_MS);
     });
     return () => {
       alive = false;
@@ -312,5 +350,5 @@ export function useCanvasWorkbook(
       stop();
       unmark();
     };
-  }, [session, file.book, file.id, siblingsKey]);
+  }, [session, workbookSession, file.book, file.id, siblingsKey]);
 }

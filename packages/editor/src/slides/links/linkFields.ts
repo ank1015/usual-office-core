@@ -8,7 +8,7 @@ import { useEffect } from 'react';
 
 import { referenceAttribute } from '../../dataLinks/clipboard.ts';
 import { resolveSheet } from '../../dataLinks/sheetSources.ts';
-import { sheetTabs } from '../charts/charts.ts';
+import { onlyDeck, sheetTabs } from '../charts/charts.ts';
 import type { SlidesBook } from '../slidesBook.ts';
 
 /** The reference copied cells of this workbook carry in their HTML (LINK-SHEET-001). */
@@ -52,7 +52,7 @@ async function valueOf(book: SlidesBook, ref: LinkReference): Promise<string | u
   if (ref.file !== book.workbook.id) return undefined;
   const tab = sheetTabs(book).find((t) => t.tab === ref.part);
   if (!tab) return undefined;
-  const grids = book.workbook.grids ?? (await book.workbook.loadGrids())?.model;
+  const grids = await book.grids();
   if (!grids) return undefined;
   const r = resolveSheet(grids, { id: tab.tab, name: tab.name, sheet: tab.sheet }, ref);
   return r.value ? shownText(r.value) : undefined;
@@ -99,7 +99,9 @@ export function useLinkFields(book: SlidesBook): void {
       });
     };
     check();
-    const stopSheets = book.workbook.subscribe({ changed: check });
+    const stopSheets = book.workbook.on('change', ({ change }) => {
+      if (!onlyDeck(change, book.tab)) check();
+    });
     const stopDeck = book.subscribe(check);
     return () => {
       stopSheets();

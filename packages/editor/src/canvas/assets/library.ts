@@ -6,15 +6,17 @@
 import {
   Canvas,
   type Author,
+  type Applied,
   type LibraryAsset,
   type Op,
   type Publication,
 } from '@usual-office/core/canvas';
 
-import { readFile } from '@usual-office/session/indexeddb';
-import { loggedOps, withWorkbook } from '@usual-office/session';
+import { load } from '@usual-office/core';
+import { loggedOps } from '@usual-office/session';
 import { useCanvasLibraryState, useCanvasMirror } from '../mirror.ts';
 import { type CanvasSession } from '../session.ts';
+import { foldAndClose } from '../shell/foldTab.ts';
 import {
   type ConsumerTab,
   type LibraryTab,
@@ -22,6 +24,7 @@ import {
   openTab,
   suppliedLibraries,
   useLibraries,
+  workbookOf,
 } from './workbook.ts';
 
 /** A component as a publication holds it. */
@@ -98,8 +101,8 @@ export type TabUpdate =
 /**
  * Update everywhere (CANVAS-COMP-030): `pullLibrary` from this tab into every consumer tab that
  * is behind, each as one batch: through the tab's session when it is open in this page (one undo
- * step there, committed as its edits are), else on the tab opened from the workbook's log for
- * it, committed there.
+ * step there, committed as its edits are), else on the tab opened from the workbook's session
+ * for it, committed there and folded.
  * spec: "one undo step on each tab" — a tab that is not open has no undo history (it lives in an
  * open tab's session), so its pull is committed with no step to undo.
  */
@@ -109,7 +112,8 @@ export async function updateEverywhere(
   consumers: readonly ConsumerTab[],
 ): Promise<TabUpdate[]> {
   const publication = session.canvas.publication();
-  if (!publication) return [];
+  const workbook = workbookOf(session)?.session;
+  if (!publication || !workbook) return [];
   const assets = ownAssets(session.canvas, library.tab, publication);
   const reports: TabUpdate[] = [];
   const supplied = { tab: library.tab, name: library.name, publication };
@@ -132,38 +136,38 @@ export async function updateEverywhere(
         });
         continue;
       }
-      const record = await readFile(consumer.tab);
-      if (!record) throw new Error(`${consumer.name} is no longer in this workbook.`);
-      // Opened from the workbook's log for the change, which is committed to it (CHANGE-LOG-002).
-      const done = await withWorkbook(record.book, async (wb) => {
-        const borrowed = await wb.borrow([consumer.tab]);
-        try {
-          const canvas = borrowed.canvas(consumer.tab);
-          if (!canvas) throw new Error(`${consumer.name} is no longer in this workbook.`);
-          canvas.setLibraries([supplied], assets);
-          const updates = pendingUpdates(canvas).filter((u) => u.library === library.tab);
-          const ops: Op[] = [{ type: 'pullLibrary', library: library.tab }];
-          const envelope = wb.envelope();
-          const applied = canvas.apply(ops, {
-            author: envelope.author as Author,
-            at: envelope.time.unixMs,
-            change: envelope.id,
-          });
-          const part = (o: Op[]) => ({ kind: 'canvas' as const, tab: consumer.tab, ops: o });
-          wb.record(
-            { ...envelope, parts: [part(ops)] },
-            {
-              ...envelope,
-              id: `${envelope.id}:undo`,
-              parts: [part(loggedOps(applied.reverse, wb.assets))],
-            },
-            wb.grids?.lastChange(),
-          );
-          return { updates, applied };
-        } finally {
-          await borrowed.release();
-        }
-      });
+      // Opened from the workbook's session for the change, which is committed to it
+      // (CHANGE-LOG-002), then folded.
+      await load({ engines: ['canvas'] });
+      const opened = await workbook.open<Canvas>(consumer.tab);
+      if (!opened) throw new Error(`${consumer.name} is no longer in this workbook.`);
+      const known = new Map(opened.assets.map((a) => [a.id, a.asset]));
+      let done: { updates: ReturnType<typeof pendingUpdates>; applied: Applied };
+      try {
+        const canvas = opened.engine;
+        canvas.setLibraries([supplied], assets);
+        const updates = pendingUpdates(canvas).filter((u) => u.library === library.tab);
+        const ops: Op[] = [{ type: 'pullLibrary', library: library.tab }];
+        const envelope = workbook.envelope();
+        const applied = canvas.apply(ops, {
+          author: envelope.author as Author,
+          at: envelope.time.unixMs,
+          change: envelope.id,
+        });
+        const part = (o: Op[]) => ({ kind: 'canvas' as const, tab: consumer.tab, ops: o });
+        workbook.record(
+          { ...envelope, parts: [part(ops)] },
+          {
+            ...envelope,
+            id: `${envelope.id}:undo`,
+            parts: [part(loggedOps(applied.reverse, workbook.assets, known))],
+          },
+          workbook.workbook.engine('sheets')?.lastChange?.(),
+        );
+        done = { updates, applied };
+      } finally {
+        await foldAndClose(workbook, opened, known).catch(() => undefined);
+      }
       reports.push({
         name: consumer.name,
         components: done.updates.length,

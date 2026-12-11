@@ -1,4 +1,4 @@
-import type { DisplayList, Op } from '@usual-office/core/slides';
+import type { DisplayList } from '@usual-office/core/slides';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { cachedPathGeometry, paintSlide, type Matrix } from './paint.ts';
@@ -122,49 +122,29 @@ describe('Slides Notes & Stage editing isolation', () => {
 describe('SlidesBook granular revision isolation', () => {
   test('shape typing does not bump themeVersion, commentsVersion, or notesVersion', async () => {
     const { Deck } = await import('@usual-office/core/slides');
+    const { openWorkbook } = await import('@usual-office/session');
+    const { memoryBackend } = await import('@usual-office/session/memory');
     const { SlidesBook } = await import('./slidesBook.ts');
 
     const deck = Deck.create();
     const firstSlide = deck.summary().slides[0]?.id ?? 's1';
     const shapeId = deck.slide(firstSlide).shapes[0]?.id ?? `${firstSlide}-1`;
+    const json = deck.toJson({ assetData: false });
+    deck.free();
 
-    // Minimal OpenWorkbook stub sufficient to exercise SlidesBook.open() & apply().
-    const listeners = new Set<Record<string, (...args: never[]) => void>>();
-    const workbookStub = {
-      failed: false,
-      copy: { saved: true, revision: 1 },
-      subscribe: (h: Record<string, (...args: never[]) => void>) => {
-        listeners.add(h);
-        return () => listeners.delete(h);
-      },
-      openSlides: async (
-        _tab: string,
-        adapt: (d: typeof deck) => { apply: (ops: Op[]) => Op[] },
-      ) => {
-        adapt(deck);
-        return {
-          engine: deck,
-          versions: [],
-          assets: [],
-          applied: false,
-          close: () => undefined,
-        };
-      },
-      edit: (parts: { kind: string; ops: Op[] }[]) => ({
-        parts: parts.map((p) => ({
-          kind: p.kind,
-          tab: 't1',
-          ops: deck.apply(p.ops, { author: { id: 'a1', kind: 'person', name: 'A' }, at: 1000 })
-            .reverse,
-        })),
-      }),
-      flush: async () => undefined,
-    };
-
-    const book = await SlidesBook.open(
-      workbookStub as unknown as Parameters<typeof SlidesBook.open>[0],
-      't1',
+    // The deck as a slides tab of a workbook kept in memory, opened as an editor opens it.
+    const backend = memoryBackend();
+    await backend.create(
+      { id: 'w1', name: 'Book', timezone: 'UTC', tabs: [{ id: 't1', kind: 'slides', name: 'S' }] },
+      [{ of: 't1', json }],
     );
+    const session = await openWorkbook({
+      backend,
+      id: 'w1',
+      author: { id: 'a1', kind: 'person', name: 'A' },
+      lazy: true,
+    });
+    const book = await SlidesBook.open(session, 't1');
     expect(book).toBeDefined();
     if (!book) return;
 
@@ -213,5 +193,6 @@ describe('SlidesBook granular revision isolation', () => {
     expect(book.themeVersion).toBe(theme0 + 1);
 
     await book.close();
+    await session.close();
   });
 });
