@@ -2,11 +2,13 @@
 // SLIDES-RENDER-006): full slides, notes pages and handouts, each a list of parts (display
 // lists placed on the page by a scale and an offset). The painter draws them on a canvas; for
 // PDF and Print they become an SVG in which text stays text, in the painter's fonts.
-import type { DisplayList, GlyphRun, Item, TextLine } from '@usual-office/core/slides';
+import type { Deck, DisplayList, GlyphRun, Item, TextLine } from '@usual-office/core/slides';
 
 import { measure, cssFont } from '../measure.ts';
 import { paintSlide } from '../paint.ts';
-import type { SlidesBook } from '../slidesBook.ts';
+
+/** What the pages are made from: an editor's `SlidesBook`, or a deck read on its own (a viewer). */
+export type DeckSource = { readonly deck: Deck };
 
 /** A display list on a page: its items scaled by `scale` from `(x, y)`, clipped to `clip`
  * (in page px) when given, with a hairline frame round it when `frame`. */
@@ -34,7 +36,7 @@ const white = (width: number, height: number): Item => ({
   fill: { type: 'solid', color: '#ffffffff' },
 });
 
-function slideList(book: SlidesBook, slide: string): DisplayList | undefined {
+function slideList(book: DeckSource, slide: string): DisplayList | undefined {
   try {
     return book.deck.displayList(slide, measure, { now: Date.now() });
   } catch {
@@ -43,7 +45,7 @@ function slideList(book: SlidesBook, slide: string): DisplayList | undefined {
 }
 
 /** A slide alone, at its own size. */
-export function slidePage(book: SlidesBook, slide: string): Page {
+export function slidePage(book: DeckSource, slide: string): Page {
   const { width, height } = book.deck.summary();
   const list = slideList(book, slide);
   return {
@@ -57,7 +59,7 @@ export function slidePage(book: SlidesBook, slide: string): Page {
 }
 
 /** A slide's notes page: its background, the slide in its box, then the page's own objects. */
-export function notesPage(book: SlidesBook, slide: string): Page | undefined {
+export function notesPage(book: DeckSource, slide: string): Page | undefined {
   let page;
   try {
     page = book.deck.notesPage(slide, measure, { now: Date.now() });
@@ -102,7 +104,7 @@ function handoutGrid(n: Handouts): { columns: number; rows: number } {
 /** Handouts: `perPage` slides to a page at the notes size, in rows, each framed. With three to
  * a page the slides sit at the left, leaving room for writing, as PowerPoint's do. */
 export function handoutPages(
-  book: SlidesBook,
+  book: DeckSource,
   slides: readonly string[],
   perPage: Handouts,
 ): Page[] {
@@ -154,7 +156,7 @@ export function handoutPages(
 
 /** The pages of a layout for the slides given, in order. */
 export function deckPages(
-  book: SlidesBook,
+  book: DeckSource,
   slides: readonly string[],
   layout: Layout,
   perPage: Handouts = 6,
@@ -462,7 +464,7 @@ export async function pageSvg(
 }
 
 /** Every picture a deck's pages draw, decoded before they are drawn. */
-export async function decodeImages(book: SlidesBook): Promise<ImageSource> {
+export async function decodeImages(book: DeckSource): Promise<ImageSource> {
   const out = new Map<string, ImageBitmap | HTMLImageElement>();
   await Promise.all(
     book.deck.assets().map(async (a) => {

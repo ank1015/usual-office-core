@@ -12,8 +12,7 @@ import { CanvasPdfPart } from '../canvas/io/workbookPdf.tsx';
 import { printDocument } from '../doc/print.ts';
 import { useEditorInstance, useNavigate } from '../host.tsx';
 import type { Route } from '../route.ts';
-import { PrintPage } from '../sheet/print/PrintPage.tsx';
-import { paperRules, plannedPages } from '../sheet/print/pages.ts';
+import { printedPages, SheetPages } from '../sheet/print/SheetPages.tsx';
 import '../sheet/print/print.css';
 import type { FileRecord } from '@usual-office/session/indexeddb';
 import { type DocPages, type PdfJob, type PdfJobs, usePdfJobs } from './pdfState.ts';
@@ -108,28 +107,15 @@ function SheetPart({
   name: string;
   made: number;
 }) {
-  const sheet = tab.sheet ?? '';
-  const now = new Date(made);
-  const pages = plannedPages(
-    workbook,
-    workbook.printPlan({
-      sheet,
-      scope: 'sheet',
-      ignorePrintArea: false,
-      fields: {
-        fileName: name,
-        date: now.toLocaleDateString(),
-        time: now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }),
-      },
-    }),
-    () => tab.name,
-  );
+  const pages = printedPages(workbook, {
+    sheet: tab.sheet ?? '',
+    fileName: name,
+    names: () => tab.name,
+    now: new Date(made),
+  });
   return (
     <div className="sheet-print-part">
-      <style>{paperRules(pages)}</style>
-      {pages.map(({ plan, page, pageName, sides }, i) => (
-        <PrintPage key={i} page={page} plan={plan} sides={sides} pageName={pageName} />
-      ))}
+      <SheetPages pages={pages} />
     </div>
   );
 }

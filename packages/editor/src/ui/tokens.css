@@ -55,6 +55,11 @@
     --uo-accent-text: #11703b;
     --uo-accent-soft: #caead8;
     --uo-accent-line: #a1d8b9;
+
+    /* The read-only viewers (view/view.css): their ground, the gap between pages, a page's edge */
+    --uo-view-ground: transparent;
+    --uo-view-gap: 16px;
+    --uo-view-page-shadow: 0 0 0 1px #d2d2d2, 0 1px 3px rgb(0 0 0 / 12%);
   }
 
   /* Docs accent contract (Word blue) */

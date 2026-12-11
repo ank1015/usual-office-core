@@ -6,25 +6,12 @@ import { createPortal } from 'react-dom';
 
 import { printDocument } from '../../doc/print.ts';
 import type { SlidesBook } from '../slidesBook.ts';
-import { decodeImages, deckPages, fontsReady, type Layout, pageSvg } from './pages.ts';
+import type { Layout } from './pages.ts';
+import { PrintedSlide, printedPages, type PrintedPage } from './printed.tsx';
 import './export.css';
 
 /** Handouts are three slides a page, down its left. */
 const HANDOUTS_PER_PAGE = 3;
-
-type Printed = { id: string; width: number; height: number; svg: string }[];
-
-async function pictureUrl(canvas: HTMLCanvasElement, urls: string[]): Promise<string> {
-  const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/png'));
-  if (!blob) return canvas.toDataURL('image/png');
-  const url = URL.createObjectURL(blob);
-  urls.push(url);
-  // Decoded before printing, so no page prints without its pictures.
-  const img = new Image();
-  img.src = url;
-  await img.decode().catch(() => undefined);
-  return url;
-}
 
 export function SlidesPrint({
   book,
@@ -37,7 +24,7 @@ export function SlidesPrint({
   layout: Layout;
   close: () => void;
 }) {
-  const [pages, setPages] = useState<Printed>();
+  const [pages, setPages] = useState<PrintedPage[]>();
   const done = useRef(close);
   useLayoutEffect(() => {
     done.current = close;
@@ -47,15 +34,11 @@ export function SlidesPrint({
     let live = true;
     const urls: string[] = [];
     void (async () => {
-      await fontsReady();
-      const image = await decodeImages(book);
       const slides = book.deck.summary().slides.map((s) => s.id);
-      const out: Printed = [];
-      for (const [i, page] of deckPages(book, slides, layout, HANDOUTS_PER_PAGE).entries()) {
-        if (!live) return;
-        const svg = await pageSvg(page, image, (canvas) => pictureUrl(canvas, urls));
-        out.push({ id: `${i}`, width: page.width, height: page.height, svg });
-      }
+      const out = await printedPages(book, slides, layout, urls, {
+        perPage: HANDOUTS_PER_PAGE,
+        live: () => live,
+      });
       if (live) setPages(out);
     })();
     return () => {
@@ -91,14 +74,7 @@ export function SlidesPrint({
           .join('\n')}
       </style>
       {pages.map((page, i) => (
-        <div
-          key={page.id}
-          className="sl-print-page"
-          style={{ page: `uo-slides-${i}`, width: page.width, height: page.height }}
-          // The page's own markup, made from the deck by pageSvg, its text escaped there.
-          // oxlint-disable-next-line react/no-danger
-          dangerouslySetInnerHTML={{ __html: page.svg }}
-        />
+        <PrintedSlide key={page.id} page={page} style={{ page: `uo-slides-${i}` }} />
       ))}
     </div>,
     document.body,

@@ -12,8 +12,6 @@ import { clearFontMetrics } from './lineMetrics.ts';
 import { cutThreads, pastedAnchors, type CutThreads } from './review/cut.ts';
 import { autoCorrect } from './autoCorrect.ts';
 import { rangeAfter } from './review/anchors.ts';
-import { joinedFlow } from './review/flow.ts';
-import { positionDrawings } from './picture/DrawingFlow.tsx';
 import { newComment, toggleTracking } from './review/actions.ts';
 import { suggestEdit, nextUndeleted } from './review/suggest.ts';
 import type { Indent } from './ruler.ts';
@@ -58,7 +56,6 @@ import {
   columnLine,
   domOf,
   tabbedLineEdge,
-  measureLines,
   piecesById,
   placeAtPoint,
   pageSelection,
@@ -97,7 +94,6 @@ import {
   typeText,
   withPending,
 } from './edits.ts';
-import { locateCellParagraphs } from './table/pagination.ts';
 import { pageBreakEdit } from './pageBreak.ts';
 import {
   clipboardSelection,
@@ -109,7 +105,6 @@ import {
 import { tableEndOp, withTableEnd } from './table/blocks.ts';
 import { cellCaret, cellSelection, selectedTable } from './table/commands.ts';
 import { openCellMenu, tableKey } from './table/keys.ts';
-import { paragraphLayoutKey } from './parts/Fields.tsx';
 
 import { openBookmark } from './insert/BookmarkDialog.tsx';
 import { openEquation } from './insert/Equation.tsx';
@@ -117,10 +112,8 @@ import { updateFields } from './parts/ReferenceDialogs.tsx';
 import { openDocLink } from './insert/LinkDialog.tsx';
 import { marksForTyping } from './insert/linkEdits.ts';
 import { PartCommands } from './parts/commands.ts';
-import { documentFlow } from './parts/flow.ts';
+import { type LayOutDrawing, PageLayouter } from './pageLayouter.ts';
 import { allParagraphs, surfaceAt } from './parts/indexes.ts';
-import { layoutSections } from './sectionLayout.ts';
-import { sameLayout } from './layout.ts';
 import {
   caretAt,
   collapsed,
@@ -135,14 +128,11 @@ import {
   previousWord,
   samePlace,
   shownParagraph,
-  styledParagraph,
-  paragraphEdges,
   styleOf,
   type Styles,
   textOf,
 } from './model.ts';
-import { pixels } from './pages.ts';
-import { type PageLayout, pageOf, type PieceAt } from './Piece.tsx';
+import { type PageLayout, pageOf } from './Piece.tsx';
 import {
   editPicture,
   insertPictures,
@@ -159,9 +149,6 @@ import { webBlocks } from './table/webClipboard.ts';
 import { clipboardPictures, pastedPictures } from './picture/pasted.ts';
 
 import type { DocTextActions, PasteMode } from './ribbonState.ts';
-
-/** How many times the pages are laid out again in a row, at most, before they settle. */
-const MOST_LAYOUTS = 6;
 
 /** What the component draws that this changes. */
 export type Host = {
@@ -185,14 +172,6 @@ export type Drawn = {
   liveIndex: DocIndex | undefined;
   styles: Styles;
   page: DocPage | undefined;
-};
-
-/** A paragraph's lines as measured, kept until it changes: lines do not change where they are. */
-type Measure = {
-  json: string;
-  lines: number[];
-  starts: Map<number, number | undefined>;
-  wrapped?: boolean;
 };
 
 export function readDoc(editor: Pick<Editor, 'model' | 'documentId'>): Doc | undefined {
@@ -230,12 +209,7 @@ export class DocController {
    */
   #restore = false;
   #laidOut: PageLayout | undefined;
-  readonly #measures = new Map<string, Measure>();
-  readonly #unrequestedFaces = new Set<FontFace>();
-  #wrappedPages = new Set<number>();
-  #layouts = 0;
-  #markup: string | undefined;
-  #textWidth: string | undefined;
+  readonly #layouter = new PageLayouter();
   readonly actions: DocTextActions;
   readonly #docState: DocState;
 
@@ -285,7 +259,7 @@ export class DocController {
   /** What was drawn, after each drawing. */
   update(drawn: Drawn) {
     if (drawn.liveIndex !== this.#drawn?.liveIndex) {
-      this.#layouts = 0;
+      this.#layouter.layouts = 0;
       const before = this.#drawn?.liveIndex;
       const after = drawn.liveIndex;
       const at = this.#keptSelection();
@@ -305,8 +279,9 @@ export class DocController {
         if (this.#composing) this.#composing.selection = next;
       }
       this.#clipboardVersion++;
-      for (const id of this.#measures.keys()) {
-        if (!drawn.liveIndex?.has(id) && !surfaceAt(drawn.liveIndex, id)) this.#measures.delete(id);
+      for (const id of this.#layouter.measures.keys()) {
+        if (!drawn.liveIndex?.has(id) && !surfaceAt(drawn.liveIndex, id))
+          this.#layouter.measures.delete(id);
       }
     }
     this.#drawn = drawn;
@@ -1243,7 +1218,7 @@ export class DocController {
         (event: FontFaceSetLoadEvent) => {
           if (
             event.fontfaces.length &&
-            event.fontfaces.every((face) => this.#unrequestedFaces.has(face))
+            event.fontfaces.every((face) => this.#layouter.unrequestedFaces.has(face))
           )
             return;
           this.#fontsLoaded();
@@ -1982,7 +1957,7 @@ export class DocController {
   readonly #fontsLoaded = () => {
     clearFontMetrics();
     // Where lines break changed: measured again.
-    this.#measures.clear();
+    this.#layouter.measures.clear();
     this.#host.refresh();
   };
 
@@ -1995,195 +1970,12 @@ export class DocController {
   /**
    * Each paragraph's lines measured as drawn, and laid out on pages.
    */
-  layOut(drawing: {
-    index: DocIndex | undefined;
-    styles: Styles;
-    scale: number;
-    pageGap: number;
-    layout: PageLayout;
-    layoutRefresh: number;
-    showMarks?: boolean;
-    markup?: string;
-    redrawn: unknown;
-
-    flowRoot?: HTMLElement | null;
-  }) {
+  layOut(drawing: LayOutDrawing & { layoutRefresh: number; redrawn: unknown }) {
     const root = drawing.flowRoot ?? this.#root;
     const page = this.#drawn?.page;
-    if (root === null || this.#composing !== undefined) return;
-    const { index, styles, scale, layout } = drawing;
-    if (index === undefined || page === undefined) return;
-    // Print hides the editor. Keep its last layout until the text can be measured again.
-    if (root.getClientRects().length === 0) return;
-    const { margins } = page;
-    const textWidth = JSON.stringify([
-      page.width - margins.left - margins.right,
-      page.columns,
-      index.doc.styles,
-    ]);
-    if (this.#textWidth !== textWidth || this.#markup !== drawing.markup) {
-      this.#markup = drawing.markup;
-      this.#textWidth = textWidth;
-      this.#measures.clear();
-      this.#layouts = 0;
-      // Break offsets belong to the old wrapping width. Measure whole paragraphs first.
-      if (
-        layout.splitParagraphs.size > 0 ||
-        [...layout.pieces.values()].some((p) => p[0]?.column !== undefined)
-      ) {
-        this.#host.setLayout({ pieces: new Map(), pages: 1, splitParagraphs: new Map() });
-        return;
-      }
-    }
-    const hasDrawings = root.querySelector('[data-drawing-anchor]') !== null;
-    if (
-      hasDrawings ||
-      drawing.flowRoot?.parentElement?.querySelector('.doc-margin [data-drawing-anchor]')
-    )
-      positionDrawings(root, index, scale);
-    // Only pages containing a text-wrapping floating drawing can alter paragraph line breaks.
-    // Other pages keep their cached line measures across edits!
-    const wrappedPages = new Set<number>();
-    if (hasDrawings) {
-      for (const anchor of root.querySelectorAll<HTMLElement>('[data-drawing-anchor]')) {
-        const raw = anchor.dataset['drawingAnchor'];
-        if (raw && (raw.includes('"behindText"') || raw.includes('"inFrontOfText"'))) continue;
-        const p = anchor.closest<HTMLElement>('p');
-        wrappedPages.add(Number(p?.dataset['drawingPage'] ?? 0));
-      }
-      for (const p of root.querySelectorAll<HTMLElement>('p[data-two-sided]')) {
-        wrappedPages.add(Number(p.dataset['drawingPage'] ?? 0));
-      }
-    }
-    // If a page previously had a wrapped float that was removed or moved, clear stale wrapped
-    // measures (and any paragraphs that were on that page).
-    let removedWrappedPage = false;
-    for (const prevPage of this.#wrappedPages) {
-      if (!wrappedPages.has(prevPage)) {
-        removedWrappedPage = true;
-        break;
-      }
-    }
-    if (removedWrappedPage) {
-      for (const [id, m] of this.#measures) {
-        if (m.wrapped) this.#measures.delete(id);
-      }
-    }
-    this.#wrappedPages = wrappedPages;
-    const pieces = piecesById(drawing.flowRoot?.parentElement ?? root);
-    const geometry = new Map<string, ReturnType<typeof measureLines>>();
-    function linesOf(id: string) {
-      let lines = geometry.get(id);
-      if (lines === undefined) {
-        lines = measureLines(pieces.get(id) ?? [], scale);
-        geometry.set(id, lines);
-      }
-      return lines;
-    }
-    const measured = documentFlow(
-      index,
-      root.parentElement ?? root,
-      scale,
-      (paragraph) => {
-        const json = paragraphLayoutKey(paragraph, index, layout);
-        const first = pieces.get(paragraph.id)?.[0];
-        const clean = drawing.markup !== undefined && drawing.markup !== 'All Markup';
-        // A joined paragraph can wrap differently when its neighbour changes.
-        const joined =
-          clean && (paragraph.joined || first?.previousElementSibling?.hasAttribute('data-joined'));
-        const paragraphPage = Number(first?.dataset?.['drawingPage'] ?? 0);
-        const nearDrawing =
-          hasDrawings &&
-          (wrappedPages.has(paragraphPage) ||
-            first?.hasAttribute?.('data-two-sided') === true ||
-            first?.querySelector?.('[data-wrap-space]') !== null);
-        let measure = joined || nearDrawing ? undefined : this.#measures.get(paragraph.id);
-        if (measure?.wrapped) measure = undefined;
-        if (measure === undefined || measure.json !== json) {
-          const lines = linesOf(paragraph.id).heights;
-          measure = {
-            json,
-            lines: lines.length === 0 ? [0] : lines,
-            starts: new Map(),
-            wrapped: nearDrawing,
-          };
-          this.#measures.set(paragraph.id, measure);
-        }
-        const style = styleOf(styles, paragraph);
-        paragraph = styledParagraph(style, paragraph);
-        const shown = shownParagraph(style, paragraph);
-        const edges = paragraphEdges(paragraph, shown, index, styles);
-        const measuredParagraph = {
-          id: paragraph.id,
-          before: pixels(edges.before),
-          after: pixels(edges.after),
-          widowControl: paragraph.widowControl ?? true,
-          keepNext: paragraph.keepNext,
-          keepLines: paragraph.keepLines,
-          lines: measure.lines,
-          pageBreakBefore: paragraph.pageBreakBefore,
-          pageBreakAfter: paragraph.pageBreakAfter,
-          breakClearance:
-            drawing.showMarks &&
-            (paragraph.pageBreakAfter || paragraph.sectionEnd || paragraph.sectionBreakAfter)
-              ? pixels(edges.after) + 16
-              : 0,
-          columnBreakBefore: paragraph.columnBreakBefore,
-        };
-        if (paragraph.pageBreakAfter && !paragraph.runs?.length) {
-          return { ...measuredParagraph, before: 0, after: 0, lines: [0] };
-        }
-        return joined ? joinedFlow(measuredParagraph, first) : measuredParagraph;
-      },
-      (id, line) => linesOf(id).start(line),
-    );
-    const laid = layoutSections(index, root, pieces, measured, scale, drawing.pageGap);
-    // Lines to where they start in the text, read from the paragraphs as drawn.
-    const next = new Map<string, PieceAt[]>();
-    const splitParagraphs = new Map<string, string>();
-    for (const [id, at] of laid.pieces) {
-      const measure = this.#measures.get(id);
-      const mine: PieceAt[] = [];
-      for (const piece of at) {
-        if (piece.from !== undefined || piece.line === 0) {
-          mine.push({ ...piece, from: piece.from ?? 0 });
-          continue;
-        }
-        let from = measure?.starts.get(piece.line);
-        if (from === undefined && measure?.starts.has(piece.line) !== true) {
-          from = linesOf(id).start(piece.line);
-          measure?.starts.set(piece.line, from);
-        }
-        if (from !== undefined && from > 0) mine.push({ ...piece, from });
-      }
-      next.set(id, mine);
-      if (mine.length > 1 && measure !== undefined) splitParagraphs.set(id, measure.json);
-    }
-    // Reading the line and page geometry above requests the faces needed to draw this text.
-    // A face still unloaded here can later be requested by the ribbon's style previews.
-    this.#unrequestedFaces.clear();
-    for (const face of document.fonts) {
-      if (face.status === 'unloaded') this.#unrequestedFaces.add(face);
-    }
-    locateCellParagraphs(index, next);
-    const result = {
-      pieces: next,
-      pages: laid.pages,
-      splitParagraphs,
-      ...(laid.sections && { sections: laid.sections }),
-      ...(laid.lineNumbers && { lineNumbers: laid.lineNumbers }),
-    };
-    if (samePieces(result, layout)) {
-      this.#layouts = 0;
-      return;
-    }
-    // Laid out again until it settles: each drawing moves what comes after it.
-    if (this.#layouts >= MOST_LAYOUTS) {
-      this.#layouts = 0;
-      return;
-    }
-    this.#layouts += 1;
-    this.#host.setLayout(result);
+    if (root === null || this.#composing !== undefined || page === undefined) return;
+    const next = this.#layouter.layOut(root, page, drawing);
+    if (next) this.#host.setLayout(next);
   }
 
   /** After each drawing: the caret's page, and the DOM's selection put back where it is kept. */
@@ -2215,7 +2007,7 @@ export class DocController {
       writeSelection(root, selection);
     }
     // Shown with the keyboard elsewhere too: a match found from the Find pane.
-    if (this.#reveal && this.#layouts === 0) {
+    if (this.#reveal && this.#layouter.layouts === 0) {
       this.#reveal = false;
       showCaret(root, selection.focus);
     }
@@ -2240,32 +2032,6 @@ function wordFrom(
   if (place.at < text.length)
     return { paragraph: paragraph.id, at: nextWord(text, place.at, trailingSpaces) };
   return beside === undefined ? place : { paragraph: beside.id, at: 0 };
-}
-
-/** A layout without the paragraphs in one piece not pushed down: as if not laid out yet. */
-function plainLayout(x: PageLayout) {
-  const pieces = new Map<string, { line: number; margin: number; page: number }[]>();
-  for (const [id, at] of x.pieces) {
-    if (
-      at.length === 1 &&
-      at[0]?.margin === 0 &&
-      at[0].page === 0 &&
-      at[0].noteTop === undefined &&
-      at[0].column === undefined
-    )
-      continue;
-    pieces.set(
-      id,
-      at.map((p) => ({ ...p, line: p.from })),
-    );
-  }
-  return { pieces, pages: x.pages, ...(x.lineNumbers && { lineNumbers: x.lineNumbers }) };
-}
-
-function samePieces(a: PageLayout, b: PageLayout): boolean {
-  if (JSON.stringify(a.sections) !== JSON.stringify(b.sections)) return false;
-  for (const [id, json] of a.splitParagraphs) if (b.splitParagraphs.get(id) !== json) return false;
-  return sameLayout(plainLayout(a), plainLayout(b));
 }
 
 /** Scrolls the caret into view when a change or a key put it out of it. */

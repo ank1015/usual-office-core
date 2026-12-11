@@ -9,7 +9,7 @@ import {
 } from 'react';
 import { type LinkState, type LinkTarget, type LinkedBlock } from '@usual-office/core';
 import { matchShortcut } from '../editor/shortcuts.ts';
-import { useEditor } from '../editor/editor.tsx';
+import { EditorContext } from '../editor/editor.tsx';
 import { ObjectMenu, useObjectMenu } from '../editor/ribbon/insert/ObjectMenu.tsx';
 import { useDocState } from '../doc/docState.ts';
 import { useNavigate } from '../host.tsx';
@@ -47,7 +47,8 @@ export function LinkedContent({
   const piecePage = useContext(FieldPage);
   const page = blockPage ?? piecePage;
   const element = useRef<HTMLDivElement & HTMLSpanElement>(null);
-  const editor = useEditor(),
+  // None in a viewer (`DocumentView`): the content is shown as it was kept, and not updated.
+  const editor = useContext(EditorContext),
     menu = useObjectMenu();
   const latest = useRef({ editor, state, target });
   useLayoutEffect(() => {
@@ -57,7 +58,7 @@ export function LinkedContent({
   const refKey = JSON.stringify({ link: state.link, target });
   useEffect(() => {
     const el = element.current;
-    if (!el || print || el.closest('.doc-print-page')) return;
+    if (!el || print || !latest.current.editor || el.closest('.doc-print-page')) return;
     let stop: (() => void) | undefined;
     const observer = new IntersectionObserver(([entry]) => {
       if (!entry?.isIntersecting) {
@@ -79,9 +80,10 @@ export function LinkedContent({
             !needsUpdate(live, result)
           )
             return;
-          automaticUpdate(docState, latest.current.editor, live, result);
+          const shown = latest.current.editor;
+          if (shown) automaticUpdate(docState, shown, live, result);
         },
-        latest.current.editor.documentId,
+        latest.current.editor?.documentId,
       );
     });
     const sheet = el.closest('.doc-pages')?.querySelectorAll(':scope > .doc-page')[page];
@@ -103,7 +105,8 @@ export function LinkedContent({
     );
   const editable = docState.view().mode !== 'Viewing';
   const text = display(value, state.link.shown);
-  const tableStyles = useMemo(() => editor.model.docTableStyles(), [editor.model]);
+  const model = editor?.model;
+  const tableStyles = useMemo(() => model?.docTableStyles() ?? [], [model]);
   const tableStyle = tableStyles.find(
     (s) => s.name === ((state as LinkedBlock).style ?? 'Table Grid'),
   );
@@ -160,7 +163,7 @@ export function LinkedContent({
           if (matchShortcut(e.nativeEvent, 'document')?.command === 'updateField') {
             e.preventDefault();
             e.stopPropagation();
-            void updateLinks(docState, editor, [{ target, state }]);
+            if (editor) void updateLinks(docState, editor, [{ target, state }]);
           }
         }}
         onContextMenu={(e) => {
@@ -234,7 +237,9 @@ export function LinkedContent({
               icon: 'parts:update',
               shortcut: 'F9',
               disabled: !editable,
-              run: () => void updateLinks(docState, editor, [{ target, state }]),
+              run: () => {
+                if (editor) void updateLinks(docState, editor, [{ target, state }]);
+              },
             },
             {
               label: 'Open Source',
@@ -252,7 +257,7 @@ export function LinkedContent({
               label: 'Break Link',
               icon: 'doc:remove-link',
               disabled: !editable,
-              run: () => editor.apply({ type: 'breakLink', ...target }),
+              run: () => editor?.apply({ type: 'breakLink', ...target }),
             },
           ]}
         />
