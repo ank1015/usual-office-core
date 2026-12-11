@@ -44,13 +44,14 @@ import { Canvas } from '@usual-office/core/canvas';
 import { Access, Sheets } from '@usual-office/core/sheets';
 import { Deck } from '@usual-office/core/slides';
 
-import { contentAssets } from './assetsOf.ts';
+import { addedAssets, contentAssets } from './assetsOf.ts';
 import { WorkbookCopy, type MoveOwn } from './copy.ts';
 import type { KeptChanges } from './kept.ts';
 import { bookOpsForGrids, gridSheets } from './tabs.ts';
 
 /** One engine's content as a log gives it. */
 export type EngineContent = {
+  /** '' when the log gives a binary checkpoint without its JSON (`WorkbookLog.content`). */
   json: string;
   checkpoint?: Uint8Array | CheckpointDelta;
   assets?: CanvasAsset[];
@@ -675,7 +676,10 @@ export class Session implements AsyncDisposable {
     if (!tab) return undefined;
     const content = await this.#log.content(target);
     if (!content) return undefined;
-    await fetchAssets(this.#log, this.assets, named(content.json, content.assets));
+    await fetchAssets(this.#log, this.assets, [
+      ...named(content.json, content.assets),
+      ...(content.named ?? []),
+    ]);
     const engine =
       this.#engines?.(tab.kind, content, this.assets) ?? builtIn(tab.kind, content, this.assets);
     const mounted = wrap ? wrap(engine) : engine;
@@ -712,7 +716,8 @@ export class Session implements AsyncDisposable {
           applied++;
           revision = rev;
           for (const h of history ?? []) if (h.tab === target) entries.push(...h.entries);
-          for (const part of parts) assets.push(...addedAssets(part.ops));
+          for (const part of parts)
+            assets.push(...addedAssets(part.ops as Parameters<typeof addedAssets>[0]));
         }
         if (batch.length && engine instanceof Sheets) applyAcceptedGrids(engine, batch);
         at = upTo.at(-1)?.revision ?? at;
@@ -948,17 +953,6 @@ function isCheckpoint(content: Content | CheckpointContent): content is Checkpoi
     !(content.checkpoint instanceof Uint8Array) &&
     (content as Partial<Content>).json === undefined
   );
-}
-
-/** The canvas assets an operation list adds, as a change carries them (CHANGE-ASSET-003). */
-function addedAssets(ops: readonly unknown[]): CanvasAsset[] {
-  const out: CanvasAsset[] = [];
-  for (const op of ops as { type?: string; id?: unknown; bytes?: unknown }[]) {
-    if (op.type !== 'addAsset' || typeof op.id !== 'string') continue;
-    const asset = (op.bytes as { asset?: unknown } | undefined)?.asset;
-    if (typeof asset === 'string') out.push({ id: op.id, asset });
-  }
-  return out;
 }
 
 /** The engines a tab of each built-in kind is opened as. */

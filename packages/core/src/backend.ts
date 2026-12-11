@@ -115,12 +115,18 @@ export interface BackendAssets {
 export interface WorkbookLog extends AsyncDisposable {
   readonly id: string;
   open(): Promise<Opened>;
-  /** One engine's content and the revision it is at; the changes after it apply to it. */
+  /**
+   * One engine's content and the revision it is at; the changes after it apply to it. A log that
+   * keeps binary checkpoints may give one without its JSON: `json` is then '', the engine is
+   * opened from `checkpoint`, and `named` says the assets it names (a canvas's are in `assets`).
+   */
   content(of: string): Promise<
     | {
         revision: number;
         json: string;
         checkpoint?: Uint8Array | CheckpointDelta;
+        /** The asset IDs a checkpoint given without its JSON names. */
+        named?: string[];
         assets?: CanvasAsset[];
         /** What the app shows of the changes folded in, as `fold` gave it. */
         history?: unknown[];

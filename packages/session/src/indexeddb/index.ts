@@ -1,7 +1,8 @@
-// `@usual-office/session/indexeddb`: workbooks kept on the device, in IndexedDB.
+// `@usual-office/session/indexeddb`: workbooks kept on the device, in IndexedDB, and own changes
+// kept in the page's storage until accepted.
 
-export * from './backend.ts';
-export * from './db.ts';
-export * from './kept.ts';
-export * from './local.ts';
-export * from './storage.ts';
+export { IndexedDbBackend, indexedDbBackend, type IndexedDbOptions } from './backend.ts';
+export { DB_VERSION, isUpgradeBlocked, subscribeToUpgrade } from './db.ts';
+export { keptValues } from './kept.ts';
+export { LocalSession } from './local.ts';
+export { pageKeep, type PageKeepOptions } from './pageKeep.ts';

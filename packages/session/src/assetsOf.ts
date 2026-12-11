@@ -4,6 +4,7 @@
 import type { AssetStore } from '@usual-office/core';
 import type { BackendAssets, CanvasAsset } from '@usual-office/core/backend';
 import type { Op as CanvasOp } from '@usual-office/core/canvas';
+import type { Op as SlidesOp } from '@usual-office/core/slides';
 
 /** An engine whose assets are kept apart from its content: a canvas, an HTML tab, a deck. */
 export type AssetsEngine = {
@@ -54,4 +55,21 @@ export function loggedOps(
     // The engine reads `{ asset }` as the bytes of that asset, from its store.
     return { ...op, bytes: { asset } as unknown as Uint8Array };
   });
+}
+
+/** The canvas or slides assets operations add, by their bytes' asset (CHANGE-ASSET-003). */
+export function addedAssets(ops: readonly (CanvasOp | SlidesOp)[]): CanvasAsset[] {
+  const added: CanvasAsset[] = [];
+  for (const op of ops) {
+    const named = (op as { bytes?: { asset?: unknown } }).bytes?.asset;
+    if (typeof named !== 'string') continue;
+    const id =
+      op.type === 'addAsset'
+        ? op.id
+        : op.type === 'refreshLink'
+          ? (op.cached as { asset?: unknown } | undefined)?.asset
+          : undefined;
+    if (typeof id === 'string') added.push({ id, asset: named });
+  }
+  return added;
 }
