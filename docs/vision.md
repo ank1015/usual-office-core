@@ -430,7 +430,7 @@ a custom bundle) both run.
   `Canvas.toJson()` and `Deck.toJson()` leave asset bytes out (`toJsonWithAssets()` keeps them).
   The closed repository still imports `core/worker` and must move to `core/server`.
 
-### Phase 3: `@usual-office/session`
+### Phase 3: `@usual-office/session` ✓
 
 Opening, syncing and saving a workbook happens outside the app.
 
@@ -446,6 +446,25 @@ Opening, syncing and saving a workbook happens outside the app.
 
 **Done when** `apps/web/src/store/` and `plugins.ts` no longer exist, and the boundary checks
 forbid the app from touching IndexedDB directly.
+
+**Done** (decision 0042):
+
+- `packages/session` holds `WorkbookCopy`, the app's former store (`OpenWorkbook`, shown
+  revisions, added tabs, assets, kept history) and the IndexedDB storage; `apps/web/src/store/`
+  and `plugins.ts` are gone.
+- `core/backend`: `Backend { list, create, delete, open }` gives a `WorkbookLog`; an `Upstream`
+  is a `WorkbookLog` with `snapshot` and `seed`, from a `RemoteBackend`; a `CachingBackend`
+  keeps a device's copy, and `withLocalCache(remote, local)` puts the two together.
+- `indexedDbBackend({ name })` (the app names `usual-office-documents`) and `memoryBackend()`.
+- `openWorkbook({ backend, id, author, move, presence, links })` gives a `Session` with
+  `workbook`, `edit`, own `undo`/`redo`, `on('change' | 'status' | 'presence')`, link values,
+  presence and `close`; it runs in Node over `memoryBackend`.
+- `testBackend(factory)` in `core/testing`; both backends pass it.
+- The app starts through `start(root, { backend, move, ready })` and reaches storage only
+  through the session; `boundaries.json` forbids `indexedDB` and the IDB types in its sources.
+- Left for phase 4: the editors still open through `OpenWorkbook` and keep their own undo
+  stacks, and the link resolver worker stays in the app; both move onto `Session` with the
+  editors. The closed repository must implement `RemoteBackend` and call `start`.
 
 ### Phase 4: The editor as a component
 

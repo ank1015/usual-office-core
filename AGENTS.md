@@ -4,16 +4,17 @@ This repository contains the local document, spreadsheet and canvas engines and 
 
 ## Layout
 
-| Folder          | Responsibility                                                              |
-| --------------- | --------------------------------------------------------------------------- |
-| `crates/docs`   | Pure Rust document model, operations, native files and Word interchange     |
-| `crates/sheets` | Pure Rust spreadsheet model, formulas, operations and native workbook files |
-| `crates/canvas` | Pure Rust canvas model: pages, frames of HTML, element trees, components    |
-| `crates/wasm`   | wasm-bindgen interface to the engines                                       |
-| `packages/core` | Typed JavaScript interface and browser and Node loaders                     |
-| `apps/web`      | Local document list, editor, IndexedDB and offline assets                   |
-| `spec`          | Requirements, Word references and acceptance tests                          |
-| `scripts`       | Setup, builds and checks                                                    |
+| Folder             | Responsibility                                                              |
+| ------------------ | --------------------------------------------------------------------------- |
+| `crates/docs`      | Pure Rust document model, operations, native files and Word interchange     |
+| `crates/sheets`    | Pure Rust spreadsheet model, formulas, operations and native workbook files |
+| `crates/canvas`    | Pure Rust canvas model: pages, frames of HTML, element trees, components    |
+| `crates/wasm`      | wasm-bindgen interface to the engines                                       |
+| `packages/core`    | Typed JavaScript interface and browser and Node loaders                     |
+| `packages/session` | An open workbook over any backend; the IndexedDB and memory backends        |
+| `apps/web`         | Local document list, editors and offline assets                             |
+| `spec`             | Requirements, Word references and acceptance tests                          |
+| `scripts`          | Setup, builds and checks                                                    |
 
 ## Making a change
 

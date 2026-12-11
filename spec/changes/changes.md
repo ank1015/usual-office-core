@@ -406,10 +406,12 @@ workbook names, as in CHANGE-ASSET-001.
 
 ### CHANGE-BACKEND-003: A log elsewhere
 
-A hosted build may give the app plugins, on `globalThis.usualOfficePlugins` before its script
-runs (`apps/web/src/plugins.ts`): an upstream log for a workbook, and a function that moves own
-changes (CHANGE-LOG-003). The open app has none, and without them nothing here changes. With an
-upstream, the device's log is a copy of the upstream's:
+A host opens its workbooks through a backend (`@usual-office/session`). The open app keeps
+them on the device (`indexedDbBackend`) and moves nothing. A hosted build starts the app over a
+copy kept on the device of a log elsewhere (`withLocalCache(remote, indexedDbBackend(...))`),
+and gives the function that moves own changes (CHANGE-LOG-003). The other log is an upstream: a
+workbook's log that also gives its snapshot and can be seeded. With one, the device's log is a
+copy of the upstream's:
 
 - **Opening:** a workbook the device lacks is written from the upstream's snapshot (its latest
   revision, the book at a revision, each engine's content at its own, and the changes after

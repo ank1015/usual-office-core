@@ -996,7 +996,7 @@ export class LocalSession implements WorkbookLog {
     return this.#up !== undefined;
   }
 
-  /** `WorkbookSession.content`: materializes JSON when needed and preserves binary checkpoint deltas. */
+  /** `WorkbookLog.content`: materializes JSON when needed and preserves binary checkpoint deltas. */
   async content(of: string) {
     const cp = await this.checkpoint(of);
     if (!cp) return undefined;
@@ -1405,7 +1405,7 @@ export class LocalSession implements WorkbookLog {
     );
   }
 
-  /** JSON fallback fold for a tab (used by `WorkbookSession.fold`). */
+  /** JSON fallback fold for a tab (used by `WorkbookLog.fold`). */
   async foldTab(
     revision: number,
     of: string,
@@ -1485,7 +1485,7 @@ export class LocalSession implements WorkbookLog {
     return folded;
   }
 
-  /** JSON fallback fold for grids (used by `WorkbookSession.fold`). */
+  /** JSON fallback fold for grids (used by `WorkbookLog.fold`). */
   async foldGrids(
     revision: number,
     json: string,

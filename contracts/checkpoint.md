@@ -100,7 +100,7 @@ A delta (`CheckpointDelta`) has three parts:
 To apply a delta to a stored checkpoint, replace the manifest, put each dirty chunk under its key
 (replacing any chunk there) and remove each deleted key. Order does not matter, since no key is in
 both. The app's local store does this in one IndexedDB transaction (`foldTabCheckpoint` in
-`apps/web/src/store/local.ts`).
+`packages/session/src/indexeddb/local.ts`).
 
 A reader reads only the chunks the manifest names. A store may hold chunks no manifest names (for
 example after a delta was lost); they are ignored, and a manifest naming a chunk that is missing
