@@ -251,7 +251,7 @@ fn lazy_mount_unmount_evict_and_partial_replay() {
             &ApplyChangeOptions {
                 only: Some(PartFilter::Mounted),
                 accepted: true,
-                sheets_access: None,
+                access: &[],
                 no_reverse: false,
             },
         )
@@ -292,18 +292,18 @@ fn accepted_mode_bypasses_sheet_protection_and_revisions() {
         .unwrap_err();
     assert_eq!(err.code, "sheet_protected");
 
-    // Allowed when sheets_access grants accepted access or accepted=true.
+    // Allowed when the access given for sheets grants accepted access or accepted=true.
     let accepted_access = usual_sheets::Access::accepted();
     rt.apply_change_json(
         &edit_protected,
         &ApplyChangeOptions {
             only: None,
             accepted: false,
-            sheets_access: Some(&accepted_access),
+            access: &[("sheets", &accepted_access)],
             no_reverse: false,
         },
     )
-    .expect("sheets_access permits edit");
+    .expect("the sheets access permits the edit");
 
     let edit_accepted = change_json(
         "c-edit-acc",
@@ -314,7 +314,7 @@ fn accepted_mode_bypasses_sheet_protection_and_revisions() {
         &ApplyChangeOptions {
             only: None,
             accepted: true,
-            sheets_access: None,
+            access: &[],
             no_reverse: false,
         },
     )
@@ -334,7 +334,7 @@ fn accepted_mode_bypasses_sheet_protection_and_revisions() {
         &ApplyChangeOptions {
             only: None,
             accepted: true,
-            sheets_access: None,
+            access: &[],
             no_reverse: false,
         },
     )

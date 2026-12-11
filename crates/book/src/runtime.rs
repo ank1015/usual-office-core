@@ -57,14 +57,31 @@ impl PartFilter {
 pub struct ApplyChangeOptions<'a> {
     /// Restricts execution to matching parts (partial replay for lazily mounted tabs).
     pub only: Option<PartFilter>,
-    /// Marks the change as already accepted elsewhere (skips sheet protection checks via
-    /// `Access::accepted()` and omits `ifRevision` checks on canvas/slides).
+    /// Marks the change as already accepted elsewhere: it was checked under its author's access
+    /// where it was made, so `access` is ignored, sheet protection is not checked, and
+    /// `ifRevision` checks on canvas/slides are omitted.
     pub accepted: bool,
-    /// Optional author access to use for `sheets` parts when `accepted` is `false`.
-    pub sheets_access: Option<&'a usual_sheets::Access>,
+    /// The applying person's access, by the part kind of the engine that reads it (for
+    /// `sheets`, a `usual_sheets::Access`), passed to that engine as `ApplyCtx::access`.
+    /// Ignored when `accepted` is `true`.
+    pub access: &'a [(&'a str, &'a dyn std::any::Any)],
     /// Skips serializing and returning the reverse `Change` JSON envelope (useful for
     /// server/DO replay and catch-up where undo is not needed).
     pub no_reverse: bool,
+}
+
+impl<'a> ApplyChangeOptions<'a> {
+    /// The applying person's access for the engine of part kind `kind`, unless the change was
+    /// accepted elsewhere.
+    fn access_for(&self, kind: &str) -> Option<&'a dyn std::any::Any> {
+        if self.accepted {
+            return None;
+        }
+        self.access
+            .iter()
+            .find(|(k, _)| *k == kind)
+            .map(|(_, a)| *a)
+    }
 }
 
 /// One reverse part produced by applying a change part.
@@ -864,7 +881,7 @@ impl WorkbookRuntime {
         let batch_opts = ApplyChangeOptions {
             only: opts.only.clone(),
             accepted: opts.accepted,
-            sheets_access: opts.sheets_access,
+            access: opts.access,
             no_reverse: true,
         };
         let mut touched: Vec<String> = Vec::new();
@@ -928,21 +945,15 @@ impl WorkbookRuntime {
                     .sheets
                     .as_mut()
                     .ok_or_else(|| missing_engine(at, "the sheets"))?;
-                let ctx = ApplyCtx::new(&self.assets)
+                let mut ctx = ApplyCtx::new(&self.assets)
                     .with_time(time)
                     .with_author(author)
                     .with_change_id(change_id)
                     .with_accepted(opts.accepted);
-                let saved_access = if opts.accepted {
-                    None
-                } else {
-                    opts.sheets_access.map(|a| wb.swap_access(a.clone()))
-                };
-                let res = wb.apply_raw_json(ops_json, &ctx);
-                if let Some(prev) = saved_access {
-                    wb.swap_access(prev);
+                if let Some(access) = opts.access_for("sheets") {
+                    ctx = ctx.with_access(access);
                 }
-                let rev_json = res?;
+                let rev_json = wb.apply_raw_json(ops_json, &ctx)?;
                 Ok(ReversePart {
                     kind: "sheets",
                     tab: None,

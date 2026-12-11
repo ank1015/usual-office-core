@@ -1364,9 +1364,16 @@ impl usual_base::Engine for Sheets {
         if !lent.is_empty() {
             self.keep_assets(&lent);
         }
-        let saved_access = ctx
-            .accepted
-            .then(|| self.swap_access(crate::Access::accepted()));
+        // A change accepted elsewhere was checked under its author's access there; otherwise
+        // the applying person's access, when the context gives one, is the access it is
+        // checked under.
+        let saved_access = if ctx.accepted {
+            Some(self.swap_access(crate::Access::accepted()))
+        } else {
+            ctx.access
+                .and_then(|a| a.downcast_ref::<crate::Access>())
+                .map(|a| self.swap_access(a.clone()))
+        };
         let applied = match (ctx.time, ctx.change_id) {
             (Some(clock), Some(change_id)) => self.apply_change(ops, clock, change_id),
             (Some(clock), None) => self.apply_ops_at(ops, clock),
