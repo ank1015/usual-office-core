@@ -35,6 +35,7 @@ import { slidesExports } from './export/exports.tsx';
 import { SlidesEditor } from './SlidesEditor.tsx';
 import { useHistoryShown } from './versions/history.ts';
 import { SlidesView } from './view.ts';
+import { useBuiltIn } from '../extensions/registry.ts';
 import { SlidesSkeleton } from '../ui/Skeleton.tsx';
 
 const LazySlidesVersionHistory = lazy(() =>
@@ -53,7 +54,8 @@ function SlidesBody({
   focusRef: RefObject<() => void>;
 }) {
   const history = useHistoryShown(book);
-  if (history) {
+  const versions = useBuiltIn('usual-office.version-history');
+  if (history && versions) {
     return (
       <Suspense fallback={null}>
         <LazySlidesVersionHistory book={book} file={file} close={() => book.setHistory(false)} />

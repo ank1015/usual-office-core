@@ -11,6 +11,7 @@ import { findAll, matchAt } from './find.ts';
 import { useFind } from './findState.ts';
 import { allParagraphs } from './parts/indexes.ts';
 import type { DocIndex } from './model.ts';
+import { useBuiltIn } from '../extensions/registry.ts';
 
 export const FOUND = 'doc-found';
 export const FOUND_CURRENT = 'doc-found-current';
@@ -29,7 +30,8 @@ export const FindMarks = memo(function FindMarks({
   layout: unknown;
 }) {
   const find = useFind();
-  const shown = (find.pane && find.tab === 'Results') || find.dialog;
+  const searching = useBuiltIn('usual-office.find');
+  const shown = searching && ((find.pane && find.tab === 'Results') || find.dialog);
   const selection = useDocView((v) => (shown ? v.selection : undefined));
   const active = useDocView((v) => (shown ? v.index : undefined));
   const index = useMemo(

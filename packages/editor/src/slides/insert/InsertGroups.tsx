@@ -154,15 +154,17 @@ export function InsertTail({ book, view }: Env) {
   useView(view, (s) => s.objects);
   return (
     <>
-      <Group name="Links">
-        <Button
-          label="Link"
-          icon="insert:link"
-          text
-          disabled={!canLink(book, view)}
-          onClick={() => openLink(book, view)}
-        />
-      </Group>
+      <BuiltIn name="usual-office.links">
+        <Group name="Links">
+          <Button
+            label="Link"
+            icon="insert:link"
+            text
+            disabled={!canLink(book, view)}
+            onClick={() => openLink(book, view)}
+          />
+        </Group>
+      </BuiltIn>
       <BuiltIn name="usual-office.comments">
         <Group name="Comments">
           <Button

@@ -9,6 +9,7 @@ import { actions, type ActionContext, type CanvasAction } from '../actions.ts';
 import type { CanvasSession, ToolId } from '../session.ts';
 import { copyCanvasLink } from '../shell/address.ts';
 import { openFind } from '../shell/FindDialog.tsx';
+import { isBuiltIn } from '../../extensions/registry.ts';
 import { openCanvasShortcuts } from '../shell/shortcuts.tsx';
 import { focusCanvasSearch } from '../shell/SearchBox.tsx';
 import { canvasPrefs, getSessionView, setCanvasPrefs, setSessionView } from '../shell/prefs.ts';
@@ -346,6 +347,8 @@ export function register(): void {
       group: 'Edit',
       keys: ['Mod+f'],
       anywhere: true,
+      // Find is a built-in a host may replace (extensions/builtIns.ts).
+      hidden: ({ session }) => !isBuiltIn(session.editor, 'usual-office.find'),
       run: ({ session }) => openFind(session, 'find'),
     },
     {
@@ -358,6 +361,7 @@ export function register(): void {
       keys: ['mac:Mod+Alt+KeyF', 'other:Ctrl+h'],
       anywhere: true,
       edits: true,
+      hidden: ({ session }) => !isBuiltIn(session.editor, 'usual-office.find'),
       run: ({ session }) => openFind(session, 'replace'),
     },
     {
@@ -907,6 +911,8 @@ export function register(): void {
       label: 'Version History…',
       group: 'File',
       keywords: ['versions', 'restore'],
+      // Version history is a built-in a host may replace (extensions/builtIns.ts).
+      hidden: ({ session }) => !isBuiltIn(session.editor, 'usual-office.version-history'),
       enabled: ({ session }) => session.view.selection.length === 1,
       run: ({ session }) => {
         const frame = session.view.selection[0];

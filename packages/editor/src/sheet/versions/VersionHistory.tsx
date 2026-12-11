@@ -12,9 +12,13 @@ import { SheetBook } from '../SheetBook.ts';
 import './versions.css';
 import { openPane } from '../ribbon/hosts.tsx';
 import { showToast } from '../toast.tsx';
-import type { InScope } from '../scope.ts';
+import { instanceIn, type InScope } from '../scope.ts';
+import { isBuiltIn } from '../../extensions/registry.ts';
 
+/** Version History's pane: none while a host replaces the built-in version history
+ * (extensions/builtIns.ts). */
 export function openVersionHistory(scope: InScope, book: SheetBook) {
+  if (!isBuiltIn(instanceIn(scope), 'usual-office.version-history')) return;
   openPane(scope, {
     id: 'version-history',
     title: 'Version History',

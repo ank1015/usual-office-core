@@ -27,7 +27,7 @@ import {
   typeText,
 } from './textEdit.ts';
 import { newComment } from './comments/Comments.tsx';
-import { openLink } from './insert/dialogs.tsx';
+import { linksAreBuiltIn, openLink } from './insert/dialogs.tsx';
 import { pasteIntoText } from './paste.ts';
 import { cellKey } from './tables/tables.ts';
 import { apply, caretAt, lineOf, selectionRects } from './textGeometry.ts';
@@ -284,7 +284,7 @@ export function TextEditing({
       return;
     }
     // Insert Link ⌘K and New Comment ⌘⇧M, as the right-click menu shows them.
-    if (mod && !e.shiftKey && k.toLowerCase() === 'k') {
+    if (mod && !e.shiftKey && k.toLowerCase() === 'k' && linksAreBuiltIn(book)) {
       openLink(book, view);
       handled();
       return;

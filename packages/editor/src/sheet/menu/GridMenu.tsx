@@ -9,8 +9,8 @@ import { clipboardItems, clipboardShortcuts } from './clipboardItems.ts';
 import { filterItem, formatItem, clearContents } from './cellItems.ts';
 import { MiniToolbar } from './MiniToolbar.tsx';
 import type { MenuEntry } from './entries.ts';
-import { linkItem, copyLinkItem, dataLinkItems } from './insertItems.ts';
-import { reviewItems, changesItem } from './reviewItems.ts';
+import { linkItems, copyLinkItem, dataLinkItems } from './insertItems.ts';
+import { reviewItems, changesItems } from './reviewItems.ts';
 import { rowColumnItems, rowColumnShortcuts } from './rowColumnItems.ts';
 import { sortItems } from './sortItems.ts';
 import { extensionEntries } from '../../extensions/registry.ts';
@@ -272,9 +272,11 @@ function GridMenuOpen({ at }: { at: NonNullable<Editor['contextMenu']> }) {
     clipboardItems(editor),
     [...rowColumnItems(editor), clearContents(editor)],
     ...(multi ? [] : [[filterItem(editor), ...sortItems(editor)]]),
-    multi ? [formatItem(editor)] : [formatItem(editor), linkItem(editor), ...dataLinkItems(editor)],
+    multi
+      ? [formatItem(editor)]
+      : [formatItem(editor), ...linkItems(editor), ...dataLinkItems(editor)],
     reviewItems(editor),
-    ...(multi ? [] : [[copyLinkItem(editor, info), changesItem(editor)]]),
+    ...(multi ? [] : [[copyLinkItem(editor, info), ...changesItems(editor)]]),
   ];
   const added = extensionEntries({ instances: useSheetScope() }, 'sheets.cell');
   if (added.length > 0) sections.push(added);

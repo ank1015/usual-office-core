@@ -15,6 +15,7 @@ import { openPanel, rememberQuery } from '../panels.ts';
 import { type CellMatch, EXCEL, findCells } from './commandSearch.ts';
 import { useOffRibbonCommands } from './offRibbonCommands.tsx';
 import { useEditorInstance } from '../../host.tsx';
+import { useBuiltIn } from '../../extensions/registry.ts';
 
 const MOST_CELLS = 5;
 
@@ -39,6 +40,7 @@ export const SearchBox = memo(function SearchBox() {
 
   const instance = useEditorInstance();
   useEffect(() => () => setSearching(false, instance), [instance]);
+  const searching = useBuiltIn('usual-office.find');
 
   useEffect(() => {
     const cell = pending.current;
@@ -69,6 +71,8 @@ export const SearchBox = memo(function SearchBox() {
       extraHeading="Find in Workbook"
       vocabulary={EXCEL}
       extraOptions={(query, leave) => {
+        // Finding in the workbook is the built-in Find's (extensions/builtIns.ts); tools stay.
+        if (!searching) return [];
         const { workbook } = editor;
         const cells = findCells(
           editor.sheets

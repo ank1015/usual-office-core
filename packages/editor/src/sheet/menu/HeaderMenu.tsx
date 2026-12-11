@@ -10,7 +10,7 @@ import { clearContents, formatItem } from './cellItems.ts';
 import { clipboardItems } from './clipboardItems.ts';
 import type { MenuEntry } from './entries.ts';
 import { ContextMenu } from './GridMenu.tsx';
-import { changesItem } from './reviewItems.ts';
+import { changesItems } from './reviewItems.ts';
 import {
   type Axis,
   contextLineName,
@@ -112,7 +112,7 @@ export function HeaderMenu({
           clearContents(editor),
         ],
         visibility,
-        [formatItem(editor), changesItem(editor)],
+        [formatItem(editor), ...changesItems(editor)],
       ]}
     />
   );

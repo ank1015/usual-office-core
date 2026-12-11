@@ -1,6 +1,7 @@
 // One workbook's editor as a host embeds it, for the browser test of its props
 // (apps/web/e2e/embed.spec.ts): `?book=<book>`, `&bare` for no chrome, `&fonts` to offer
-// Google Fonts, `&mode=<mode>`, `&stub-comments` for the built-in comments replaced by a stub.
+// Google Fonts, `&mode=<mode>`, `&stub-comments` for the built-in comments replaced by a stub,
+// `&replace=find,links,version-history,changes` for those built-ins replaced by empty ones.
 // What the editor asks of its host is written into `#calls`.
 import { StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -65,6 +66,13 @@ function stubComments(call: (what: string) => void): Extension {
   });
 }
 
+/** `&replace=find,links`: those built-ins (`usual-office.find`…) replaced by empty extensions,
+ * as a host turns them off. */
+function replaced(): Extension[] {
+  const names = (params.get('replace') ?? '').split(',').filter((name) => name !== '');
+  return names.map((name) => defineExtension({ name: `usual-office.${name}` }));
+}
+
 function Host() {
   const [tab, setTab] = useState<Omit<Address, 'book'>>();
   const [calls, setCalls] = useState<string[]>([]);
@@ -75,7 +83,10 @@ function Host() {
     print: () => call('print'),
     linkTo: (address) => `https://host.example/${address.book}/${address.id ?? ''}`,
   }));
-  const [extensions] = useState(() => (params.has('stub-comments') ? [stubComments(call)] : []));
+  const [extensions] = useState(() => [
+    ...(params.has('stub-comments') ? [stubComments(call)] : []),
+    ...replaced(),
+  ]);
   return (
     <>
       <output id="calls" aria-label="Host calls">

@@ -13,6 +13,7 @@ import { startEditing } from './textEdit.ts';
 import type { SlidesBook } from './slidesBook.ts';
 import { type SlidesView, useView } from './view.ts';
 import { useViewing } from './viewing.tsx';
+import { useBuiltIn } from '../extensions/registry.ts';
 
 type Match = { slide: string; target: string; from: number; to: number };
 
@@ -63,7 +64,9 @@ function show(view: SlidesView, m: Match): void {
 
 export function FindBar({ book, view }: { book: SlidesBook; view: SlidesView }) {
   const mode = useView(view, (s) => s.finding);
-  if (!mode) return null;
+  // Find is a built-in a host may replace (extensions/builtIns.ts).
+  const searching = useBuiltIn('usual-office.find');
+  if (!mode || !searching) return null;
   return <FindDialog book={book} view={view} replacing={mode === 'replace'} />;
 }
 

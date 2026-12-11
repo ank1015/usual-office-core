@@ -8,13 +8,19 @@ import { copyCells } from '../clipboard.ts';
 import { copySheetLink, updateSheetLinks } from '../links/dataLinks.ts';
 import { openEditLinks } from '../links/EditLinks.tsx';
 import { liveTabOf } from '../../dataLinks/live.ts';
-import { openInsertLink } from '../ribbon/insert/InsertLink.tsx';
+import { linksAreBuiltIn, openInsertLink } from '../ribbon/insert/InsertLink.tsx';
 import type { MenuEntry } from './entries.ts';
 import { showToast } from '../toast.tsx';
 import { hostIn } from '../scope.ts';
 import { linkTo } from '../../host.tsx';
 
-export function linkItem(editor: Editor): MenuEntry {
+/** Insert link, or Link Options on a linked cell: the built-in links' (extensions/builtIns.ts),
+ * none while a host replaces them. */
+export function linkItems(editor: Editor): MenuEntry[] {
+  return linksAreBuiltIn(editor) ? [linkItem(editor)] : [];
+}
+
+function linkItem(editor: Editor): MenuEntry {
   const { active } = editor.selection;
   const url = linksOf(editor).get(cellKey(active.row, active.col));
   const disabled = !may(editor, 'insertHyperlinks') || !selectionEditable(editor);

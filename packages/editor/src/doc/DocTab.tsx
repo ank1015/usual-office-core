@@ -29,6 +29,7 @@ import { selectionMarks, selectionParagraphs } from './edits.ts';
 import { collapsed, samePlace, stylesByName, textOf } from './model.ts';
 import type { DocRibbonActions, DocRibbonState, DocTextActions, ListState } from './ribbonState.ts';
 import { countWords } from './words.ts';
+import { isBuiltIn } from '../extensions/registry.ts';
 
 const nothing = () => undefined;
 const NO_ACTIONS: DocTextActions = {
@@ -145,6 +146,12 @@ function useDocKeys() {
         return;
       }
       if (editor.root.current?.querySelector('dialog[open]') || view.reader || view.printMode)
+        return;
+      // Find, Replace and Go To are the built-in Find's: a host's in its place has the keys.
+      if (
+        (entry.command === 'find' || entry.command === 'replace' || entry.command === 'goTo') &&
+        !isBuiltIn(editor, 'usual-office.find')
+      )
         return;
       switch (entry.command) {
         case 'print':

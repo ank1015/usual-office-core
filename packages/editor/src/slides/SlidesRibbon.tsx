@@ -75,6 +75,7 @@ import { mainView, zoomOf } from './views/mode.ts';
 import { ViewButtons } from './views/ViewButtons.tsx';
 import { openZoom } from './views/ZoomDialog.tsx';
 import { useEditorInstance } from '../host.tsx';
+import { useBuiltIn } from '../extensions/registry.ts';
 
 type Env = { book: SlidesBook; view: SlidesView };
 const EnvContext = createContext<Env | null>(null);
@@ -712,6 +713,9 @@ function DrawingGroup() {
 
 function EditingGroup() {
   const { view } = useEnv();
+  // Find is a built-in a host may replace (extensions/builtIns.ts), and the group is Find's.
+  const searching = useBuiltIn('usual-office.find');
+  if (!searching) return null;
   return (
     <Group name="Editing">
       <SplitButton

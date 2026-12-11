@@ -53,6 +53,7 @@ import { openDialog } from './hosts.tsx';
 import { Icon } from './Icon.tsx';
 import type { MenuEntry } from './menu.tsx';
 import { addBlankCanvas, addBlankHtml } from '../../canvas/shell/newCanvas.ts';
+import { isBuiltIn } from '../../extensions/registry.ts';
 import { openDialog as openSheetDialog } from '../../sheet/ribbon/hosts.tsx';
 import { RibbonDialog as SheetDialog } from '../../sheet/ribbon/RibbonDialog.tsx';
 
@@ -513,7 +514,8 @@ export function fileMenu(
         },
       ],
     },
-    ...(file?.versionHistory
+    // The built-in version history's (extensions/builtIns.ts).
+    ...(file?.versionHistory && isBuiltIn(instance, 'usual-office.version-history')
       ? [{ label: 'Version History', icon: 'layout:version-history', run: file.versionHistory }]
       : []),
     file?.slidesExport

@@ -12,6 +12,7 @@ import { plainText, typeText } from '../textEdit.ts';
 import type { SlidesView } from '../view.ts';
 import { ICON_CATEGORIES, ICONS, iconSvg, matches } from './icons.ts';
 import { assetIds } from './pictures.ts';
+import { isBuiltIn } from '../../extensions/registry.ts';
 
 type Env = { book: SlidesBook; view: SlidesView };
 
@@ -210,9 +211,30 @@ export function canLink(book: SlidesBook, view: SlidesView): boolean {
   return !!linkTarget(book, view);
 }
 
+/** Whether the deck's links are the editor's own, not replaced by a host's
+ * (extensions/builtIns.ts). */
+export function linksAreBuiltIn(book: SlidesBook): boolean {
+  return isBuiltIn(book.editor, 'usual-office.links');
+}
+
+/** A menu's Insert Link, after a divider: none while a host replaces the built-in links. */
+export function linkEntries(book: SlidesBook, view: SlidesView, disabled = false): MenuEntry[] {
+  if (!linksAreBuiltIn(book)) return [];
+  return [
+    { type: 'divider' },
+    {
+      label: 'Insert Link',
+      icon: 'insert:link',
+      shortcut: 'mod+k',
+      disabled,
+      run: () => openLink(book, view),
+    },
+  ];
+}
+
 /** Insert › Link, the menus' Insert Link and ⌘K. */
 export function openLink(book: SlidesBook, view: SlidesView): void {
-  if (canLink(book, view))
+  if (linksAreBuiltIn(book) && canLink(book, view))
     openDialog((close) => <LinkDialog book={book} view={view} close={close} />, view.editor);
 }
 

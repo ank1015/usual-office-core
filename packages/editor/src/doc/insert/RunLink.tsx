@@ -12,6 +12,7 @@ import { changeLink, linkTarget } from './linkEdits.ts';
 
 import { destination } from './anchors.ts';
 import { Dropdown, useDropdown } from '../../editor/ribbon/menu.tsx';
+import { useBuiltIn } from '../../extensions/registry.ts';
 export function RunLink({
   address,
   mark,
@@ -124,6 +125,7 @@ function LinkActions({
   const docState = useDocState();
   const host = useEditorHost();
   const { focusEditor } = useEditor();
+  const links = useBuiltIn('usual-office.links');
   const href = externalAddress(address);
   const view = docState.view();
   const internal = destination(host, address);
@@ -176,12 +178,17 @@ function LinkActions({
         >
           Copy link
         </button>
-        <button type="button" disabled={!editable} onClick={() => change(false)}>
-          Edit
-        </button>
-        <button type="button" disabled={!editable} onClick={() => change(true)}>
-          Remove
-        </button>
+        {/* Editing and removing it are the built-in links' (extensions/builtIns.ts). */}
+        {links ? (
+          <>
+            <button type="button" disabled={!editable} onClick={() => change(false)}>
+              Edit
+            </button>
+            <button type="button" disabled={!editable} onClick={() => change(true)}>
+              Remove
+            </button>
+          </>
+        ) : null}
       </div>
     </>
   );

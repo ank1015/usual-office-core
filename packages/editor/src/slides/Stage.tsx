@@ -62,7 +62,7 @@ import { hitText, paragraphAt, textItemOf, toItem, wordAt } from './textGeometry
 import { imageOf } from './images.ts';
 import { commentEntries, newComment } from './comments/Comments.tsx';
 import { useCropping } from './insert/crop.tsx';
-import { openLink } from './insert/dialogs.tsx';
+import { linksAreBuiltIn, openLink } from './insert/dialogs.tsx';
 import { objectMenu, StageExtras, textMenu } from './insert/extras.tsx';
 import { proofingLanguageEntry } from './review/Review.tsx';
 import { measure } from './measure.ts';
@@ -1149,7 +1149,7 @@ export const Stage = memo(function Stage({ book, view }: { book: SlidesBook; vie
     } else if (mod && e.shiftKey && e.code === 'KeyM') {
       newComment(book, view);
       done();
-    } else if (mod && !e.shiftKey && k.toLowerCase() === 'k') {
+    } else if (mod && !e.shiftKey && k.toLowerCase() === 'k' && linksAreBuiltIn(book)) {
       openLink(book, view);
       done();
     } else if (mod && k === 'F10') {

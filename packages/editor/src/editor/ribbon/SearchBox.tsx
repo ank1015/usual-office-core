@@ -4,6 +4,7 @@ import { flushSync } from 'react-dom';
 import { isEventFor, useEditorInstance } from '../../host.tsx';
 import { useEditorFocus } from '../editorFocus.ts';
 import { useFinding } from '../../doc/findState.ts';
+import { useBuiltIn } from '../../extensions/registry.ts';
 import { type Action, rankActions, type Vocabulary, withRecent, WORD } from './commandSearch.ts';
 import { allCommands, type Command, setRibbonTab } from './commands.ts';
 import { Icon } from './Icon.tsx';
@@ -329,23 +330,29 @@ export function CommandSearchBox({
 
 export function SearchBox() {
   const finding = useFinding();
+  // Finding in the document is the built-in Find's (extensions/builtIns.ts); tools stay.
+  const searching = useBuiltIn('usual-office.find');
   return (
     <CommandSearchBox
       placeholder={`Search for tools, help, and more (${chordWords(shortcutForLabel('Search for tools, help, and more') ?? '')})`}
       extraHeading="Find in document"
-      extraOptions={(query, leave) => [
-        {
-          kind: 'all',
-          label: 'Find in document',
-          content: <span>Find “{query}” in this document</span>,
-          run: () => {
-            rememberSearch(query);
-            leave();
-            finding.openPane();
-            finding.set({ query: query.trim() });
-          },
-        },
-      ]}
+      extraOptions={(query, leave) =>
+        !searching
+          ? []
+          : [
+              {
+                kind: 'all',
+                label: 'Find in document',
+                content: <span>Find “{query}” in this document</span>,
+                run: () => {
+                  rememberSearch(query);
+                  leave();
+                  finding.openPane();
+                  finding.set({ query: query.trim() });
+                },
+              },
+            ]
+      }
     />
   );
 }

@@ -5,6 +5,7 @@ import type { Shortcut } from '../../shortcuts.ts';
 import { alignShortcuts, numberShortcuts, textShortcuts } from './format.ts';
 import { openFormatCells } from './formatCells.ts';
 import { autoSum, insertSheet, openGoTo } from './menus.tsx';
+import { findIsBuiltIn } from '../../panels.ts';
 
 export const homeShortcuts: Shortcut[] = [
   { keys: 'mod+z', run: (editor) => editor.undo() },
@@ -16,5 +17,5 @@ export const homeShortcuts: Shortcut[] = [
   // Option+= types ≠ on a Mac.
   { keys: ['alt+=', 'alt+≠', 'mod+shift+t'], run: (editor) => autoSum(editor, 'SUM') },
   { keys: 'shift+f11', run: insertSheet },
-  { keys: 'mod+g', run: (editor) => openGoTo(editor) },
+  { keys: 'mod+g', run: (editor) => openGoTo(editor), when: findIsBuiltIn },
 ];

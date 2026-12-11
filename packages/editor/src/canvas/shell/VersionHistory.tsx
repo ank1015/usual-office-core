@@ -10,6 +10,7 @@ import { openDialog } from '../../editor/ribbon/hosts.tsx';
 import { googleFaces } from '../design/googleFaces.ts';
 import type { CanvasSession } from '../session.ts';
 import { DIALOG } from '../ui/index.ts';
+import { isBuiltIn } from '../../extensions/registry.ts';
 
 const PREVIEW_WIDTH = 696;
 
@@ -206,7 +207,10 @@ function VersionHistory({
   );
 }
 
+/** A frame's versions: none while a host replaces the built-in version history
+ * (extensions/builtIns.ts). */
 export function openVersionHistory(session: CanvasSession, frame: string): void {
+  if (!isBuiltIn(session.editor, 'usual-office.version-history')) return;
   openDialog(
     (close) => <VersionHistory session={session} frame={frame} close={close} />,
     session.editor,

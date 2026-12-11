@@ -142,3 +142,137 @@ test('a host replaces the built-in comments with its own extension', async ({ pa
   await expect(calls).toContainText('comment sheet');
   await expect(page.getByRole('button', { name: 'Comments', exact: true })).toHaveCount(0);
 });
+
+test('a host replaces Find, links, version history and Show Changes', async ({ page }) => {
+  // Wide enough that no ribbon group is folded into More options.
+  await page.setViewportSize({ width: 2200, height: 900 });
+  const REPLACE = '&replace=find,links,version-history,changes';
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const item = (name: string | RegExp) =>
+    page.getByRole('menuitem', { name, ...(typeof name === 'string' && { exact: true }) });
+  const tab = (name: string) => page.getByRole('tab', { name, exact: true }).click();
+  const navigation = page.getByRole('complementary', { name: 'Navigation' });
+  const findDialog = page.getByRole('dialog', { name: 'Find and Replace' });
+
+  // A document's, as the editor has them.
+  const book = await newWorkbook(page);
+  await page.goto(`/harness/embed.html?book=${book}`);
+  await document(page).click();
+  await page.keyboard.insertText('Some words');
+  await expect(button('Find')).toBeVisible();
+  await page.keyboard.press('ControlOrMeta+f');
+  await expect(navigation).toBeVisible();
+  await document(page).click();
+  await page.keyboard.press('ControlOrMeta+k');
+  await expect(page.getByRole('dialog', { name: 'Insert Link' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await tab('Insert');
+  await expect(button('Link')).toBeVisible();
+  await tab('Review');
+  await expect(button('Show Changes')).toBeVisible();
+  await document(page).click({ button: 'right' });
+  await expect(item('Link')).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  // Replaced: the ribbon's, the menu's and the keys' are gone.
+  await page.goto(`/harness/embed.html?book=${book}${REPLACE}`);
+  await expect(document(page)).toBeVisible();
+  await expect(button('Select')).toBeVisible();
+  await expect(button('Find')).toHaveCount(0);
+  await tab('Insert');
+  await expect(button('Table of Contents')).toBeVisible();
+  await expect(button('Link')).toHaveCount(0);
+  await tab('Review');
+  await expect(button('Word Count')).toBeVisible();
+  await expect(button('Show Changes')).toHaveCount(0);
+  await document(page).click({ button: 'right' });
+  await expect(item('Paragraph Options…')).toBeVisible();
+  await expect(item('Link')).toHaveCount(0);
+  await expect(item(/^Search/)).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await document(page).click();
+  await page.keyboard.press('ControlOrMeta+f');
+  await page.keyboard.press('ControlOrMeta+h');
+  await page.keyboard.press('ControlOrMeta+k');
+  // The keys went past: the text still has the keyboard.
+  await page.keyboard.insertText('More');
+  await expect(document(page).getByRole('paragraph')).toHaveText(['Some wordsMore']);
+  await expect(navigation).toHaveCount(0);
+  await expect(findDialog).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Insert Link' })).toHaveCount(0);
+
+  // A sheet's, as the editor has them.
+  const sheet = await newWorkbookAt(page, 'Sheet');
+  await page.goto(`/harness/embed.html?book=${sheet}`);
+  const a1 = page.getByRole('gridcell', { name: 'A1', exact: true });
+  await a1.click({ button: 'right' });
+  await expect(item('Insert link')).toBeVisible();
+  await expect(item('Show Changes')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await a1.click();
+  await page.keyboard.press('ControlOrMeta+f');
+  await expect(findDialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(button('Find & Select')).toBeVisible();
+  await tab('Insert');
+  await expect(button('Link')).toBeVisible();
+  await tab('Review');
+  await expect(button('Show Changes')).toBeVisible();
+  await expect(button('Version History')).toBeVisible();
+  await button('File').click();
+  await expect(item('Version History')).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  // Replaced.
+  await page.goto(`/harness/embed.html?book=${sheet}${REPLACE}`);
+  await expect(button('Sort & Filter')).toBeVisible();
+  await expect(button('Find & Select')).toHaveCount(0);
+  await tab('Insert');
+  await expect(button('Slicer')).toBeVisible();
+  await expect(button('Link')).toHaveCount(0);
+  await tab('Review');
+  await expect(button('Spelling')).toBeVisible();
+  await expect(button('Show Changes')).toHaveCount(0);
+  await expect(button('Version History')).toHaveCount(0);
+  await button('File').click();
+  await expect(item('Print')).toBeVisible();
+  await expect(item('Version History')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await a1.click({ button: 'right' });
+  await expect(item('Copy Link')).toBeVisible();
+  await expect(item('Insert link')).toHaveCount(0);
+  await expect(item('Show Changes')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await a1.click();
+  await page.keyboard.press('ControlOrMeta+f');
+  await page.keyboard.press('ControlOrMeta+k');
+  await page.keyboard.press('ControlOrMeta+g');
+  await page.keyboard.type('Typed\n');
+  await expect(a1).toHaveText('Typed');
+  await expect(findDialog).toHaveCount(0);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test("a host replaces a presentation's Find, links and version history", async ({ page }) => {
+  await page.setViewportSize({ width: 2200, height: 900 });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const tab = (name: string) => page.getByRole('tab', { name, exact: true }).click();
+  const deck = await newWorkbookAt(page, 'Presentation');
+  for (const replaced of [false, true]) {
+    await page.goto(
+      `/harness/embed.html?book=${deck}${replaced ? '&replace=find,links,version-history' : ''}`,
+    );
+    const shown = (control: ReturnType<typeof button>) =>
+      replaced ? expect(control).toHaveCount(0) : expect(control).toBeVisible();
+    await tab('Home');
+    await expect(button('Shapes')).toBeVisible();
+    await shown(button('Find'));
+    await tab('Insert');
+    await expect(button('Header & Footer')).toBeVisible();
+    await shown(button('Link'));
+    await button('File').click();
+    await expect(page.getByRole('menuitem', { name: 'Rename', exact: true })).toBeVisible();
+    await shown(page.getByRole('menuitem', { name: 'Version History', exact: true }));
+    await page.keyboard.press('Escape');
+  }
+});

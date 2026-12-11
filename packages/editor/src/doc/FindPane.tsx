@@ -25,6 +25,7 @@ import { useFind, useFinding } from './findState.ts';
 import { caretAt, type DocIndex } from './model.ts';
 import { allParagraphs } from './parts/indexes.ts';
 import { documentOutline } from './headings.ts';
+import { useBuiltIn } from '../extensions/registry.ts';
 
 /** Past it, the list would take long to draw: the count still has them all. */
 const MOST_LISTED = 500;
@@ -37,7 +38,10 @@ export function FindPane() {
   const find = useFind();
   const { body, finder, selection } = useDocView();
   const index = useMemo(() => body && allParagraphs(body), [body]);
-  const { query, matchCase, wholeWord, opened, tab } = find;
+  // While a host replaces Find (extensions/builtIns.ts), the pane is Navigation's headings alone.
+  const searching = useBuiltIn('usual-office.find');
+  const { query, matchCase, wholeWord, opened } = find;
+  const tab = searching ? find.tab : 'Headings';
   const id = useId();
   const outline = useMemo(() => documentOutline(body), [body]);
   const options: FindOptions = { matchCase, wholeWord };
@@ -75,36 +79,40 @@ export function FindPane() {
     <TaskPane title="Navigation" close={close} back>
       <div className="doc-find">
         <div className="doc-nav-tabs" role="tablist" aria-label="Navigation views">
-          {(['Headings', 'Results'] as const).map((name) => (
-            <button
-              key={name}
-              id={`${id}-${name}`}
-              type="button"
-              role="tab"
-              aria-selected={tab === name}
-              aria-controls={`${id}-panel`}
-              tabIndex={tab === name ? 0 : -1}
-              onClick={() => finding.set({ tab: name })}
-              onKeyDown={(e) => {
-                if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-                e.preventDefault();
-                const next = name === 'Headings' ? 'Results' : 'Headings';
-                finding.set({ tab: next });
-                document.getElementById(`${id}-${next}`)?.focus();
-              }}
-            >
-              {name}
-            </button>
-          ))}
+          {(searching ? (['Headings', 'Results'] as const) : (['Headings'] as const)).map(
+            (name) => (
+              <button
+                key={name}
+                id={`${id}-${name}`}
+                type="button"
+                role="tab"
+                aria-selected={tab === name}
+                aria-controls={`${id}-panel`}
+                tabIndex={tab === name ? 0 : -1}
+                onClick={() => finding.set({ tab: name })}
+                onKeyDown={(e) => {
+                  if (!searching || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+                  e.preventDefault();
+                  const next = name === 'Headings' ? 'Results' : 'Headings';
+                  finding.set({ tab: next });
+                  document.getElementById(`${id}-${next}`)?.focus();
+                }}
+              >
+                {name}
+              </button>
+            ),
+          )}
         </div>
-        <SearchBox
-          // Made again at each opening (Ctrl+F again), it takes the keyboard.
-          key={opened}
-          autoFocus={opened > 0}
-          query={query}
-          search={(text) => search({ query: text, ...(text === '' ? {} : { tab: 'Results' }) })}
-          go={go}
-        />
+        {searching ? (
+          <SearchBox
+            // Made again at each opening (Ctrl+F again), it takes the keyboard.
+            key={opened}
+            autoFocus={opened > 0}
+            query={query}
+            search={(text) => search({ query: text, ...(text === '' ? {} : { tab: 'Results' }) })}
+            go={go}
+          />
+        ) : null}
         <div
           id={`${id}-panel`}
           className="doc-nav-content"

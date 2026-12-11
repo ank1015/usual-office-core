@@ -23,7 +23,7 @@ import type { SlidesView } from '../view.ts';
 import { CropOverlay, useCropping } from './crop.tsx';
 import { proofingLanguageEntry, spellingEntries } from '../review/Review.tsx';
 import { Squiggles } from '../review/Squiggles.tsx';
-import { canLink, openLink } from './dialogs.tsx';
+import { canLink, linkEntries } from './dialogs.tsx';
 import { openFormatPicture } from './FormatPicture.tsx';
 import { GraphicsTab, selectedGraphic } from './GraphicsTab.tsx';
 import {
@@ -131,14 +131,7 @@ export function textMenu(book: SlidesBook, view: SlidesView, entries: MenuEntry[
   return [
     ...spellingEntries(book, view),
     ...entries,
-    { type: 'divider' },
-    {
-      label: 'Insert Link',
-      icon: 'insert:link',
-      shortcut: 'mod+k',
-      disabled: !canLink(book, view),
-      run: () => openLink(book, view),
-    },
+    ...linkEntries(book, view, !canLink(book, view)),
     { type: 'divider' },
     proofingLanguageEntry(book, view),
     ...commentEntries(book, view),
@@ -154,7 +147,6 @@ export function objectMenu(
   clipboard: MenuEntry[],
 ): MenuEntry[] | undefined {
   const only = picked.length === 1 ? picked[0] : undefined;
-  const link = () => openLink(book, view);
   if (only?.kind === 'table')
     return [
       ...clipboard,
@@ -168,8 +160,7 @@ export function objectMenu(
         icon: 'doc:paragraph-options',
         run: () => openParagraph(book, view),
       },
-      { type: 'divider' },
-      { label: 'Insert Link', icon: 'insert:link', shortcut: 'mod+k', run: link },
+      ...linkEntries(book, view),
       { type: 'divider' },
       proofingLanguageEntry(book, view),
       ...commentEntries(book, view),

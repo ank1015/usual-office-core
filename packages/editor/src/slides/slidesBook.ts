@@ -17,6 +17,7 @@ import { changeStarts } from './perf.ts';
 import { GONE, slidesAssets, type OpenWorkbook, type OpenedTab } from '@usual-office/session';
 import { addedAssets, slidesEngine, VERSION_MS } from '@usual-office/session/indexeddb';
 import { currentEditor, type EditorInstance } from '../host.tsx';
+import { isBuiltIn } from '../extensions/registry.ts';
 
 export type SaveStatus = 'saved' | 'saving' | 'failed';
 
@@ -523,6 +524,8 @@ export class SlidesBook {
   /** Shows version history in place of the editor, or the editor again. */
   setHistory(shown: boolean): void {
     if (shown === this.#history) return;
+    // Version history is a built-in a host may replace (extensions/builtIns.ts).
+    if (shown && !isBuiltIn(this.editor, 'usual-office.version-history')) return;
     this.#history = shown;
     this.#notify();
   }

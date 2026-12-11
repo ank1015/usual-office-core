@@ -38,6 +38,7 @@ import './review.css';
 import { closePane, openDialog, usePaneId } from './hosts.tsx';
 import type { InScope } from '../scope.ts';
 import { BuiltIn } from '../../extensions/BuiltIn.tsx';
+import { useBuiltIn } from '../../extensions/registry.ts';
 
 const statistics = (scope: InScope) =>
   openDialog(scope, (close) => <WorkbookStatistics close={close} />);
@@ -97,6 +98,9 @@ export function ReviewRibbon() {
   const editor = useEditor();
   const { all } = useNotes();
   const versionHistory = useFileInfo()?.versionHistory;
+  // Show Changes and Version History are built-ins a host may replace (extensions/builtIns.ts).
+  const changes = useBuiltIn('usual-office.changes');
+  const versions = useBuiltIn('usual-office.version-history');
   const commentsOpen = usePaneId() === COMMENTS_PANE;
   const { row, col } = editor.selection.active;
   const hasNote = noteAt(notesOf(editor), row, col) !== undefined;
@@ -140,22 +144,28 @@ export function ReviewRibbon() {
           />
         </Group>
       </BuiltIn>
-      <Group name="Changes">
-        <Button
-          label="Show Changes"
-          icon="review:show-changes"
-          text
-          keywords={['changes', 'activity', 'who changed', 'edits']}
-          onClick={() => showChanges(editor)}
-        />
-        <Button
-          label="Version History"
-          icon="review:version-history"
-          text
-          disabled={!versionHistory}
-          onClick={() => versionHistory?.()}
-        />
-      </Group>
+      {changes || versions ? (
+        <Group name="Changes">
+          {changes ? (
+            <Button
+              label="Show Changes"
+              icon="review:show-changes"
+              text
+              keywords={['changes', 'activity', 'who changed', 'edits']}
+              onClick={() => showChanges(editor)}
+            />
+          ) : null}
+          {versions ? (
+            <Button
+              label="Version History"
+              icon="review:version-history"
+              text
+              disabled={!versionHistory}
+              onClick={() => versionHistory?.()}
+            />
+          ) : null}
+        </Group>
+      ) : null}
       <Group name="Proofing">
         <Button
           label="Spelling"

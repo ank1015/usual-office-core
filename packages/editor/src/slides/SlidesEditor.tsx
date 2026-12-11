@@ -18,6 +18,7 @@ import { ViewingGuard } from './viewing.tsx';
 import { ViewBody } from './views/ViewBody.tsx';
 import { useLinkFields } from './links/linkFields.ts';
 import { useEditorInstance } from '../host.tsx';
+import { isBuiltIn } from '../extensions/registry.ts';
 import { useSlidesSelection } from './presence.tsx';
 
 export const SlidesEditor = memo(function SlidesEditor({
@@ -89,7 +90,8 @@ export const SlidesEditor = memo(function SlidesEditor({
     const mod = e.metaKey || e.ctrlKey;
     if (!mod || e.altKey) return;
     const k = e.key.toLowerCase();
-    if (k === 'f' || k === 'h') {
+    // Find is a built-in a host may replace (extensions/builtIns.ts): its keys are the host's then.
+    if ((k === 'f' || k === 'h') && isBuiltIn(editor, 'usual-office.find')) {
       e.preventDefault();
       view.set({ finding: (k === 'f' && !e.shiftKey) || book.viewing ? 'find' : 'replace' });
       return;
