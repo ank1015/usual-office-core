@@ -1,0 +1,12 @@
+{
+  "name": "@usual-office/example-custom-backend",
+  "version": "0.1.0",
+  "description": "A host that keeps workbooks on its own server: a log over HTTP, and a backend that calls it.",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "dependencies": {
+    "@usual-office/core": "workspace:*",
+    "@usual-office/session": "workspace:*"
+  }
+}
