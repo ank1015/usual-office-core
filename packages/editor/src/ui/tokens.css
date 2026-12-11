@@ -55,6 +55,18 @@
     --uo-accent-text: #11703b;
     --uo-accent-soft: #caead8;
     --uo-accent-line: #a1d8b9;
+
+    /* Other people's cursors and selections (presence): each person has one, by their ID. */
+    --uo-presence-1: #c239b3;
+    --uo-presence-2: #0f6cbd;
+    --uo-presence-3: #ca5010;
+    --uo-presence-4: #0f7c41;
+    --uo-presence-5: #7719aa;
+    --uo-presence-6: #038387;
+    --uo-presence-7: #c50f1f;
+    --uo-presence-8: #4f6bed;
+    --uo-presence-highlight: 22%;
+    --uo-presence-tag-text: #fff;
   }
 
   /* Docs accent contract (Word blue) */

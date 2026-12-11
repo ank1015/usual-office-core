@@ -18,6 +18,7 @@ import { ViewingGuard } from './viewing.tsx';
 import { ViewBody } from './views/ViewBody.tsx';
 import { useLinkFields } from './links/linkFields.ts';
 import { useEditorInstance } from '../host.tsx';
+import { useSlidesSelection } from './presence.tsx';
 
 export const SlidesEditor = memo(function SlidesEditor({
   book,
@@ -32,6 +33,7 @@ export const SlidesEditor = memo(function SlidesEditor({
   const drawing = useView(view, (s) => s.drawing);
   const mode = useView(view, (s) => s.mode);
   const fileInfo = useFileInfo();
+  useSlidesSelection(book, view);
 
   // The shown slide and selection follow the deck: a slide or object that went is let go.
   useEffect(() => {

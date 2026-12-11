@@ -232,6 +232,11 @@ export class CanvasSession {
     return this.#view;
   }
 
+  /** The workbook tab the canvas is, when it is one. */
+  get tab(): string | undefined {
+    return this.#options.tab;
+  }
+
   // Subscriptions.
 
   /** For `useSyncExternalStore`: called after every change of `view`. */

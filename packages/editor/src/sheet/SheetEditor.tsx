@@ -15,6 +15,7 @@ import { TablePopups } from './table/TablePopups.tsx';
 import { WorkbookRibbon } from './ribbon/WorkbookRibbon.tsx';
 import { closeChanges, useChangesRequest } from './history/request.ts';
 import { useEditorSelector, useEditorStore } from './editor.tsx';
+import { useSheetSelection } from './presence.tsx';
 
 const LazyVersionBar = lazy(() =>
   import('./versions/VersionHistory.tsx').then((m) => ({ default: m.VersionBar })),
@@ -62,6 +63,7 @@ const hosts = (
 
 export const SheetEditor = memo(function SheetEditor({ pending }: { pending: boolean }) {
   const store = useEditorStore();
+  useSheetSelection(store);
   const { sheet, opening, error } = useEditorSelector(
     (e) => ({ sheet: e.sheet, opening: e.opening, error: e.error }),
     (a, b) => a.sheet === b.sheet && a.opening === b.opening && a.error === b.error,

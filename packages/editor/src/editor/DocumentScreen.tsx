@@ -20,6 +20,8 @@ import { DocumentTabs } from '../doc/DocumentTabs.tsx';
 import { useFocusView } from '../doc/focusView.ts';
 import { usePdfOpen } from '../file/pdfState.ts';
 import { useEditorHost } from '../host.tsx';
+import { Collaborators } from '../presence/marks.tsx';
+import { shownTabOf } from '../presence/presence.ts';
 import { hrefOf } from '../route.ts';
 import type { SheetFrame } from '../sheet/SheetChunk.tsx';
 import type { SlidesFrame } from '../slides/SlidesChunk.tsx';
@@ -191,6 +193,12 @@ export function DocumentScreen(props: {
     showKind(editorKind);
     return () => showKind(undefined);
   }, [showKind, editorKind]);
+  // The tab shown, for the presence the editor sends.
+  const shownTab = shownTabOf(host);
+  useLayoutEffect(() => {
+    shownTab.set(props.file.id);
+    return () => shownTab.set(undefined);
+  }, [shownTab, props.file.id]);
 
   const ribbonEnv = useMemo<RibbonEnv>(
     () =>
@@ -516,6 +524,7 @@ const WorkbookHeader = memo(function WorkbookHeader({
       />
       <HeaderStatus info={info} fallbackState={state} />
       {search}
+      <Collaborators />
     </header>
   );
 });

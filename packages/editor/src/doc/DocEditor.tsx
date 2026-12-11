@@ -38,6 +38,7 @@ import {
   stylesByName,
 } from './model.ts';
 import { FindMarks } from './FindMarks.tsx';
+import { DocPeerMarks, useDocSelection } from './presence.tsx';
 import { PAGE_GAP, pixels } from './pages.ts';
 import { PictureEditing } from './picture/Picture.tsx';
 import { FIT_MARGIN, fitZoom, stepZoom } from './zoom.ts';
@@ -110,6 +111,7 @@ export function DocEditor() {
   useLayoutEffect(() => {
     docState.set({ documentName: name, workbook });
   }, [name, workbook, docState]);
+  useDocSelection(docState, instance, documentId);
   const textMarkup =
     view.markup === 'All Markup' && view.hiddenMarkup.includes('Insertions and Deletions')
       ? 'No Markup'
@@ -440,6 +442,7 @@ export function DocEditor() {
           </PictureEditing>
           <ReviewLayer content={content} index={index} scale={scale} />
           <FindMarks root={content} index={index} layout={layout} />
+          <DocPeerMarks content={content} documentId={documentId} scale={scale} layout={layout} />
           {view.pasteOptions && (
             <PasteOptions paste={view.pasteOptions} content={content} scale={scale} />
           )}

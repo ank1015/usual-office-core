@@ -15,6 +15,8 @@ import {
   type Ref,
 } from 'react';
 
+import type { PresenceChannel } from '@usual-office/session';
+
 import {
   DEFAULT_CHROME,
   EditorHostProvider,
@@ -53,6 +55,11 @@ export type WorkbookEditorProps = EditorEvents & {
   /** What the host adds (`defineExtension`); one with a built-in's name replaces it. Keep the
    * array the same between renders while it does not change. */
   extensions?: readonly Extension[];
+  /**
+   * How people in the workbook see each other: while shown, the editor publishes the session's
+   * author, the tab shown and the selection there, and draws everyone else's on the tab shown.
+   */
+  presence?: PresenceChannel;
   className?: string;
   ref?: Ref<WorkbookEditorHandle>;
 };
@@ -125,6 +132,7 @@ export function WorkbookEditor({
   mode = 'edit',
   chrome,
   services,
+  presence,
   className,
   extensions,
   ref,
@@ -228,6 +236,19 @@ export function WorkbookEditor({
       stopChanges();
     };
   }, [instance, shownExtensions]);
+  // Presence: loaded with the first editor given a channel, followed while it is shown.
+  useEffect(() => {
+    if (!presence) return;
+    let live = true;
+    let stop: (() => void) | undefined;
+    void import('./presence/connect.ts').then(({ connectPresence }) => {
+      if (live) stop = connectPresence(presence, instance);
+    });
+    return () => {
+      live = false;
+      stop?.();
+    };
+  }, [presence, instance]);
   // For code outside React that holds one of the editor's elements (`hostOf`).
   useLayoutEffect(() => {
     const element = root.current;

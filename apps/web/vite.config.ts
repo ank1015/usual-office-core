@@ -64,8 +64,8 @@ export default defineConfig({
     target: 'es2024',
     rolldownOptions: {
       // Harness pages: parts of the canvas editor on their own, for the browser tests
-      // (canvas/runtime/harness.ts, canvas/io/harness/main.tsx), and two editors on one page
-      // (harness/twoEditors.tsx).
+      // (canvas/runtime/harness.ts, canvas/io/harness/main.tsx), two editors on one page
+      // (harness/twoEditors.tsx), an embedded editor, and one with a presence channel.
       input: {
         main: 'index.html',
         'canvas-runtime': 'harness/canvas-runtime.html',
@@ -73,6 +73,7 @@ export default defineConfig({
         'two-editors': 'harness/two-editors.html',
         embed: 'harness/embed.html',
         'custom-extension': 'harness/custom-extension.html',
+        presence: 'harness/presence.html',
       },
     },
   },

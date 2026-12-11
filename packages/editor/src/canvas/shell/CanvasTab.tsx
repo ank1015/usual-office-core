@@ -17,7 +17,7 @@ import {
 import { closeDialog } from '../../editor/ribbon/hosts.tsx';
 import { type FileInfo, publishFileStatus, type SaveState } from '../../editor/fileInfo.ts';
 import { showToast } from '../../editor/toast.tsx';
-import { useNavigate, useOptionalEditorHost } from '../../host.tsx';
+import { useEditorInstance, useNavigate, useOptionalEditorHost } from '../../host.tsx';
 import { deleteWorkbook, renameWorkbook, type FileRecord } from '@usual-office/session/indexeddb';
 import { acquire, release } from '@usual-office/session';
 import { useCanvasWorkbook } from '../assets/workbook.ts';
@@ -31,6 +31,7 @@ import { CanvasEditor } from './CanvasEditor.tsx';
 import { CanvasErrorBoundary } from './CanvasErrorBoundary.tsx';
 import { CanvasBook, type SaveStatus } from './canvasBook.ts';
 import { CanvasSkeleton } from '../../ui/Skeleton.tsx';
+import { useCanvasSelection } from '../presence.tsx';
 
 /** What the workbook screen shows of the canvas tab: the top bar's and status bar's parts. */
 export type CanvasFrame = {
@@ -341,6 +342,8 @@ export const CanvasTab = memo(function CanvasTab({
     publish({ session, info, requestedName, nameFailed: false, focus });
   }, [publish, session, info, focus, active]);
   useLayoutEffect(() => (active ? () => publish(undefined) : undefined), [publish, active]);
+  const editor = useEditorInstance();
+  useCanvasSelection(session, editor, file.id, active);
 
   return (
     <Activity mode={active ? 'visible' : 'hidden'}>
