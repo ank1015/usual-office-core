@@ -1,6 +1,6 @@
 # apps/web
 
-The app around `@usual-office/editor`: the page's address (`src/route.ts`, `#/doc/<book>/…`), the
+The app around `@usual-office/editor`: the page's address (`src/route.ts`, `#/book/<book>/<tab>…`, the editor's link format), the
 file list (`Workspace` from `@usual-office/editor/workspace`), a `WorkbookEditor` for the open
 workbook (`src/App.tsx`), and offline support (the service worker in `vite.config.ts`).
 `src/start.tsx` starts the app over its backend (`indexedDbBackend` from
