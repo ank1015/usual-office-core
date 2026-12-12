@@ -122,6 +122,9 @@ jobs:
     # Playwright's own image, the browser and what it needs installed: nothing comes from
     # Ubuntu's package mirror, which times out now and then. Its version is the lockfile's.
     container: mcr.microsoft.com/playwright:v1.65.1-noble
+    # Firefox will not start as the container's root with $HOME owned by another user.
+    env:
+      HOME: /root
     timeout-minutes: 10
     strategy:
       fail-fast: false
