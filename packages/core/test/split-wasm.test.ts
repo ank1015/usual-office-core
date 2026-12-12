@@ -20,7 +20,7 @@ function freshPng(): Uint8Array {
 const wasmBytes = (slug: string) =>
   readFileSync(new URL(`../wasm-${slug}/usual_wasm_${slug}_bg.wasm`, import.meta.url));
 
-describe('Phase 3 Step 3: per-engine split WASM modules & asset stores', () => {
+describe('One wasm module per engine, and the asset stores', () => {
   test('each split WASM module (book, docs, sheets, canvas, slides) loads on its own', async () => {
     const others = ['book', 'docs', 'sheets', 'canvas', 'slides'] as const;
     // 1. wasm-book alone, from the bytes given.

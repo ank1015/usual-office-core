@@ -10,7 +10,7 @@
   and never closes it (decision 0046): open a tab's engine with `session.open`, edit with
   `session.edit` or `session.record`, read the backend only through `session.backend`, and hide
   a feature whose optional capability the backend lacks. Never import
-  `@usual-office/session/indexeddb` outside `src/harness/` (boundaries.json). Everything the editor needs of the
+  `@usual-office/session/indexeddb` (boundaries.json). Everything the editor needs of the
   page comes through its props and reaches its parts as the host (`src/host.tsx`):
   `useEditorHost()`, `useRoute()`, `useNavigate()`; `hostOf(element)` outside React.
 - The read-only viewers (`DocumentView`, `SheetView`, `CanvasView`, `SlidesView`: `src/view/`)
@@ -78,7 +78,9 @@
   `presence` channel, the editor sends it with the author and tab (`src/presence/connect.ts`)
   and each kind draws the peers on its shown tab (`usePeersOn`), changing nothing of the tab.
 - Browser tests: `apps/web/e2e/two-editors*.spec.ts` mount two editors on one page
-  (`apps/web/harness/two-editors.html`, `src/harness/twoEditors.tsx`). Run them against a
+  (`apps/web/harness/two-editors.html`, `apps/web/harness/src/twoEditors.tsx`). The browser tests'
+  pages are the app's (`apps/web/harness`) and use only the packages' public entries; only the
+  canvas's own test page (`src/canvas/io/harness`), which drives its internals, stays here. Run them against a
   production build of the app.
 - Published built (`scripts/build-packages.ts`, decision 0045): every module is compiled to
   `dist/` as JavaScript with declarations, and what modules import besides TypeScript

@@ -3,9 +3,9 @@
 import { StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
-import { WorkbookEditor, type Address } from '../index.ts';
-import '../fonts.css';
-import '../styles.css';
+import { WorkbookEditor, type Address } from '@usual-office/editor';
+import '@usual-office/editor/fonts.css';
+import '@usual-office/editor/style.css';
 import { Opened } from './session.tsx';
 
 function Pane({ name, book }: { name: string; book: string }) {

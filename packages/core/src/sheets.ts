@@ -22,49 +22,26 @@ import {
 import { decodeCompactCells, layoutParentOf, patchCells } from './sheetCells.ts';
 export { layoutParentOf };
 import { parseJson, toJson } from './json.ts';
-import { instrument, measure } from './boundaryPerf.ts';
 import {
-  cellStyleCatalog as rawCellStyleCatalog,
-  changeDecimals as rawChangeDecimals,
+  cellStyleCatalog as wasmCellStyleCatalog,
+  changeDecimals as wasmChangeDecimals,
   fileVersion,
-  protectionHash as rawProtectionHash,
-  formatNumber as rawFormatNumber,
-  formattedEntryDisplay as rawFormattedEntryDisplay,
-  functionCatalog as rawFunctionCatalog,
-  homeNumberFormat as rawHomeNumberFormat,
-  insertChartCatalog as rawInsertChartCatalog,
-  isValidNumberFormat as rawIsValidNumberFormat,
-  numberFormatPattern as rawNumberFormatPattern,
-  shapeCatalog as rawShapeCatalog,
-  tableStyleCatalog as rawTableStyleCatalog,
-  themeColors as rawThemeColors,
-  translateFormula as rawTranslateFormula,
-  transposeFormula as rawTransposeFormula,
+  protectionHash as wasmProtectionHash,
+  formatNumber as wasmFormatNumber,
+  formattedEntryDisplay as wasmFormattedEntryDisplay,
+  functionCatalog as wasmFunctionCatalog,
+  homeNumberFormat as wasmHomeNumberFormat,
+  insertChartCatalog as wasmInsertChartCatalog,
+  isValidNumberFormat as wasmIsValidNumberFormat,
+  numberFormatPattern as wasmNumberFormatPattern,
+  shapeCatalog as wasmShapeCatalog,
+  tableStyleCatalog as wasmTableStyleCatalog,
+  themeColors as wasmThemeColors,
+  translateFormula as wasmTranslateFormula,
+  transposeFormula as wasmTransposeFormula,
   SheetAccess as WasmAccess,
   Sheets as WasmSheets,
 } from '../wasm-sheets/usual_wasm_sheets.js';
-
-// The opt-in boundary profiler (`boundaryPerf.ts`): Vite folds this away in ordinary builds.
-declare const UOC_BOUNDARY_PERF: boolean;
-const perf = typeof UOC_BOUNDARY_PERF !== 'undefined' && UOC_BOUNDARY_PERF;
-if (perf) instrument(WasmSheets);
-const timed = <T extends unknown[], R>(name: string, fn: (...args: T) => R) =>
-  perf ? measure(name, fn) : fn;
-const wasmCellStyleCatalog = timed('cellStyleCatalog', rawCellStyleCatalog);
-const wasmChangeDecimals = timed('changeDecimals', rawChangeDecimals);
-const wasmProtectionHash = timed('protectionHash', rawProtectionHash);
-const wasmFormatNumber = timed('formatNumber', rawFormatNumber);
-const wasmFormattedEntryDisplay = timed('formattedEntryDisplay', rawFormattedEntryDisplay);
-const wasmFunctionCatalog = timed('functionCatalog', rawFunctionCatalog);
-const wasmHomeNumberFormat = timed('homeNumberFormat', rawHomeNumberFormat);
-const wasmInsertChartCatalog = timed('insertChartCatalog', rawInsertChartCatalog);
-const wasmIsValidNumberFormat = timed('isValidNumberFormat', rawIsValidNumberFormat);
-const wasmNumberFormatPattern = timed('numberFormatPattern', rawNumberFormatPattern);
-const wasmShapeCatalog = timed('shapeCatalog', rawShapeCatalog);
-const wasmTableStyleCatalog = timed('tableStyleCatalog', rawTableStyleCatalog);
-const wasmThemeColors = timed('themeColors', rawThemeColors);
-const wasmTranslateFormula = timed('translateFormula', rawTranslateFormula);
-const wasmTransposeFormula = timed('transposeFormula', rawTransposeFormula);
 
 /** Whether a defined name is a hidden link anchor (`_Link1`), shown nowhere (LINK-ANCHOR-001). */
 export function isLinkName(name: string): boolean {

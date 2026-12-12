@@ -5,7 +5,6 @@ import { VitePWA } from 'vite-plugin-pwa';
 import { canvasRuntime } from '@usual-office/editor/vite';
 
 export default defineConfig({
-  define: { UOC_BOUNDARY_PERF: JSON.stringify(process.env['VITE_BOUNDARY_PERF'] === '1') },
   plugins: [
     react(),
     // The canvas frame runtime, built into one script (CANVAS-EDIT-001).
@@ -65,10 +64,10 @@ export default defineConfig({
     rolldownOptions: {
       // Harness pages: parts of the canvas editor on their own, for the browser tests
       // (canvas/runtime/harness.ts, canvas/io/harness/main.tsx), two editors on one page
-      // (harness/twoEditors.tsx), an embedded editor (harness/embed.tsx), one with a keymap
-      // (harness/keymap.tsx), two framed editors on the page's backend
-      // (packages/embed/src/harness/frames.ts), one with a presence
-      // channel, the read-only viewers (harness/viewers.tsx) and examples/custom-extension.
+      // (harness/src/twoEditors.tsx), an embedded editor (harness/src/embed.tsx), one with a keymap
+      // (harness/src/keymap.tsx), two framed editors on the page's backend
+      // (harness/src/frames.ts), one with a presence
+      // channel, the read-only viewers (harness/src/viewers.tsx) and examples/custom-extension.
       input: {
         main: 'index.html',
         'canvas-runtime': 'harness/canvas-runtime.html',

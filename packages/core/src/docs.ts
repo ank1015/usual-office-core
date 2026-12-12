@@ -132,14 +132,6 @@ export type {
   TableCondition,
   VerticalAlign,
 } from '../wasm-docs/usual_wasm_docs.js';
-// Vite folds this branch away in ordinary builds, including the timing wrappers.
-declare const UOC_BOUNDARY_PERF: boolean;
-const perf = typeof UOC_BOUNDARY_PERF !== 'undefined' && UOC_BOUNDARY_PERF;
-import { instrument, measure } from './boundaryPerf.ts';
-if (perf) instrument(WasmDocument);
-const createDocument = perf ? measure('new', () => new WasmDocument(), true) : undefined;
-const importSnapshot = perf ? measure('snapshotFromDocx', ioSnapshotFromDocx) : ioSnapshotFromDocx;
-const importDocx = perf ? measure('docFromDocx', ioDocFromDocx) : ioDocFromDocx;
 
 /** The paragraph-only editor and scripts skip table and TOC blocks. */
 export function bodyParagraphs(blocks: readonly (DocBlock | Paragraph)[]): Paragraph[] {
@@ -150,15 +142,6 @@ export function bodyParagraphs(blocks: readonly (DocBlock | Paragraph)[]): Parag
     return [paragraph];
   });
 }
-
-/**
- * Packed binary checkpoint snapshot of a document and the bytes of the assets it names:
- * a worker can export `.docx` directly via `@usual-office/core/io` without loading `usual-wasm`.
- */
-export type WorkerSnapshot = {
-  checkpoint: Uint8Array<ArrayBuffer> | string;
-  assets: [asset: string, bytes: Uint8Array][];
-};
 
 let cachedDocTableStyles: DocTableStyle[] | undefined;
 
@@ -184,7 +167,7 @@ export class Document implements EngineHandle<Op, Doc> {
     }
   }
   static create(options: OpenOptions = {}) {
-    return new Document(createDocument ? createDocument() : new WasmDocument(), options);
+    return new Document(new WasmDocument(), options);
   }
   /** The document a native file holds; the bytes of the assets it names come from `assets`. */
   static fromJson(json: string, options: OpenOptions = {}) {
@@ -246,13 +229,11 @@ export class Document implements EngineHandle<Op, Doc> {
     this.#docRev += 1;
     return changes.reverse;
   }
-  /** A shared, read-only projection of the current document for editor consumers. */
+  /** The document and its comments, kept as it changes: once asked for, each `apply` patches it
+   * from the changes the engine reports in the same call, so unchanged blocks keep their objects
+   * (what an editor redraws by). A reader that wants one snapshot uses `view()`. */
   editorView(): EditorView {
     return (this.#editor ??= parseJson<EditorView>(call(() => this.#inner.editorView())));
-  }
-  /** Starts tracking the editor view after replaying changes. */
-  openEditorView(_checkpoint?: string): EditorView {
-    return this.editorView();
   }
   view(): Doc {
     return parseJson<Doc>(call(() => this.#inner.view()));
@@ -377,9 +358,9 @@ export function snapshotFromDocx(
   bytes: Uint8Array,
   assets?: AssetStore,
 ): { content: string; leftOut: DocxLeftOut } {
-  return importSnapshot(bytes, assets);
+  return ioSnapshotFromDocx(bytes, assets);
 }
 /** A `.docx` file's document model; the pictures' bytes go to `assets`. */
 export function docFromDocx(bytes: Uint8Array, assets?: AssetStore): DocxRead {
-  return importDocx(bytes, assets);
+  return ioDocFromDocx(bytes, assets);
 }

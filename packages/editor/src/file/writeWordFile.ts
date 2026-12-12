@@ -1,5 +1,11 @@
-import type { WorkerSnapshot } from '@usual-office/core/docs';
 import type { WordExport } from './export.worker.ts';
+
+/** A document for the export worker: its packed binary checkpoint (or JSON) and the bytes of the
+ * assets it names, so the worker writes `.docx` with `@usual-office/core/io` alone. */
+export type WorkerSnapshot = {
+  checkpoint: Uint8Array<ArrayBuffer> | string;
+  assets: [asset: string, bytes: Uint8Array][];
+};
 
 export async function writeWordFile(snapshot: WorkerSnapshot, title: string) {
   const worker = new Worker(new URL('./export.worker.ts', import.meta.url), { type: 'module' });

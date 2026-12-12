@@ -265,7 +265,7 @@ impl EditorView {
             self.comments = comments.to_vec();
         }
         // Checks and browser tests run the debug engine: each patched view must be the full one.
-        #[cfg(all(debug_assertions, not(feature = "boundary-perf")))]
+        #[cfg(debug_assertions)]
         assert!(
             *self == Self::read(document),
             "the patched editor view differs from the resolved view"

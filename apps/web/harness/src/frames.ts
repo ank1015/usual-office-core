@@ -5,8 +5,7 @@
 import type { RemoteBackend } from '@usual-office/core/backend';
 import { memoryBackend } from '@usual-office/session/memory';
 
-import { frame } from '../frame.ts';
-import type { EmbedEditor } from '../options.ts';
+import { frame, type EmbedEditor } from '@usual-office/embed';
 
 const assetsUrl = new URLSearchParams(location.search).get('assets') ?? undefined;
 const status = document.getElementById('status');

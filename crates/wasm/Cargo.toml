@@ -16,7 +16,6 @@ docs = ["dep:usual-docs"]
 sheets = ["dep:usual-sheets"]
 canvas = ["dep:usual-canvas"]
 slides = ["dep:usual-slides"]
-boundary-perf = []
 
 [dependencies]
 usual-base = { path = "../base", features = ["tsify"] }

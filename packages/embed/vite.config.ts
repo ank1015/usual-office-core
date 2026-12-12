@@ -24,7 +24,6 @@ const rootAsHost = {
 
 export default defineConfig({
   base: './',
-  define: { UOC_BOUNDARY_PERF: 'false' },
   plugins: [react(), canvasRuntime()],
   css: { postcss: { plugins: [rootAsHost] } },
   experimental: {

@@ -345,7 +345,7 @@ function writeContent(
   now: number,
 ): void {
   const owner = contentKey(book, content.of);
-  const delta = deltaOf(content.checkpoint ?? ('packed' in content ? content.packed : undefined));
+  const delta = deltaOf(content.checkpoint);
   tx.objectStore(CHECKPOINTS).put({
     id: owner,
     book,

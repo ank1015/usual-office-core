@@ -1,5 +1,5 @@
 // Keyboard shortcuts are commands a host can rebind (docs/vision.md, layer 4): the harness
-// (harness/keymap.tsx) gives `WorkbookEditor` a `keymap` and an extension with keys and ribbon
+// (apps/web/harness/src/keymap.tsx) gives `WorkbookEditor` a `keymap` and an extension with keys and ribbon
 // groups, which a canvas's menubar shows.
 import { expect, type Page, test } from '@playwright/test';
 

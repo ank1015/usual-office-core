@@ -13,7 +13,7 @@ const CLOCK = { unixMs: 1_700_000_000_000, utcOffsetMinutes: 0 };
 
 const BOOK_JSON = JSON.stringify({
   id: 'w-p3-1',
-  name: 'Phase 3 Book',
+  name: 'Boundary Book',
   timezone: 'UTC',
   tabs: [
     { id: 'd1', kind: 'document', name: 'Spec' },
@@ -31,7 +31,7 @@ function fakeMeasure(text: string, font: Font): Measured {
   return { clusters, ascent: font.size * 0.8, descent: font.size * 0.2 };
 }
 
-describe('Phase 3 Step 1 — WorkbookRuntime & Multi-Engine Boundary', () => {
+describe('WorkbookRuntime and the boundary of several engines', () => {
   test('applyChangeJson embeds non-double-escaped reverse, supports noReverse, and batches replay', () => {
     using rt = WorkbookRuntime.fromBookJson(BOOK_JSON);
     rt.mountNew('document', 'd1');
@@ -126,7 +126,7 @@ describe('Phase 3 Step 1 — WorkbookRuntime & Multi-Engine Boundary', () => {
   });
 });
 
-describe('Phase 3 Step 1 — Slides Boundary Overhaul', () => {
+describe('The slides boundary', () => {
   test('surgical reverse size, persistent text::Cache + clearMeasureCache, nextId, cached summary/sections', () => {
     using deck = Deck.create('widescreen');
     const summary1 = deck.summary();
@@ -207,7 +207,7 @@ describe('Phase 3 Step 1 — Slides Boundary Overhaul', () => {
   });
 });
 
-describe('Phase 3 Step 1 — Sheets Boundary Overhaul', () => {
+describe('The sheets boundary', () => {
   test('applySetCellSummarized, conditionalFormats.shown, SheetInfo flags, formatNumber WeakMap cache', () => {
     using wb = Sheets.create();
 
@@ -273,7 +273,7 @@ describe('Phase 3 Step 1 — Sheets Boundary Overhaul', () => {
   });
 });
 
-describe('Phase 3 Step 1 — Canvas, Docs, Shared Assets & Standalone I/O', () => {
+describe('Canvas, docs, shared assets and I/O on its own', () => {
   test('Canvas narrow FrameHtml EditorDelta omits untouched components/links/anchors and exposes loadingAssets', () => {
     using canvas = Canvas.create();
     const cx = { author: AUTHOR, at: CLOCK.unixMs };
@@ -338,7 +338,7 @@ describe('Phase 3 Step 1 — Canvas, Docs, Shared Assets & Standalone I/O', () =
 
   test('Docs cached docTableStyles/docStyles, binary workerSnapshot, page asset eviction, standalone wasm-io', () => {
     using doc = Document.create();
-    doc.openEditorView();
+    doc.editorView();
     const ts1 = doc.docTableStyles();
     const ts2 = doc.docTableStyles();
     expect(ts2).toBe(ts1); // Cached at module level!
@@ -355,7 +355,7 @@ describe('Phase 3 Step 1 — Canvas, Docs, Shared Assets & Standalone I/O', () =
     const snap = doc.workerSnapshot();
     expect(snap.checkpoint).toBeInstanceOf(Uint8Array);
     expect(snap.checkpoint.slice(0, 4)).toEqual(new Uint8Array([0x55, 0x4f, 0x43, 0x4b]));
-    const docxBytes = docToDocx(snap.checkpoint, snap.assets, 'Phase3');
+    const docxBytes = docToDocx(snap.checkpoint, snap.assets, 'Boundary');
     expect(docxBytes[0]).toBe(0x50);
     expect(docxBytes[1]).toBe(0x4b);
 

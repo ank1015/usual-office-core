@@ -31,7 +31,7 @@ async function harness(page: Page, kind: Kind) {
 }
 
 type Selected = { kind: string; tab: string } & Record<string, unknown>;
-/** What the harness (packages/editor/src/harness/presence.tsx) puts on its window. */
+/** What the harness (apps/web/harness/src/presence.tsx) puts on its window. */
 type Harness = {
   published: Record<string, unknown>[];
   setPeers: (peers: unknown[]) => void;

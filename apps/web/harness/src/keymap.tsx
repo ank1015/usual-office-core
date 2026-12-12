@@ -11,9 +11,9 @@ import {
   type KeyBinding,
   WorkbookEditor,
   type WorkbookEditorHandle,
-} from '../index.ts';
-import '../fonts.css';
-import '../styles.css';
+} from '@usual-office/editor';
+import '@usual-office/editor/fonts.css';
+import '@usual-office/editor/style.css';
 import { Opened } from './session.tsx';
 
 const params = new URLSearchParams(window.location.search);

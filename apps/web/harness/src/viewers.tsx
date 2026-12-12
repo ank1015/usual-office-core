@@ -10,8 +10,8 @@ import { createRoot } from 'react-dom/client';
 
 import type { Session } from '@usual-office/session';
 
-import { CanvasView } from '../canvas.tsx';
-import { DocumentView } from '../docs.tsx';
+import { CanvasView } from '@usual-office/editor/canvas';
+import { DocumentView } from '@usual-office/editor/docs';
 import {
   defineExtension,
   fontFiles,
@@ -19,12 +19,11 @@ import {
   WorkbookEditor,
   type Address,
   type EditorServices,
-} from '../index.ts';
-import { SheetView } from '../sheets.tsx';
-import { SlideShow, SlidesView } from '../slides.tsx';
-import '../fonts.css';
-import '../styles.css';
-import { canvasKind, tabFiles, type TabFile as FileRecord } from '../workbook/files.ts';
+} from '@usual-office/editor';
+import { SheetView } from '@usual-office/editor/sheets';
+import { SlideShow, SlidesView } from '@usual-office/editor/slides';
+import '@usual-office/editor/fonts.css';
+import '@usual-office/editor/style.css';
 import { useOpened } from './session.tsx';
 
 const params = new URLSearchParams(window.location.search);
@@ -33,14 +32,16 @@ const tabs = params.getAll('tab');
 const number = (name: string) => (params.has(name) ? Number(params.get(name)) : undefined);
 const shown = { page: number('page'), scale: number('scale'), width: number('width') };
 
-function kindOf(file: FileRecord) {
-  if (file.sheet) return 'Sheet';
-  if (canvasKind(file.kind)) return 'Canvas';
+type Tab = Session['workbook']['book']['value']['tabs'][number];
+
+function kindOf(file: Tab) {
+  if (file.kind === 'sheet') return 'Sheet';
+  if (file.kind === 'canvas' || file.kind === 'html') return 'Canvas';
   if (file.kind === 'slides') return 'Presentation';
   return 'Document';
 }
 
-function Viewer({ session, file }: { session: Session; file: FileRecord }) {
+function Viewer({ session, file }: { session: Session; file: Tab }) {
   const kind = kindOf(file);
   const props = { session, tab: file.id, scale: shown.scale, width: shown.width };
   return (
@@ -110,7 +111,7 @@ function Viewers() {
   // One session for every viewer and the editor: they show the same copy.
   const session = useOpened(book);
   if (!session) return null;
-  const files = tabFiles(session);
+  const files = session.workbook.book.value.tabs;
   return (
     <>
       {tabs.map((tab) => {

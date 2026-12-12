@@ -12,7 +12,7 @@ import { cachedDefinedNames, formulaTables, refContext } from './sheet/formula/f
 import { withConditionalNumber } from './sheet/ribbon/CellDecorations.tsx';
 import { coalesceSlidesUndoOps } from './slides/slidesBook.ts';
 
-describe('Phase 3 Step 2 — Boundary & Worker Optimizations', () => {
+describe('The caches the editor keeps over the boundary, and its workers', () => {
   let hide: (() => void) | undefined;
   afterEach(() => {
     revokeImageUrls();

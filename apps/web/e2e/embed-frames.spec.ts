@@ -1,7 +1,7 @@
 // `UsualOffice.frame` with the page's own backend (`storage: { remote }`, contracts/embed.md):
 // the page keeps a `memoryBackend()`, and two editors in frames of another origin open one
 // workbook in it, each through a port to the page. What one types the other follows, and the
-// page's backend has both people's changes (packages/embed/src/harness/frames.ts, whose
+// page's backend has both people's changes (apps/web/harness/src/frames.ts, whose
 // `framed` the test reads).
 import { expect, test } from '@playwright/test';
 

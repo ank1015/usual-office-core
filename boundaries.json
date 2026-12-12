@@ -94,8 +94,8 @@
           "hashchange"
         ],
         "imports": ["apps/", "@usual-office/session/indexeddb"],
-        "except": ["harness", "canvas/io/harness", "services"],
-        "because": "the editor edits the Session its host gives it, over whatever backend the host chose, keeps the person's preferences in the store its host gives, and knows nothing of the page or app around it: neither its address nor its history (decisions 0046, 0047); its browser tests' pages (harness folders) open the app's database and own their page, and src/services holds the stores a host may choose to give"
+        "except": ["canvas/io/harness", "services"],
+        "because": "the editor edits the Session its host gives it, over whatever backend the host chose, keeps the person's preferences in the store its host gives, and knows nothing of the page or app around it: neither its address nor its history (decisions 0046, 0047); the canvas's own test page (canvas/io/harness) owns its page, and src/services holds the stores a host may choose to give"
       }
     },
     "@usual-office/session": {
@@ -103,7 +103,12 @@
       "external": []
     },
     "@usual-office/web": {
-      "workspace": ["@usual-office/core", "@usual-office/editor", "@usual-office/session"],
+      "workspace": [
+        "@usual-office/core",
+        "@usual-office/editor",
+        "@usual-office/embed",
+        "@usual-office/session"
+      ],
       "external": [
         "react",
         "react-dom",

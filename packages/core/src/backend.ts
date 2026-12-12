@@ -192,8 +192,6 @@ export type SnapshotContent = Omit<Content, 'json'> & {
   json?: string;
   /** Chunked binary checkpoint (`CheckpointDelta`) or packed UOCK `0x01` blob. */
   checkpoint?: Uint8Array | CheckpointDelta;
-  /** Alias for a packed UOCK `0x01` binary checkpoint blob (as `WorkbookRuntime` packs it). */
-  packed?: Uint8Array;
 };
 
 /** A workbook as a log elsewhere keeps it: its latest `revision`, the book at `bookRevision`,

@@ -28,3 +28,4 @@
 - [0046 · The editor edits a session](0046-the-editor-edits-a-session.md)
 - [0047 · Hosts inject; the core keeps no globals](0047-hosts-inject-the-core-keeps-no-globals.md)
 - [0048 · The API the vision named](0048-the-api-the-vision-named.md)
+- [0049 · Old code removed](0049-old-code-removed.md)

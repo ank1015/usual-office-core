@@ -11,14 +11,9 @@ import {
   type ChunkSource,
 } from './checkpoint.ts';
 import { opsToJsonWithBinaries, packBinaries, parseJson, toJson } from './json.ts';
-import { instrument } from './boundaryPerf.ts';
 export { CoreError } from './errors.ts';
 import { Canvas as WasmCanvas } from '../wasm-canvas/usual_wasm_canvas.js';
 
-// The opt-in boundary profiler (`boundaryPerf.ts`): Vite folds this away in ordinary builds.
-declare const UOC_BOUNDARY_PERF: boolean;
-const perf = typeof UOC_BOUNDARY_PERF !== 'undefined' && UOC_BOUNDARY_PERF;
-if (perf) instrument(WasmCanvas);
 import type {
   CanvasRenderOptions,
   CanvasAncestor as Ancestor,

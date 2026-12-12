@@ -26,6 +26,7 @@
     "packages/*/e2e",
     "apps/*/src",
     "apps/*/e2e",
+    "apps/*/harness/src",
     "spec/acceptance",
     "examples/*/*.ts",
     "examples/*/src",

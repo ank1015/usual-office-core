@@ -89,18 +89,6 @@ export type BookAuthor = Author;
 export type BookTime = Time;
 "#;
 
-macro_rules! timed {
-    ($expression:expr) => {{
-        #[cfg(feature = "boundary-perf")]
-        {
-            measure(|| $expression)
-        }
-        #[cfg(not(feature = "boundary-perf"))]
-        {
-            $expression
-        }
-    }};
-}
 #[cfg(feature = "docs")]
 #[wasm_bindgen]
 #[derive(Default, Debug)]
@@ -125,7 +113,7 @@ impl Document {
     /// was given are its own too (CHANGE-ASSET-001).
     #[wasm_bindgen(js_name = fromJson)]
     pub fn from_json(json: &str) -> Result<Document, JsError> {
-        let inner = timed!(usual_docs::Document::from_json(json)).map_err(error)?;
+        let inner = usual_docs::Document::from_json(json).map_err(error)?;
         Ok(Self {
             inner,
             editor: None,
@@ -156,9 +144,9 @@ impl Document {
     #[wasm_bindgen(js_name = toJson)]
     pub fn to_json(&self, with_assets: Option<bool>) -> String {
         if with_assets == Some(true) {
-            timed!(self.inner.to_json_with_assets())
+            self.inner.to_json_with_assets()
         } else {
-            timed!(self.inner.to_json())
+            self.inner.to_json()
         }
     }
 
@@ -432,25 +420,10 @@ pub(crate) fn json_error(e: serde_json::Error) -> JsError {
 
 /// Deserializes a JSON string from JavaScript using the single `serde_json` path shared with files.
 fn from_json<T: serde::de::DeserializeOwned>(json: &str) -> Result<T, JsError> {
-    timed!(serde_json::from_str(json)).map_err(json_error)
+    serde_json::from_str(json).map_err(json_error)
 }
 
 /// Serializes a value to JSON using the single `serde_json` path shared with files.
 fn to_json_str<T: serde::Serialize>(value: &T) -> Result<String, JsError> {
-    timed!(serde_json::to_string(value)).map_err(|e| wire_code("invalid_value", &e.to_string()))
-}
-
-#[cfg(feature = "boundary-perf")]
-fn measure<T>(f: impl FnOnce() -> T) -> T {
-    #[wasm_bindgen]
-    extern "C" {
-        #[wasm_bindgen(js_namespace = performance)]
-        fn now() -> f64;
-        #[wasm_bindgen(js_name = boundarySerde)]
-        fn record(ms: f64);
-    }
-    let start = now();
-    let result = f();
-    record(now() - start);
-    result
+    serde_json::to_string(value).map_err(|e| wire_code("invalid_value", &e.to_string()))
 }
