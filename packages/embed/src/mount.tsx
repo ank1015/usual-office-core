@@ -102,6 +102,7 @@ export function mount(element: HTMLElement, options: EmbedOptions = {}): EmbedEd
       for (const stop of stops) stop();
       stopRoot();
     };
+    await tabShown(shown, () => destroyed);
     return { book: opened.book, tab: opened.tab || shown.address().id || '' };
   })();
 
@@ -131,6 +132,30 @@ export function mount(element: HTMLElement, options: EmbedOptions = {}): EmbedEd
       element.classList.remove('uo-embed');
     },
   };
+}
+
+/** The longest `ready` waits for the tab's editor before it settles anyway. */
+const SHOWN_WITHIN = 10_000;
+
+/**
+ * Settles once the tab's own editor is shown: the editor's commands (its ribbon's and its
+ * kind's shortcuts, not only the extensions') are there, so `run` works as soon as `ready` does.
+ * The tab's editor loads after `WorkbookEditor` gives its handle.
+ */
+function tabShown(handle: WorkbookEditorHandle, gone: () => boolean): Promise<void> {
+  const started = performance.now();
+  return new Promise((resolve) => {
+    const look = () => {
+      if (
+        gone() ||
+        performance.now() - started > SHOWN_WITHIN ||
+        handle.commands.list().some((command) => command.extension === undefined)
+      )
+        resolve();
+      else setTimeout(look, 16);
+    };
+    look();
+  });
 }
 
 /** `file` as a `File` with a name the importer reads its kind from. */

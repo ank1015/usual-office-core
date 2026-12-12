@@ -1,6 +1,7 @@
 // Serves examples/embed-script as a site would: the embed's built files under
-// /vendor/usual-office/ (packages/embed/dist), the example's pages, and Word files to open under
-// /files/ (the engine's fixtures). Every page has a strict Content Security Policy: no inline
+// /vendor/usual-office/ (packages/embed/dist), the example's pages, and files to open: Word
+// files under /files/ (the document engine's fixtures), a presentation under /fixtures/ (the
+// spec's), and the example's own spreadsheet under /samples/. Every page has a strict Content Security Policy: no inline
 // scripts or styles, wasm allowed, everything from the site itself. Requests from another origin
 // may load the embed's files (CORS), as a frame from a second origin does.
 //
@@ -17,6 +18,7 @@ const port = Number(process.argv[2] ?? 4273);
 const PLACES: [prefix: string, folder: string][] = [
   ['/vendor/usual-office/', join(root, 'packages/embed/dist')],
   ['/files/', join(root, 'crates/docs/tests/fixtures')],
+  ['/fixtures/', join(root, 'spec/acceptance/fixtures')],
   ['/', join(root, 'examples/embed-script')],
 ];
 
@@ -31,6 +33,8 @@ const TYPES: Record<string, string> = {
   '.json': 'application/json',
   '.png': 'image/png',
   '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
 };
 
 /**

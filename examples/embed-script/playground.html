@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Usual Office embed: playground</title>
+    <link rel="stylesheet" href="./demos.css" />
+    <script type="module" src="/vendor/usual-office/embed.js"></script>
+    <script type="module" src="./playground.js"></script>
+  </head>
+  <body class="playground">
+    <form class="controls" id="controls">
+      <h1>Playground</h1>
+      <p class="lead">Choose, then Open. <a href="./demos.html">All demos</a></p>
+
+      <fieldset>
+        <legend>The way in</legend>
+        <label
+          ><input type="radio" name="way" value="mount" checked />
+          <code>UsualOffice.mount</code></label
+        >
+        <label
+          ><input type="radio" name="way" value="element" />
+          <code>&lt;usual-office-workbook&gt;</code></label
+        >
+        <label
+          ><input type="radio" name="way" value="frame" /> <code>UsualOffice.frame</code></label
+        >
+      </fieldset>
+
+      <fieldset>
+        <legend><code>file</code></legend>
+        <label class="stack">
+          <select name="file">
+            <option value="/files/1-resume.docx">A résumé (.docx)</option>
+            <option value="/files/4-invoice.docx">An invoice (.docx)</option>
+            <option value="/files/5-newsletter.docx">A newsletter (.docx)</option>
+            <option value="/samples/budget.xlsx">A budget (.xlsx)</option>
+            <option value="/fixtures/slides-30-objects.pptx">A presentation (.pptx)</option>
+            <option value="">Nothing: a blank document</option>
+          </select>
+        </label>
+        <label class="stack">
+          <input type="file" name="upload" accept=".docx,.xlsx,.pptx,.uoffice" />
+        </label>
+        <p class="hint">A file you pick is given as a <code>Blob</code>, in place of the URL.</p>
+      </fieldset>
+
+      <fieldset>
+        <legend><code>mode</code></legend>
+        <label class="stack">
+          <select name="mode">
+            <option value="edit">edit: every mode</option>
+            <option value="suggest">suggest: tracked changes</option>
+            <option value="comment">comment: read-only, with comments</option>
+            <option value="view">view: changes nothing</option>
+          </select>
+        </label>
+      </fieldset>
+
+      <fieldset>
+        <legend><code>chrome</code></legend>
+        <label class="stack">
+          ribbon
+          <select name="ribbon">
+            <option value="full">full</option>
+            <option value="collapsed">collapsed</option>
+            <option value="none">none</option>
+          </select>
+        </label>
+        <label><input type="checkbox" name="header" checked /> header</label>
+        <label><input type="checkbox" name="tabBar" checked /> tabBar</label>
+        <label><input type="checkbox" name="fileMenu" checked /> fileMenu</label>
+        <label><input type="checkbox" name="statusBar" checked /> statusBar</label>
+      </fieldset>
+
+      <fieldset>
+        <legend><code>author</code></legend>
+        <label class="stack">name <input type="text" name="author" value="Ada Lovelace" /></label>
+      </fieldset>
+
+      <fieldset>
+        <legend>Look: <code>--uo-theme-accent</code></legend>
+        <label
+          ><input type="checkbox" name="themed" /> Set it to
+          <input type="color" name="accent" value="#7a3cc2"
+        /></label>
+        <p class="hint">A CSS variable on the element around the editor; no option needed.</p>
+      </fieldset>
+
+      <button type="submit" class="primary open">Open</button>
+    </form>
+
+    <div class="work">
+      <div class="stage" id="stage"></div>
+      <div class="below">
+        <section>
+          <h2>The handle <output id="status">Not open</output></h2>
+          <div class="handle">
+            <button type="button" data-export="docx" disabled>export('docx')</button>
+            <button type="button" data-export="xlsx" disabled>export('xlsx')</button>
+            <button type="button" data-export="uoffice" disabled>export('uoffice')</button>
+            <button type="button" id="selection" disabled>selection()</button>
+            <button type="button" id="focus" disabled>focus()</button>
+          </div>
+          <div class="handle">
+            <select id="commands" disabled>
+              <option>commands()</option>
+            </select>
+            <button type="button" id="run" disabled>run(command)</button>
+            <output id="ran"></output>
+          </div>
+          <h2>The code for this</h2>
+          <pre class="code" id="code"></pre>
+        </section>
+        <section>
+          <h2>
+            Events <span class="spacer"></span>
+            <button type="button" id="clear">Clear</button>
+          </h2>
+          <ol class="log" id="log"></ol>
+        </section>
+      </div>
+    </div>
+  </body>
+</html>

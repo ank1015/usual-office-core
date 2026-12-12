@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Usual Office embed: your own buttons, and an extension</title>
+    <link rel="stylesheet" href="./demos.css" />
+    <script type="module" src="/vendor/usual-office/embed.js"></script>
+    <script type="module" src="./extension.js"></script>
+  </head>
+  <body class="demo">
+    <div class="bar">
+      <span class="title">The page's own toolbar</span>
+      <button type="button" data-run="home.bold"><b>B</b></button>
+      <button type="button" data-run="home.italic"><i>I</i></button>
+      <button type="button" data-run="home.underline"><u>U</u></button>
+      <span class="sep"></span>
+      <button type="button" data-run="acme.snippets.signature">Sign it</button>
+      <button type="button" data-run="acme.snippets.today">Today's date</button>
+      <span class="sep"></span>
+      <button type="button" id="word">Save as .docx</button>
+      <span class="spacer"></span>
+      <output id="status">Opening…</output>
+      <a href="./demos.html">All demos</a>
+    </div>
+    <div class="side">
+      <div class="single" id="app"></div>
+      <aside>
+        <h2>What this page adds</h2>
+        <p>
+          The extension <code>acme.snippets</code> adds a <b>Snippets</b> group to the Insert tab,
+          an <b>Acme</b> tab of its own, a <b>Sign it</b> item in the text's right-click menu, and
+          the shortcut <code>Mod+Alt+S</code>. The page's <code>keymap</code> moves Bold to
+          <code>Mod+Shift+B</code>, so <code>Mod+B</code> no longer bolds.
+        </p>
+        <h2>The selection, as the extension hears it</h2>
+        <pre id="selected">Nothing yet</pre>
+        <h2>Changes, as the page hears them</h2>
+        <pre id="changes">None yet</pre>
+        <h2>Commands now</h2>
+        <pre id="commands"></pre>
+      </aside>
+    </div>
+  </body>
+</html>

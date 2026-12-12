@@ -67,7 +67,7 @@ Every call is asynchronous, so the same code drives an editor in the page or in 
 
 ```ts
 type EmbedEditor = {
-  ready: Promise<{ book: string; tab: string }>; // or rejects with why it could not open
+  ready: Promise<{ book: string; tab: string }>; // once its tab is shown and its commands run; or rejects with why it could not open
   export(format: 'uoffice' | 'docx' | 'xlsx'): Promise<Blob>;
   run(command: string): Promise<boolean>; // whether there was a command to run
   commands(): Promise<CommandInfo[]>;

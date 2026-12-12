@@ -61,7 +61,8 @@ export type ExportFormat = 'uoffice' | 'docx' | 'xlsx';
 
 /** An embedded editor. Every call is asynchronous, so the same code drives one in an iframe. */
 export type EmbedEditor = {
-  /** Settles once the workbook is open: where it is, or why it could not open. */
+  /** Settles once the workbook is open and its tab shown, so its commands run: where it is,
+   * or why it could not open. */
   readonly ready: Promise<Opened>;
   /** The workbook as a file, as last saved. */
   export(format: ExportFormat): Promise<Blob>;
