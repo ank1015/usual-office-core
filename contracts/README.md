@@ -12,10 +12,10 @@ Their `$ref`s between files are relative, so the folder is read as a whole.
 | `book.schema.json`                                   | The workbook's structure (the book) and its operations (`$defs/BookOp`)                       | By hand             |
 | `uoffice.schema.json`                                | The `.uoffice` workbook file; each tab's content refers to `files/`                           | By hand             |
 | `checkpoint.md`                                      | The binary checkpoint format (`UOCK`), byte by byte, and each engine's chunks                 | By hand             |
-| `backend.md`                                         | The backend protocol: a workbook's log, commits and their answers, assets by SHA-256          | By hand             |
-| `presence.schema.json`                               | The presence state a copy publishes through the host's `PresenceChannel`                      | By hand             |
-| `extensions.md`                                      | The extension API, the built-ins a host may replace, chrome, modes and the `--uo-*` variables | By hand             |
-| `embed.md`                                           | The embed's options and handle, the element, the frame's messages and the files it serves     | By hand             |
+| `backend.md`                                         | The backend protocol: a workbook's log, commits and their answers, assets by SHA-256          | By hand, tested     |
+| `presence.schema.json`                               | The presence state a copy publishes through the host's `PresenceChannel`                      | By hand, tested     |
+| `extensions.md`                                      | The extension API, the built-ins a host may replace, chrome, modes and the `--uo-*` variables | By hand, tested     |
+| `embed.md`                                           | The embed's options and handle, the element, the frame's messages and the files it serves     | By hand, tested     |
 
 ## Generated from Rust
 
@@ -46,6 +46,17 @@ each engine's `src/checkpoint.rs`. `backend.md`, `presence.schema.json`, `extens
 `embed.md` describe TypeScript interfaces: change them with the code they name
 (`packages/core/src/backend.ts`, `packages/editor/src/selection.ts` and `presence/`,
 `packages/editor/src/extensions/extension.ts` and `ui/tokens.css`, `packages/embed/src/`).
+
+The tests in `test/` fail when one of these four and its code drift apart. They read the code
+with the TypeScript compiler (`typescript/unstable/sync`), and each doc's tables, code spans and
+code blocks. Each interface, member, option, attribute, message and variable a doc names must be
+in the code, and each one the code has must be in the doc (`openWorkbook`'s options, which
+`backend.md` names only in part, are checked one way). A member marked `?` in `backend.md`
+must be optional in the code. `presence.schema.json` is compared with the editor's
+`PresenceState` and `Selected`, property by property and both ways, and what an editor publishes
+and reads is checked against it. A failure names the member and the side it is missing from.
+`pnpm check` runs them with the other TypeScript tests; `pnpm vitest run contracts/test` runs
+them alone.
 
 ## Versions
 

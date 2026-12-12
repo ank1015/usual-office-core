@@ -3,10 +3,19 @@
 // selected there. Each editor keeps its own (`peersOf`), and each kind of tab draws the peers on
 // the tab it shows; nothing of it is the document's, its selection or its undo.
 
+import type { Author } from '@usual-office/core/book';
 import { useMemo, useSyncExternalStore } from 'react';
 
 import { type EditorInstance, instanceOf, useEditorInstance } from '../host.tsx';
 import type { Selected, TextPlace } from '../selection.ts';
+
+/** What an editor publishes of itself (contracts/presence.schema.json): who it is, the tab it
+ * shows, and what is selected there. Members that are undefined are left out of the JSON. */
+export type PresenceState = {
+  author: Author;
+  tab: string | undefined;
+  selection: Selected | undefined;
+};
 
 /** Someone else in the workbook. */
 export type Peer = {

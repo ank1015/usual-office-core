@@ -22,8 +22,9 @@ export const crm = defineExtension({
 
 It is given to the editor as `<WorkbookEditor extensions={[crm]} />`, or as the embed's
 `extensions` option. A component shown inside the editor, such as a panel, reaches the editor's
-handle (`commands`, `address`, `selection`, `on`, `export`) with `useEditor()`. `defineExtension` checks that every ribbon item, menu item and panel names
-a command or panel the extension has, and that its keys name its own commands and real keys.
+handle (`commands`, `address`, `selection`, `on`, `export`, `focus`) with `useEditor()`.
+`defineExtension` checks that every ribbon item, menu item and panel names a command or panel the
+extension has, and that its keys name its own commands and real keys.
 
 | Member        | What it adds                                                                                                                                                                                                                                                                                                                                                                                              |
 | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -38,7 +39,7 @@ The context a command, panel or handler gets:
 
 | Member                                | What it is                                                                                                                                                           |
 | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `book`, `tab`, `kind`, `mode`         | The workbook's ID, the tab shown and its kind (`doc`, `sheet`, `canvas`, `slides`, `html`), and the editor's mode.                                                   |
+| `book`, `tab`, `kind`, `mode`         | The workbook's ID, the tab shown and its kind (`doc`, `sheet`, `canvas`, `slides`; an HTML tab is a `canvas`), and the editor's mode.                                |
 | `selection()`                         | What is selected now.                                                                                                                                                |
 | `commands`                            | `run(id)`, `list()`, `has(id)`: the ribbon's commands of the tab shown (`home.bold`), its keyboard shortcuts and every extension's, each listed with its keys now.   |
 | `openPanel(id)`, `closePanel()`       | One of the extensions' panels.                                                                                                                                       |
@@ -105,7 +106,7 @@ one with that name and nothing else in it removes the feature.
 | `usual-office.find`            | Find and replace.                                               |
 | `usual-office.version-history` | Version history and restoring a version.                        |
 | `usual-office.links`           | Links to other workbooks.                                       |
-| `usual-office.changes`         | Tracked changes in documents (suggesting).                      |
+| `usual-office.changes`         | Show Changes: who changed what, and when.                       |
 
 ## Chrome and modes
 

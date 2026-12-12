@@ -28,6 +28,7 @@
     "apps/*/e2e",
     "apps/*/harness/src",
     "spec/acceptance",
+    "contracts/test",
     "examples/*/*.ts",
     "examples/*/src",
     "apps/*/*.ts",

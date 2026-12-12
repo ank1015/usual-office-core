@@ -7,14 +7,19 @@
   "required": ["author"],
   "properties": {
     "author": {
+      "description": "The session's author, as in a change (`change.schema.json`).",
       "type": "object",
-      "required": ["id", "name"],
+      "required": ["id", "kind"],
       "properties": {
         "id": {
           "type": "string",
           "description": "The same for one person everywhere; their colour is chosen from it."
         },
-        "name": { "type": "string" }
+        "kind": { "enum": ["person", "agent"] },
+        "name": {
+          "type": "string",
+          "description": "Shown beside their marks. A reader shows `Someone` without it."
+        }
       }
     },
     "tab": { "type": "string", "description": "The tab shown. Absent when no tab is shown." },

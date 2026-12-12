@@ -6,7 +6,7 @@ import type { Session } from '@usual-office/session';
 
 import type { EditorInstance } from '../host.tsx';
 import { selectionOf } from '../selection.ts';
-import { parsePeers, peersOf, shownTabOf } from './presence.ts';
+import { parsePeers, peersOf, type PresenceState, shownTabOf } from './presence.ts';
 
 /** At most one presence sent in this many ms: a caret moved by a held key sends a few. */
 export const PRESENCE_INTERVAL = 50;
@@ -29,7 +29,7 @@ export function connectPresence(
     last = performance.now();
     const selected = selection.get();
     const tab = shown.get() ?? selected?.tab;
-    const state = {
+    const state: PresenceState = {
       author: self,
       tab,
       selection: selected?.tab === tab ? selected : undefined,
