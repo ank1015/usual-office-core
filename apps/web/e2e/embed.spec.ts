@@ -235,6 +235,8 @@ test('a host replaces the built-in comments with its own extension', async ({ pa
 });
 
 test('a host replaces Find, links, version history and Show Changes', async ({ page }) => {
+  // A document, a sheet and a presentation, each twice: about 27 s on CI's runners.
+  test.slow();
   // Wide enough that no ribbon group is folded into More options.
   await page.setViewportSize({ width: 2200, height: 900 });
   const REPLACE = '&replace=find,links,version-history,changes';

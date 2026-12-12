@@ -41,6 +41,8 @@ const painter = (editor: Locator) =>
   editor.getByRole('button', { name: 'Format Painter', exact: true });
 
 test('two sheet editors on one page do not interfere', async ({ page }) => {
+  // Two editors' grids: about 26 s on CI's runners, near the default 30 s.
+  test.slow();
   const { one, two } = await sideBySide(page, 'Sheet');
   await expect(grid(one)).toBeVisible();
   await expect(grid(two)).toBeVisible();
