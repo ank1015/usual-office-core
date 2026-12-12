@@ -53,13 +53,16 @@ export default defineConfig({
             }
           : devices['Desktop Safari'];
       // Firefox and WebKit open the editor more slowly than Chromium, the more so on CI's
-      // runners: a framed editor's first load there passes Playwright's default 5 s.
+      // runners: a framed editor's first load there passes Playwright's default 5 s, and a
+      // test of several kinds of tab its default 30 s.
       const expect = { timeout: 15_000 };
+      const timeout = 90_000;
       return [
         {
           name: `embed-${browser}`,
           testDir: 'packages/embed/e2e',
           expect,
+          timeout,
           use: { ...use, baseURL: `http://localhost:${embedPort}` },
         },
         {
@@ -67,6 +70,7 @@ export default defineConfig({
           testDir: 'apps/web/e2e',
           testMatch: 'embed*.spec.ts',
           expect,
+          timeout,
           use,
         },
       ];

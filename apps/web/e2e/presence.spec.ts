@@ -36,13 +36,16 @@ type Harness = {
   published: Record<string, unknown>[];
   setPeers: (peers: unknown[]) => void;
   selections: (Selected | null)[];
-  editorSelection: () => Selected | undefined;
+  /** Set once the editor gives its handle. */
+  editorSelection?: () => Selected | undefined;
 };
 
 /** What the editor says is selected, three ways: they agree. */
 async function selected(page: Page): Promise<Selected | undefined> {
   return page.evaluate(() => {
     const own = window as unknown as Harness;
+    // Before the editor gives its handle, nothing is selected yet.
+    if (!own.editorSelection) return undefined;
     const handle = JSON.stringify(own.editorSelection());
     const told = JSON.stringify(own.selections.at(-1) ?? undefined);
     const sent = own.published.at(-1);
