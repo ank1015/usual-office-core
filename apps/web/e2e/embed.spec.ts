@@ -1,6 +1,6 @@
 // An editor as a host embeds it (docs/vision.md, layer 4): `chrome` hides the parts a host
 // does without, and Google Fonts are asked for only when the host offers them.
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 
 /** A new workbook from the workspace: its ID. */
 async function newWorkbook(page: Page): Promise<string> {
@@ -12,7 +12,12 @@ async function newWorkbook(page: Page): Promise<string> {
   return decodeURIComponent(book);
 }
 
-/** A new workbook shown at a new tab of `kind`: its ID. */
+/**
+ * A new workbook shown at a new tab of `kind`: the harness's `book` and `tab` for it. The tab is
+ * named, not left for the harness to find as the last shown: the editor tells the backend which
+ * tab was last shown after it paints, which a slow browser may not have done before the test
+ * goes to the harness.
+ */
 async function newWorkbookAt(page: Page, kind: 'Sheet' | 'Presentation'): Promise<string> {
   const book = await newWorkbook(page);
   const previous = page.url();
@@ -20,10 +25,24 @@ async function newWorkbookAt(page: Page, kind: 'Sheet' | 'Presentation'): Promis
   await page.getByRole('menuitem', { name: `New ${kind}`, exact: true }).click();
   await expect.poll(() => page.url()).not.toBe(previous);
   await expect(page.getByRole('status')).toHaveText('Saved to this device');
-  return book;
+  const tab = /#\/book\/[^/]+\/([^/?]+)/.exec(page.url())?.[1];
+  if (!tab) throw new Error(`No tab in ${page.url()}`);
+  return `${book}&tab=${tab}`;
 }
 
 const document = (page: Page) => page.getByRole('textbox', { name: 'Document', exact: true });
+
+/**
+ * Right-clicks `target` until the editor's menu shows `item`. A right-click that comes before
+ * the editor listens for it (a slow browser, just after the page loads) gets the browser's own
+ * menu instead.
+ */
+async function openMenu(target: Locator, item: Locator) {
+  await expect(async () => {
+    await target.click({ button: 'right' });
+    await expect(item).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 30_000 });
+}
 
 test('chrome hides the header, ribbon, tab bar and status bar', async ({ page }) => {
   const book = await newWorkbook(page);
@@ -135,7 +154,10 @@ test('a host that lets people comment keeps the text and takes their comments', 
   await threads.getByRole('button', { name: 'Resolve thread' }).click();
   await expect(threads.getByRole('button', { name: 'Reopen' })).toBeVisible();
   // The right-click menu offers a comment and no change to the text.
-  await text.getByText('Kept words').click({ button: 'right' });
+  await openMenu(
+    text.getByText('Kept words'),
+    page.getByRole('menuitem', { name: 'New Comment', exact: true }),
+  );
   await expect(page.getByRole('menuitem', { name: 'New Comment', exact: true })).toBeEnabled();
   await expect(page.getByRole('menuitem', { name: 'Cut', exact: true })).toBeDisabled();
   await page.keyboard.press('Escape');
@@ -193,7 +215,10 @@ test('a host replaces the built-in comments with its own extension', async ({ pa
   // The host's are there in their place, on the ribbon and in the text's menu.
   await page.getByRole('button', { name: 'Comment in Host', exact: true }).click();
   await expect(calls).toContainText('comment doc');
-  await document(page).click({ button: 'right' });
+  await openMenu(
+    document(page),
+    page.getByRole('menuitem', { name: 'Comment in Host', exact: true }),
+  );
   await expect(page.getByRole('menuitem', { name: 'New Comment', exact: true })).toHaveCount(0);
   await page.getByRole('menuitem', { name: 'Comment in Host', exact: true }).click();
   await expect(calls).toHaveText(/comment doc\ncomment doc/);
@@ -202,7 +227,7 @@ test('a host replaces the built-in comments with its own extension', async ({ pa
   const sheet = await newWorkbookAt(page, 'Sheet');
   await page.goto(`/harness/embed.html?book=${sheet}&stub-comments`);
   const a1 = page.getByRole('gridcell', { name: 'A1', exact: true });
-  await a1.click({ button: 'right' });
+  await openMenu(a1, page.getByRole('menuitem', { name: 'Comment in Host', exact: true }));
   await expect(page.getByRole('menuitem', { name: 'New Comment', exact: true })).toHaveCount(0);
   await page.getByRole('menuitem', { name: 'Comment in Host', exact: true }).click();
   await expect(calls).toContainText('comment sheet');
@@ -236,8 +261,7 @@ test('a host replaces Find, links, version history and Show Changes', async ({ p
   await expect(button('Link')).toBeVisible();
   await tab('Review');
   await expect(button('Show Changes')).toBeVisible();
-  await document(page).click({ button: 'right' });
-  await expect(item('Link')).toBeVisible();
+  await openMenu(document(page), item('Link'));
   await page.keyboard.press('Escape');
 
   // Replaced: the ribbon's, the menu's and the keys' are gone.
@@ -251,8 +275,7 @@ test('a host replaces Find, links, version history and Show Changes', async ({ p
   await tab('Review');
   await expect(button('Word Count')).toBeVisible();
   await expect(button('Show Changes')).toHaveCount(0);
-  await document(page).click({ button: 'right' });
-  await expect(item('Paragraph Options…')).toBeVisible();
+  await openMenu(document(page), item('Paragraph Options…'));
   await expect(item('Link')).toHaveCount(0);
   await expect(item(/^Search/)).toHaveCount(0);
   await page.keyboard.press('Escape');
@@ -271,8 +294,7 @@ test('a host replaces Find, links, version history and Show Changes', async ({ p
   const sheet = await newWorkbookAt(page, 'Sheet');
   await page.goto(`/harness/embed.html?book=${sheet}`);
   const a1 = page.getByRole('gridcell', { name: 'A1', exact: true });
-  await a1.click({ button: 'right' });
-  await expect(item('Insert link')).toBeVisible();
+  await openMenu(a1, item('Insert link'));
   await expect(item('Show Changes')).toBeVisible();
   await page.keyboard.press('Escape');
   await a1.click();
@@ -304,8 +326,7 @@ test('a host replaces Find, links, version history and Show Changes', async ({ p
   await expect(item('Print')).toBeVisible();
   await expect(item('Version History')).toHaveCount(0);
   await page.keyboard.press('Escape');
-  await a1.click({ button: 'right' });
-  await expect(item('Copy Link')).toBeVisible();
+  await openMenu(a1, item('Copy Link'));
   await expect(item('Insert link')).toHaveCount(0);
   await expect(item('Show Changes')).toHaveCount(0);
   await page.keyboard.press('Escape');

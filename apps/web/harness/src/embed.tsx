@@ -1,7 +1,8 @@
 // One workbook's editor as a host embeds it, for the browser test of its props
-// (apps/web/e2e/embed.spec.ts): `?book=<book>`, `&bare` for no chrome, `&fonts` to offer
-// Google Fonts, `&mode=<mode>`, `&stub-comments` for the built-in comments replaced by a stub,
-// `&replace=find,links,version-history,changes` for those built-ins replaced by empty ones.
+// (apps/web/e2e/embed.spec.ts): `?book=<book>`, `&tab=<tab>` to show first, `&bare` for no
+// chrome, `&fonts` to offer Google Fonts, `&mode=<mode>`, `&stub-comments` for the built-in
+// comments replaced by a stub, `&replace=find,links,version-history,changes` for those
+// built-ins replaced by empty ones.
 // What the editor asks of its host is written into `#calls`.
 import { StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -64,7 +65,11 @@ function replaced(): Extension[] {
 }
 
 function Host() {
-  const [tab, setTab] = useState<Omit<Address, 'book'>>();
+  // `?tab=`: the tab to show first; else the editor shows the one last shown.
+  const [tab, setTab] = useState<Omit<Address, 'book'> | undefined>(() => {
+    const id = params.get('tab');
+    return id ? { id: decodeURIComponent(id) } : undefined;
+  });
   const [calls, setCalls] = useState<string[]>([]);
   const call = (what: string) => setCalls((done) => [...done, what]);
   const [services] = useState<EditorServices>(() => ({
