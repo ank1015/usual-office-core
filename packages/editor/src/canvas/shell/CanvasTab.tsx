@@ -55,7 +55,17 @@ const statusText = (s: SaveState) =>
   s === 'failed' ? 'Not saved' : s === 'saving' ? 'Saving…' : 'Saved to this device';
 
 /** The tab's open session; `keep` while a dev-only close is pending (see the open effect). */
-type Opened = { book: CanvasBook; keep?: (() => void) | undefined };
+type Opened = { book: CanvasBook; keep?: (() => void) | undefined; release: () => void };
+
+/** Per workbook session: each tab's last mount, until its canvas is let go. A tab left while its
+ * canvas opens, then shown again, opens it after the first open has closed: one canvas book
+ * edits a tab at a time, and its closing commits and folds first. */
+const turns = new WeakMap<object, Map<string, Promise<void>>>();
+function turnsOf(workbook: object): Map<string, Promise<void>> {
+  let map = turns.get(workbook);
+  if (!map) turns.set(workbook, (map = new Map()));
+  return map;
+}
 
 export const CanvasTab = memo(function CanvasTab({
   file,
@@ -157,7 +167,8 @@ export const CanvasTab = memo(function CanvasTab({
           .then(() => frameHost(closing).drained())
           .catch(() => undefined)
           .then(() => entry.book.close())
-          .catch(() => undefined);
+          .catch(() => undefined)
+          .then(entry.release);
       };
       if (!import.meta.hot) return go();
       // Dev: an effect run again at once (Fast Refresh) takes the session back.
@@ -175,23 +186,33 @@ export const CanvasTab = memo(function CanvasTab({
       return () => close(kept);
     }
     let live = true;
-    void CanvasBook.open(workbook, file.id, { report: showToast }).then(
-      (opened) => {
-        if (!live || !opened) {
-          void opened?.close().catch(() => undefined);
-          if (live) setError('This canvas could not be opened.');
-          return;
-        }
-        open.current = { book: opened };
-        setIoContext(opened.session, { tabName: () => tabName.current });
-        setBook(opened);
-        // Dev only: the open session, for driving the engine from the console like an agent.
-        if (import.meta.env.DEV) Object.assign(window, { __uoCanvas: opened.session });
-      },
-      (e: unknown) => {
-        if (live) setError(e instanceof Error ? e.message : String(e));
-      },
-    );
+    const tabTurns = turnsOf(workbook);
+    const before = tabTurns.get(file.id);
+    let release!: () => void;
+    const mine = new Promise<void>((resolve) => (release = resolve)).then(() => {
+      if (tabTurns.get(file.id) === mine) tabTurns.delete(file.id);
+    });
+    tabTurns.set(file.id, mine);
+    void (before ?? Promise.resolve())
+      .then(() => (live ? CanvasBook.open(workbook, file.id, { report: showToast }) : undefined))
+      .then(
+        (opened) => {
+          if (!live || !opened) {
+            void (opened?.close() ?? Promise.resolve()).catch(() => undefined).then(release);
+            if (live) setError('This canvas could not be opened.');
+            return;
+          }
+          open.current = { book: opened, release };
+          setIoContext(opened.session, { tabName: () => tabName.current });
+          setBook(opened);
+          // Dev only: the open session, for driving the engine from the console like an agent.
+          if (import.meta.env.DEV) Object.assign(window, { __uoCanvas: opened.session });
+        },
+        (e: unknown) => {
+          release();
+          if (live) setError(e instanceof Error ? e.message : String(e));
+        },
+      );
     return () => {
       live = false;
       if (open.current) close(open.current);
