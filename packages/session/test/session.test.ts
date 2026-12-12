@@ -42,6 +42,8 @@ const text = (s: Session) =>
   (s.workbook.engine<Document>('d1')?.toJson() ?? '').match(/"text":"([^"]*)"/)?.[1];
 const grid = (s: Session) =>
   [0, 1].map((row) => s.workbook.engine<Sheets>('sheets')?.cell('sheet-1', row, 0)?.input);
+const rows = (s: Session) =>
+  [0, 1, 2].map((row) => s.workbook.engine<Sheets>('sheets')?.cell('sheet-1', row, 0)?.input);
 const cell = (s: Session) => s.workbook.engine<Sheets>('sheets')?.cell('sheet-1', 0, 0)?.input;
 
 test('a session opens every tab, edits across engines in one change, and the log accepts it', async () => {
@@ -151,19 +153,9 @@ test("a host's move that throws is told, and own changes are applied again uncha
 
 test("a catch-up with own changes pending waits for the host's ready; nothing else does", async () => {
   const backend = await created();
-  let asked = 0;
   let loaded!: () => void;
   const ready = new Promise<void>((resolve) => (loaded = resolve));
-  // A promise that counts each time something waits for it (as a host loads `move` on use).
-  const watched: PromiseLike<void> = {
-    then(onFulfilled, onRejected) {
-      asked++;
-      return ready.then(onFulfilled, onRejected);
-    },
-  };
   const moved: number[] = [];
-  const rows = (x: Session) =>
-    [0, 1, 2].map((row) => x.workbook.engine<Sheets>('sheets')?.cell('sheet-1', row, 0)?.input);
   await using a = await openWorkbook({ backend, id: 'w1', author: ana });
   await using b = await openWorkbook({
     backend,
@@ -171,25 +163,24 @@ test("a catch-up with own changes pending waits for the host's ready; nothing el
     author: ben,
     // b's edits wait to be committed, so others' changes come while one is pending.
     batch: { wait: 5000, max: 5000 },
-    ready: watched,
+    ready,
     move: (_holder, own) => {
       moved.push(own.length);
       return own.map((change) => ({ change }));
     },
   });
-  // Others' changes with nothing of b's pending: b follows them without waiting.
+  // Others' changes with nothing of b's pending: b follows them, though ready is not done.
   a.edit(a.change().sheets({ type: 'setCell', sheet: 'sheet-1', row: 0, col: 0, input: 'A' }));
   await a.flush();
   await settle();
   expect(rows(b)).toEqual(['A', undefined, undefined]);
-  expect(asked).toBe(0);
 
-  // Others' changes while b's own edit is pending: following them waits for ready, then moves.
+  // Others' changes while b's own edit is pending: following them waits for ready (nothing is
+  // moved, a's change not applied), then moves.
   b.edit(b.change().sheets({ type: 'setCell', sheet: 'sheet-1', row: 2, col: 0, input: 'C' }));
   a.edit(a.change().sheets({ type: 'setCell', sheet: 'sheet-1', row: 1, col: 0, input: 'B' }));
   await a.flush();
   await settle();
-  expect(asked).toBeGreaterThan(0);
   expect(moved).toEqual([]);
   expect(rows(b)).toEqual(['A', undefined, 'C']);
   loaded();

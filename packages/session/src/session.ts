@@ -1182,17 +1182,18 @@ export async function openWorkbook(options: OpenWorkbookOptions): Promise<Sessio
   const raw = options.backend.open(options.id);
   const assets = new AssetStore();
   // A move is needed only while own changes wait to be accepted.
-  let pending = () => false;
+  let session: Session | undefined;
   const { ready } = options;
-  const log = withAssets(raw, assets, () => (ready && pending() ? ready : undefined));
+  const log = withAssets(raw, assets, () =>
+    ready && session && !session.saved ? ready : undefined,
+  );
   try {
     const opened = await log.open();
     await fetchAssets(log, assets, named(JSON.stringify(opened.changes)));
     const book = Book.from(opened.book);
     for (const accepted of opened.changes)
       for (const part of accepted.change.parts) if (part.kind === 'book') book.apply(part.ops);
-    const session = new Session(log, new Workbook(book), assets, opened.revision, options);
-    pending = () => !session.saved;
+    session = new Session(log, new Workbook(book), assets, opened.revision, options);
     if (!options.lazy) {
       for (const target of new Set(book.value.tabs.map(targetOf))) await session.open(target);
     }
