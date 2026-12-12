@@ -18,7 +18,8 @@ package. This decision removes it or moves it.
   specifies and `app-performance.spec.ts` reads.
 
 - **Leftovers from earlier phases:**
-  - `SnapshotContent.packed` is deleted. It was an alias for `checkpoint`, and nothing sent it.
+  - `SnapshotContent.packed` is deleted. It was an alias for `checkpoint`. Colab's hosted app
+    read it from the room's snapshots, and now names it `checkpoint` itself.
   - `WorkerSnapshot` moved from `@usual-office/core/docs` to the editor's `writeWordFile.ts`.
     Only the editor's export worker takes it.
   - The two tests named after an old phase are named after what they test:

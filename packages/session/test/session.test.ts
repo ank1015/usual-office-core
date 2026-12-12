@@ -193,6 +193,28 @@ test("a catch-up with own changes pending waits for the host's ready; nothing el
   expect(rows(a)).toEqual(rows(b));
 });
 
+test("a host's move reads each engine the own changes touch through the holder", async () => {
+  const backend = await created();
+  const read: string[] = [];
+  await using a = await openWorkbook({ backend, id: 'w1', author: ana });
+  await using b = await openWorkbook({
+    backend,
+    id: 'w1',
+    author: ben,
+    batch: { wait: 5000, max: 5000 },
+    move: (holder, own) => {
+      if (holder.document?.('d1')?.checkpointPacked?.()) read.push('document');
+      if (holder.sheets?.()?.checkpointPacked?.()) read.push('sheets');
+      return own.map((change) => ({ change }));
+    },
+  });
+  b.edit(b.change().document('d1', { type: 'insertText', paragraph: 'p1', at: 0, text: 'B' }));
+  a.edit(a.change().sheets({ type: 'setCell', sheet: 'sheet-1', row: 0, col: 0, input: 'A' }));
+  await a.flush();
+  await settle();
+  expect(read).toEqual(['document', 'sheets']);
+});
+
 test('a change that does not apply throws and changes nothing', async () => {
   const backend = await created();
   await using a = await openWorkbook({ backend, id: 'w1', author: ana });

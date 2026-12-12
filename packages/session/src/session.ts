@@ -34,10 +34,13 @@ import {
   Workbook,
   type Author,
   type BookChange,
+  type CanvasEngine,
   type Change,
   type ChangeHolder,
+  type DocumentEngine,
   type ChangeMeta,
   type SheetsEngine,
+  type SlidesEngine,
   type Tab,
   type WorkbookEngine,
   addedAssets,
@@ -343,9 +346,14 @@ export class Session implements AsyncDisposable {
   /** What `applyChange` needs of the workbook, as it is when asked: engines open later count. */
   #holder(): ChangeHolder {
     const workbook = this.workbook;
+    const engine = (kind: string, tab: string | undefined) => workbook.holder.engine?.(kind, tab);
     return {
       book: workbook.book,
-      engine: (kind, tab) => workbook.holder.engine?.(kind, tab),
+      engine,
+      // The shortcuts a host's `move` reads its checkpoints through.
+      document: (tab) => engine('document', tab) as DocumentEngine | undefined,
+      canvas: (tab) => engine('canvas', tab) as CanvasEngine | undefined,
+      slides: (tab) => engine('slides', tab) as SlidesEngine | undefined,
       has: (target) => target === 'book' || workbook.engine(target) !== undefined,
       get sharedKinds() {
         return workbook.holder.sharedKinds ?? [];
