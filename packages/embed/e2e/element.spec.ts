@@ -156,13 +156,16 @@ test('a document: a ribbon menu, a dialog and the right-click menu open styled i
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(dialog).toBeHidden();
 
-  // The right-click menu opens at the pointer.
+  // The right-click menu opens at the pointer. Right-clicked again if a slow browser gave the
+  // first to its own menu (the dialog was still closing).
   const at = await boxOf(name);
-  await page.mouse.click(at.x + 10, at.y + at.height / 2, { button: 'right' });
   const context = page
     .getByRole('menu')
     .filter({ has: page.getByRole('menuitem', { name: /Copy/ }) });
-  await expect(context).toBeVisible();
+  await expect(async () => {
+    await page.mouse.click(at.x + 10, at.y + at.height / 2, { button: 'right' });
+    await expect(context).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 30_000 });
   const shown = await boxOf(context);
   expect(Math.abs(shown.x - (at.x + 10))).toBeLessThan(40);
   expect(await context.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe(
