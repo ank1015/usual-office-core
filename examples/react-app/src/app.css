@@ -1,0 +1,46 @@
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  font-family: system-ui, sans-serif;
+}
+
+.app-bar {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 8px 12px;
+  color: #222;
+  background: #fafafa;
+  border-bottom: 1px solid #ddd;
+}
+
+.app-bar input[type='file'] {
+  display: none;
+}
+
+.app-bar label,
+.app-bar button {
+  padding: 4px 10px;
+  font: inherit;
+  cursor: pointer;
+  background: #fff;
+  border: 1px solid #bbb;
+  border-radius: 4px;
+}
+
+.app-editor {
+  flex: 1;
+  min-height: 0;
+}
+
+.app-note {
+  padding: 24px;
+}

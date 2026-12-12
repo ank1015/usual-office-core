@@ -1,0 +1,407 @@
+/* The HTML tab (CANVAS-EDIT-020). */
+.cv-ed-html {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.cv-ed-code {
+  flex: 1;
+  min-height: 200px;
+  margin: 8px 16px 16px;
+  padding: 8px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: #f5f5f5;
+  color: #1e1e1e;
+  font:
+    11px/16px ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  resize: none;
+  tab-size: 2;
+}
+
+.cv-ed-code:hover {
+  border-color: #e6e6e6;
+}
+
+.editor .cv-ed-code:focus,
+.cv-ed-code:focus {
+  border-color: var(--uo-cv-accent, #7719aa);
+  outline: none;
+  background: #fff;
+}
+
+.cv-ed-html .cv-field-error {
+  margin: 0 16px 16px;
+  color: var(--uo-danger);
+  font-size: 11px;
+}
+
+/* The Design pane with elements picked (CANVAS-EDIT-011): A's sections, rows on the 8 px grid. */
+.cv-de {
+  padding-bottom: 16px;
+}
+
+.cv-de-note {
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--uo-cv-ui-line, #e6e6e6);
+  color: var(--uo-text-muted);
+  font-size: 11px;
+}
+
+.cv-de-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.cv-de-row > * {
+  flex: 1;
+  min-width: 0;
+}
+
+.cv-de-row > .cv-de-buttons,
+.cv-de-row > .cv-ui-icon-button,
+.cv-de-row > .cv-de-order {
+  flex: none;
+}
+
+.cv-de-row[data-trailing] > .cv-ui-grid {
+  flex: 1;
+}
+
+/* Figma UI3's grid: two equal field columns, then a 24 px column for a row's icon. A row's own
+   grid spans the two field columns; a field or grid on its own stops where they end. */
+.cv-de .cv-ui-section-body > :is(.cv-ui-grid, .cv-ui-field, .cv-de-tokened),
+.cv-de-effect > :is(.cv-ui-grid, .cv-ui-field, .cv-de-tokened) {
+  margin-right: 32px;
+}
+
+/* A field in the first column, buttons from the second (Rotation). */
+.cv-de-row[data-split] > :first-child {
+  flex: none;
+  width: calc((100% - 40px) / 2);
+}
+
+.cv-de-spacer {
+  flex: none !important;
+  width: 24px;
+}
+
+.cv-de-buttons {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.cv-de-order {
+  color: #1e1e1e;
+  white-space: nowrap;
+}
+
+.cv-de-label {
+  margin-bottom: 4px;
+  color: var(--uo-text-muted);
+  font-size: 11px;
+}
+
+.cv-de-hint {
+  color: var(--uo-text-muted);
+  font-size: 11px;
+}
+
+.cv-de-group,
+.cv-de-effect {
+  display: grid;
+  gap: 8px;
+}
+
+.cv-de-group {
+  gap: 0;
+}
+
+.cv-de-slider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cv-de-slider > .cv-ui-field,
+.cv-de-slider > .cv-de-tokened {
+  flex: none;
+  width: calc((100% - 8px) / 2);
+}
+
+/* A quiet slider, as Figma's: a hairline track and a small white knob. */
+.cv-de-slider input[type='range'] {
+  flex: 1;
+  min-width: 0;
+  height: 12px;
+  margin: 0;
+  background: transparent;
+  appearance: none;
+}
+
+.cv-de-slider input[type='range']::-webkit-slider-runnable-track {
+  height: 2px;
+  border-radius: 1px;
+  background: #e6e6e6;
+}
+
+.cv-de-slider input[type='range']::-moz-range-track {
+  height: 2px;
+  border-radius: 1px;
+  background: #e6e6e6;
+}
+
+.cv-de-slider input[type='range']::-webkit-slider-thumb {
+  width: 10px;
+  height: 10px;
+  margin-top: -4px;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 20%),
+    0 1px 2px rgb(0 0 0 / 15%);
+  appearance: none;
+}
+
+.cv-de-slider input[type='range']::-moz-range-thumb {
+  width: 10px;
+  height: 10px;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 20%),
+    0 1px 2px rgb(0 0 0 / 15%);
+}
+
+.cv-de-slider input[type='range']:focus-visible {
+  outline: none;
+}
+
+.cv-de-slider input[type='range']:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 2px var(--uo-cv-accent, #7719aa);
+}
+
+/* The 3 × 3 alignment of auto layout: dots, the chosen one a bar in the accent. */
+.cv-de-row[data-align] {
+  align-items: stretch;
+  margin-right: 32px;
+}
+
+.cv-de-cells {
+  display: grid;
+  flex: none !important;
+  grid-template-columns: repeat(3, 20px);
+  grid-template-rows: repeat(3, 20px);
+  place-items: center;
+  padding: 4px;
+  border-radius: 5px;
+  background: #f5f5f5;
+}
+
+.cv-de-cell {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+}
+
+.cv-de-cell > span {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: #b3b3b3;
+}
+
+.cv-de-cell:hover:not(:disabled) > span {
+  background: #1e1e1e;
+}
+
+.cv-de-cell[aria-pressed='true'] > span {
+  width: 10px;
+  height: 3px;
+  border-radius: 1px;
+  background: var(--uo-cv-accent, #7719aa);
+}
+
+.cv-de-stack {
+  display: grid;
+  align-content: space-between;
+  gap: 8px;
+}
+
+/* Token binding (CANVAS-TOKEN-014): a field that can take a token is as wide as any other; the
+   token button shows over its right end on hover, over the unit, as Figma's variable button. */
+.cv-de-tokened {
+  position: relative;
+  min-width: 0;
+  container-type: inline-size;
+}
+
+.cv-de-tokened > .cv-de-token-button {
+  position: absolute;
+  top: 4px;
+  right: 2px;
+  width: 20px;
+  height: 20px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.cv-de-tokened:hover > .cv-de-token-button,
+.cv-de-tokened:focus-within > .cv-de-token-button,
+.cv-de-tokened > .cv-de-token-button:focus-visible,
+.cv-de-tokened > .cv-de-token-button[aria-expanded='true'] {
+  opacity: 1;
+  pointer-events: auto;
+  background: var(--uo-cv-ui-fill, #f5f5f5);
+}
+
+/* A narrow field (the four sides of padding) is mostly its number, so the button, over it, shows
+   only when reached by keyboard. */
+@container (max-width: 72px) {
+  .cv-de-tokened > .cv-de-token-button:not(:focus-visible, [aria-expanded='true']) {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
+.cv-de-chip {
+  gap: 6px;
+  padding-right: 2px;
+}
+
+.cv-de-chip-swatch {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 10%);
+}
+
+.cv-de-chip-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #fff;
+  border: 1px solid #e6e6e6;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cv-de-token-form {
+  display: grid;
+  gap: 8px;
+  width: 220px;
+  padding: 8px;
+}
+
+/* A field that opens the app's menu (MenuSelect): the value as a button across it. */
+.cv-de-menu-select > button {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0 24px 0 0;
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cv-de-menu-select > button:focus-visible {
+  outline: none;
+}
+
+.cv-de-menu-select:has(> button:focus-visible) {
+  border-color: var(--uo-cv-accent, #7719aa);
+}
+
+/* The font picker (FontPicker): a search field over a list drawn as it scrolls. */
+.x-menu.cv-de-font-picker {
+  width: 240px;
+  padding: 8px 0 4px;
+  overflow: hidden;
+  border-radius: 8px;
+  font-size: 11px;
+}
+
+.cv-de-font-search {
+  gap: 6px;
+  margin: 0 8px 4px;
+  color: var(--uo-text-muted);
+}
+
+.cv-de-font-search > input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: #1e1e1e;
+  font: inherit;
+}
+
+.cv-de-font-list {
+  position: relative;
+  overflow-y: auto;
+}
+
+.cv-de-font-list > div {
+  position: relative;
+}
+
+.cv-de-font-heading,
+.cv-de-font-option {
+  position: absolute;
+  right: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 8px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.cv-de-font-heading {
+  padding-left: 30px;
+  color: var(--uo-text-muted);
+}
+
+.cv-de-font-option {
+  color: #1e1e1e;
+  cursor: default;
+}
+
+.cv-de-font-option[data-active] {
+  background: var(--uo-cv-accent-soft, #f3eaf8);
+}
+
+.cv-de-font-check {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  margin-right: 6px;
+}

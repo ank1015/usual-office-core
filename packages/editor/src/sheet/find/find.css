@@ -1,0 +1,334 @@
+@layer editor {
+  @scope (.uo-editor.sheet-active) {
+    .sheet-dialog {
+      padding: 0;
+      border: 1px solid var(--uo-line);
+      border-radius: 4px;
+      color: var(--uo-ink);
+      font-size: 13px;
+      box-shadow: 0 8px 28px rgb(0 0 0 / 14%);
+    }
+
+    .sheet-dialog::backdrop {
+      background: rgb(255 255 255 / 55%);
+    }
+
+    .dialog-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 16px 16px 8px 24px;
+    }
+
+    .dialog-head h2 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 500;
+    }
+
+    .sheet-dialog button:not(.sheet-tool),
+    .print-view button {
+      height: 32px;
+      padding: 0 16px;
+      border: 1px solid var(--uo-line);
+      border-radius: 4px;
+      background: white;
+      color: var(--uo-tab-accent);
+      font-weight: 500;
+    }
+
+    .sheet-dialog button:not(.sheet-tool):not(:disabled):hover,
+    .print-view button:not(:disabled):hover {
+      background: var(--uo-tab-accent-soft);
+    }
+
+    .sheet-dialog button:disabled,
+    .print-view button:disabled {
+      color: var(--uo-muted);
+      opacity: 0.55;
+      cursor: default;
+    }
+
+    .sheet-dialog button.primary,
+    .print-view button.primary {
+      border-color: var(--uo-tab-accent);
+      background: var(--uo-tab-accent);
+      color: white;
+    }
+
+    .sheet-dialog button.primary:not(:disabled):hover,
+    .print-view button.primary:not(:disabled):hover {
+      background: #185a3a;
+    }
+
+    dialog.sheet-dialog.find-dialog {
+      position: fixed;
+      transform-origin: top left;
+      z-index: 40;
+      inset: clamp(8px, 12dvh, 120px) 0 auto;
+      width: min(540px, calc(100vw - 32px));
+      box-sizing: border-box;
+      height: fit-content;
+      max-height: calc(100dvh - clamp(8px, 12dvh, 120px) - 8px);
+      margin: 0 auto;
+      padding: 24px 26px;
+      overflow: auto;
+    }
+
+    .find-dialog .x-dialog-header {
+      margin-bottom: 12px;
+    }
+
+    .find-tabs {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 26px;
+    }
+
+    .find-dialog .find-tabs .sheet-tool {
+      position: relative;
+      width: auto;
+      height: 40px;
+      padding: 0 8px;
+      font: inherit;
+    }
+
+    .find-dialog .find-tabs [aria-selected='true'] {
+      font-weight: 600;
+    }
+
+    .find-tabs [aria-selected='true']::after {
+      position: absolute;
+      inset: auto 8px 0;
+      height: 2px;
+      border-radius: 2px;
+      background: var(--uo-tab-accent);
+      content: '';
+    }
+
+    .find-body {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 16px;
+    }
+
+    .find-field,
+    .find-options > label {
+      display: grid;
+      gap: 5px;
+      min-width: 0;
+    }
+
+    .find-body input:not([type='checkbox']) {
+      width: 100%;
+      min-height: 32px;
+      padding: 0 10px;
+      border: 1px solid var(--uo-x-stroke);
+      border-radius: 4px;
+      font: inherit;
+      color: inherit;
+      background: var(--uo-x-surface);
+    }
+
+    .find-body input:not([type='checkbox']):focus {
+      border-bottom: 2px solid var(--uo-tab-accent);
+      outline: none;
+    }
+
+    .sheet-dialog .find-hint {
+      margin: 5px 0 0;
+      color: var(--uo-muted);
+      font-size: 12px;
+      line-height: 16px;
+    }
+
+    .find-body .find-learn-more {
+      display: inline;
+      width: auto;
+      height: auto;
+      padding: 0;
+      color: var(--uo-tab-accent);
+      font: inherit;
+    }
+
+    .find-body .find-learn-more:hover {
+      text-decoration: underline;
+    }
+
+    .find-body summary {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      width: fit-content;
+      min-height: 24px;
+      cursor: pointer;
+      list-style: none;
+    }
+
+    .find-body summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .find-body details:not([open]) summary svg {
+      rotate: -90deg;
+    }
+
+    .find-options {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 11px 20px;
+      margin-top: 11px;
+    }
+
+    .find-options .x-select {
+      width: 100%;
+    }
+
+    .find-options .find-range {
+      grid-column: 1 / -1;
+      grid-row: 2;
+    }
+
+    .find-checks {
+      display: grid;
+      grid-column: 1 / -1;
+      gap: 6px;
+      padding-top: 4px;
+    }
+
+    .find-checks label {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .find-checks input,
+    .print-check input,
+    .print-radios input {
+      margin: 0;
+      accent-color: var(--uo-tab-accent);
+    }
+
+    .find-checks input {
+      width: 16px;
+      height: 16px;
+    }
+
+    .sheet-dialog .find-message {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 0;
+      padding: 8px 12px;
+      border-radius: 4px;
+      background: var(--uo-x-hover);
+      overflow-wrap: anywhere;
+    }
+
+    .find-message[data-success] {
+      background: var(--uo-tab-accent-soft);
+      color: var(--uo-tab-accent);
+    }
+
+    dialog.sheet-dialog.find-dialog .find-buttons {
+      flex-wrap: wrap;
+      margin: 0;
+    }
+
+    dialog.find-dialog .find-buttons button {
+      flex: 0 1 96px;
+      padding-inline: 6px;
+    }
+
+    .find-results h3 {
+      margin: 0 0 8px;
+      font: inherit;
+      font-weight: 600;
+    }
+
+    .find-results {
+      min-width: 0;
+    }
+
+    .find-result-scroll {
+      max-height: 210px;
+      overflow: auto;
+    }
+
+    .find-result-scroll table {
+      width: 100%;
+      border-spacing: 2px;
+      text-align: left;
+    }
+
+    .find-result-scroll th {
+      position: sticky;
+      top: 0;
+      z-index: 1;
+      border-radius: 4px;
+      background: color-mix(in srgb, var(--uo-tab-accent) 20%, var(--uo-x-surface));
+      font-weight: 600;
+    }
+
+    .find-result-scroll :is(th, td) {
+      max-width: 185px;
+      height: 32px;
+      padding: 4px 10px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .find-result-scroll tbody tr {
+      background: var(--uo-x-hover);
+      cursor: pointer;
+    }
+
+    .find-result-scroll tbody tr:nth-child(even) {
+      background: color-mix(in srgb, var(--uo-x-hover) 55%, var(--uo-x-surface));
+    }
+
+    .find-result-scroll tbody tr:hover,
+    .find-result-scroll tbody tr:focus-within {
+      background: var(--uo-tab-accent-soft);
+    }
+
+    .find-result-scroll .find-result-cell {
+      width: auto;
+      height: auto;
+      padding: 0;
+      font: inherit;
+    }
+
+    dialog.sheet-dialog.x-dialog.go-to-dialog {
+      width: min(356px, calc(100vw - 32px));
+      padding: 24px 26px;
+    }
+
+    dialog.go-to-dialog .ribbon-dialog-fields {
+      gap: 20px;
+    }
+
+    dialog.go-to-dialog .ribbon-dialog-actions {
+      margin-top: 10px;
+    }
+
+    dialog.go-to-dialog .ribbon-dialog-actions button {
+      min-width: 96px;
+    }
+
+    .go-to-dialog .ribbon-list {
+      max-height: 132px;
+    }
+
+    dialog.sheet-dialog.go-to-dialog .ribbon-field > input[aria-invalid='true'] {
+      border-color: var(--uo-danger);
+    }
+
+    .go-to-dialog #go-to-error {
+      margin: -14px 0 0;
+      color: var(--uo-danger);
+      font-size: 12px;
+    }
+  }
+}

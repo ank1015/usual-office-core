@@ -8,7 +8,7 @@ use std::rc::Rc;
 use serde::{Deserialize, Serialize};
 
 use crate::formula::{LinkKey, Place, shown_names, stored_input};
-use crate::{CellRef, Error, FormulaError, NumberFormatKind, Range, Value, Workbook, numfmt};
+use crate::{CellRef, Error, FormulaError, NumberFormatKind, Range, Sheets, Value, numfmt};
 pub use usual_base::{
     LinkAddress, LinkCell, LinkColumn, LinkError, LinkParagraph, LinkReference, LinkScalar,
     LinkState as DataLink, LinkValue,
@@ -216,7 +216,7 @@ pub(crate) fn link_format(entry: &DataLink) -> Option<crate::NumberFormat> {
     })
 }
 
-impl Workbook {
+impl Sheets {
     /// The links the workbook keeps, with the cells whose formulas name each.
     pub fn data_links(&self) -> Vec<DataLinkUse> {
         let mut uses: BTreeMap<&LinkKey, Vec<LinkCellRef>> = BTreeMap::new();

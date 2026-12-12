@@ -9,8 +9,9 @@ import {
   type ChangeHolder,
   type Part,
 } from '../../packages/core/src/book.ts';
-import { CoreError, Document } from '../../packages/core/src/index.ts';
-import { Workbook } from '../../packages/core/src/sheets.ts';
+import { CoreError } from '../../packages/core/src/index.ts';
+import { Document } from '../../packages/core/src/docs.ts';
+import { Sheets } from '../../packages/core/src/sheets.ts';
 
 const ana = { id: 'u1', kind: 'person', name: 'Ana' } as const;
 const time = { unixMs: 1_765_190_400_000, utcOffsetMinutes: 60 };
@@ -34,20 +35,15 @@ function workbook() {
     timezone: 'Europe/Berlin',
     tabs: [
       { id: 'd1', kind: 'document', name: 'Notes' },
-      { id: 's1', kind: 'sheet', name: 'Sheet1', sheet: 'sheet-1' },
+      { id: 's1', kind: 'sheet', name: 'Sheet1', part: 'sheet-1' },
     ],
   });
   const doc = Document.create();
-  const grids = Workbook.create();
+  const grids = Sheets.create();
   const holder: ChangeHolder = {
     book,
     document: (tab) => (tab === 'd1' ? doc : undefined),
-    sheets: () => ({
-      apply: (ops, clock, id) => grids.apply(ops, clock, id),
-      sheets: () => grids.sheets(),
-      lastChange: () => grids.lastChange(),
-      setLastChange: (id) => grids.setLastChange(id),
-    }),
+    sheets: () => grids,
     canvas: () => undefined,
   };
   const state = () => [book.toJson(), doc.toJson(), grids.toJson()];
@@ -169,7 +165,7 @@ test('[CHANGE-BOOK-004] a sheet tab and its grid sheet change together', () => {
         ops: [
           {
             type: 'addTab',
-            tab: { id: 's2', kind: 'sheet', name: 'Sheet2', sheet: 'sheet-2' },
+            tab: { id: 's2', kind: 'sheet', name: 'Sheet2', part: 'sheet-2' },
             at: 2,
           },
         ],

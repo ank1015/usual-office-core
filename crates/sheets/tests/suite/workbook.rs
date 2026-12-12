@@ -1,7 +1,7 @@
 //! Core workbook structure, formatting, number formats, tables, filters, charts, comments, and data tools.
 
 use serde_json::json;
-use usual_sheets::{NumberFormat, NumberFormatKind, Op, Range, SortKey, Value, Workbook, numfmt};
+use usual_sheets::{NumberFormat, NumberFormatKind, Op, Range, Sheets, SortKey, Value, numfmt};
 
 const S: &str = "sheet-1";
 
@@ -20,7 +20,7 @@ fn op(v: serde_json::Value) -> Op {
 
 #[test]
 fn sheet_structure_rows_columns_move_and_clear() {
-    let mut wb = Workbook::new();
+    let mut wb = Sheets::new();
     wb.apply_ops_with_reverse(vec![
         Op::SetCell {
             sheet: S.into(),
@@ -81,7 +81,7 @@ fn sheet_structure_rows_columns_move_and_clear() {
 
 #[test]
 fn formatting_merges_and_number_formats() {
-    let mut wb = Workbook::new();
+    let mut wb = Sheets::new();
     wb.apply_ops_with_reverse(vec![
         Op::SetCell {
             sheet: S.into(),
@@ -128,7 +128,7 @@ fn formatting_merges_and_number_formats() {
 
 #[test]
 fn tables_sorting_filters_charts_comments_and_data_tools() {
-    let mut wb = Workbook::new();
+    let mut wb = Sheets::new();
     for (r, (name, val)) in [
         ("Name", "Score"),
         ("Charlie", "30"),

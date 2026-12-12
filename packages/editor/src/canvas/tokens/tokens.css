@@ -1,0 +1,259 @@
+/* The Tokens tab and the Token dialog (CANVAS-TOKEN-013), on the panel primitives. */
+
+.tk-tab {
+  height: 100%;
+  overflow: auto;
+}
+
+.tk-tab .cv-ui-section-body {
+  padding-right: 8px;
+  padding-left: 8px;
+}
+
+.tk-themes {
+  display: grid;
+}
+
+.tk-tick {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  color: var(--uo-cv-accent, #7719aa);
+}
+
+.tk-glyph {
+  flex: none;
+}
+
+/* The table: a name column, then a value column per theme. */
+.tk-table-wrap {
+  overflow-x: auto;
+  margin: 0 -8px;
+}
+
+.tk-table {
+  width: 100%;
+  border-collapse: collapse;
+  color: #1e1e1e;
+  font-size: 11px;
+  table-layout: auto;
+}
+
+.tk-table th,
+.tk-table td {
+  height: 28px;
+  padding: 0 8px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.tk-table thead th {
+  height: 24px;
+  border-bottom: 1px solid #e6e6e6;
+  color: var(--uo-text-muted);
+  font-weight: 500;
+}
+
+.tk-table thead th[data-picked] {
+  color: #1e1e1e;
+}
+
+.tk-name-col {
+  font-weight: 400;
+}
+
+.tk-table tbody .tk-name-col {
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tk-group th {
+  padding: 0 4px;
+}
+
+.tk-group-button {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  height: 28px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #1e1e1e;
+  font: inherit;
+  font-weight: 600;
+}
+
+.tk-group-button:hover {
+  background: #f0f0f0;
+}
+
+.tk-chevron {
+  display: inline-grid;
+  place-items: center;
+  color: var(--uo-text-muted);
+  transition: transform 120ms;
+}
+
+.tk-chevron[data-open] {
+  transform: rotate(90deg);
+}
+
+.tk-count {
+  margin-left: auto;
+  color: var(--uo-text-muted);
+  font-weight: 400;
+}
+
+.tk-row:hover {
+  background: #f5f5f5;
+}
+
+.tk-row:focus-visible {
+  outline: 2px solid var(--uo-cv-accent, #7719aa);
+  outline-offset: -2px;
+}
+
+.tk-cell[data-inherited] {
+  color: #b3b3b3;
+}
+
+.tk-cell-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 140px;
+}
+
+.tk-cell-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tk-swatch {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: repeating-conic-gradient(#ddd 0 25%, #fff 0 50%) 0 0 / 6px 6px;
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.1);
+}
+
+.tk-swatch > span {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.tk-cell[data-inherited] .tk-swatch {
+  opacity: 0.45;
+}
+
+/* The Token dialog. */
+.tk-dialog-fields {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  min-width: 320px;
+  font-size: 11px;
+}
+
+.tk-dialog-kind {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--uo-text-muted);
+}
+
+.tk-switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 6px;
+  background: #f5f5f5;
+}
+
+.tk-switch-option {
+  position: relative;
+  height: 24px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--uo-text-muted);
+  font: inherit;
+  font-weight: 500;
+}
+
+.tk-switch-option[aria-checked='true'] {
+  background: #fff;
+  box-shadow: 0 0 0 1px #e6e6e6;
+  color: #1e1e1e;
+}
+
+.tk-dot {
+  position: absolute;
+  top: 4px;
+  right: 3px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--uo-cv-accent, #7719aa);
+}
+
+.tk-value-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.tk-value {
+  flex: 1;
+  min-width: 0;
+}
+
+.tk-value[data-inherited] .cv-ui-field {
+  color: var(--uo-text-muted);
+}
+
+.tk-length {
+  display: grid;
+  grid-template-columns: 1fr 72px;
+  gap: 8px;
+}
+
+.tk-description {
+  display: grid;
+  gap: 4px;
+}
+
+.tk-label {
+  color: var(--uo-text-muted);
+}
+
+.tk-description textarea {
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  outline: none;
+  background: #f5f5f5;
+  color: #1e1e1e;
+  font: inherit;
+  resize: vertical;
+}
+
+.tk-description textarea:focus {
+  border-color: var(--uo-cv-accent, #7719aa);
+  background: #fff;
+}
+
+.tk-dialog .editor-dialog-buttons .primary:not(:disabled) {
+  border-color: var(--uo-cv-accent, #7719aa);
+  background: var(--uo-cv-accent, #7719aa);
+}

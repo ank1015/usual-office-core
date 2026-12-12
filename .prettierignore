@@ -5,9 +5,12 @@ packages/core/wasm-sheets/
 packages/core/wasm-canvas/
 packages/core/wasm-slides/
 packages/core/wasm-io/
-packages/core/wasm-worker/
+packages/core/wasm-server/
 target/
 dist/
 .notes/
 spec/acceptance/fixtures/canvas-parse/
 spec/acceptance/fixtures/html5lib/
+examples/*/pkg/
+# Kept by the engines' conformance tests (UPDATE_FIXTURES=1), compared byte for byte.
+packages/core/fixtures/

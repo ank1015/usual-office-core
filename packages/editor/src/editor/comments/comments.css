@@ -1,0 +1,128 @@
+/* Docs/Word-specific comment rules; shared base styles live in `ui/comments.css`. */
+
+@layer editor {
+  .comment-more {
+    position: relative;
+  }
+
+  .comment-menu {
+    position: absolute;
+    top: 34px;
+    right: 0;
+    z-index: 1;
+    min-width: 160px;
+    padding: 4px 0;
+    border: 1px solid transparent;
+    border-radius: var(--uo-radius-sm);
+    background: var(--uo-x-surface, var(--uo-surface));
+    box-shadow: var(--uo-x-shadow-menu);
+  }
+
+  .comment-menu [role='menuitem'] {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    height: 32px;
+    padding: 0 12px;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+  }
+
+  .comment-menu [role='menuitem']:hover,
+  .comment-menu [role='menuitem']:focus-visible {
+    background: var(--uo-x-hover, var(--uo-surface-hover));
+    outline: none;
+  }
+
+  .comment-message > .comment-composer {
+    margin: 4px 0 0 40px;
+  }
+
+  /* A new comment or an edit, as Word's: full card width under the author, blue outline while
+     typing, then Cancel and the post button in words. */
+  .comment-compose-wide {
+    margin-top: 12px;
+  }
+
+  .comment-compose-wide textarea {
+    min-height: 40px;
+    padding: 9px 12px;
+  }
+
+  .comment-text-buttons {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 12px;
+  }
+
+  .comment-text-buttons button {
+    height: 32px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: var(--uo-radius-sm);
+    background: none;
+    font: inherit;
+    font-weight: 600;
+  }
+
+  .comment-cancel {
+    color: #0f6cbd;
+  }
+
+  .comment-cancel:hover {
+    background: var(--uo-x-hover, var(--uo-surface-hover));
+  }
+
+  .comment-text-buttons .comment-post {
+    background: #0f6cbd;
+    color: #fff;
+  }
+
+  .comment-text-buttons .comment-post:hover:not(:disabled) {
+    background: #115ea3;
+  }
+
+  .comment-text-buttons .comment-post:disabled {
+    background: #f0f0f0;
+    color: var(--uo-x-disabled, var(--uo-text-disabled));
+  }
+
+  .comment-composer[data-focused] {
+    border-color: #0f6cbd;
+    box-shadow: 0 0 0 1px #0f6cbd;
+  }
+
+  .comment-send:not(:disabled) {
+    color: #0f6cbd;
+  }
+
+  .comment-send:not(:disabled):hover {
+    color: #115ea3;
+  }
+
+  .editor .x-dialog.editor-dialog.comment-confirm {
+    width: min(400px, calc(100vw - 32px));
+  }
+
+  .comments-pane-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+  }
+
+  .comments-pane-count {
+    flex: 1;
+    color: var(--uo-x-text-2, var(--uo-text-secondary));
+    text-align: center;
+  }
+
+  .comments-pane-bar .x-select {
+    width: auto;
+    min-width: 0;
+  }
+}

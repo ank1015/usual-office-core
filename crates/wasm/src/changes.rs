@@ -2,7 +2,7 @@
 //! label or a caption in a different block) travel with the operation that caused them.
 use serde::Serialize;
 use std::collections::HashMap;
-use usual_core::{
+use usual_docs::{
     Change, CommentThread, Doc, DocBlock, DocNote, Op, Paragraph, ViewEntry, ViewPart,
 };
 
@@ -73,22 +73,22 @@ fn list<'a, T: PartialEq>(
 #[serde(rename_all = "camelCase")]
 pub struct SettingsDelta<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
-    page: Option<&'a usual_core::DocPage>,
+    page: Option<&'a usual_docs::DocPage>,
     #[serde(skip_serializing_if = "kept")]
     #[tsify(optional, type = "Record<string, NamedStyle> | null")]
-    styles: Change<&'a std::collections::BTreeMap<String, usual_core::NamedStyle>>,
+    styles: Change<&'a std::collections::BTreeMap<String, usual_docs::NamedStyle>>,
     #[serde(skip_serializing_if = "kept")]
     #[tsify(optional, type = "NamedStyle | null")]
-    style_defaults: Change<&'a usual_core::NamedStyle>,
+    style_defaults: Change<&'a usual_docs::NamedStyle>,
     #[serde(skip_serializing_if = "kept")]
     #[tsify(optional, type = "NoteOptions | null")]
-    footnote_options: Change<&'a usual_core::NoteOptions>,
+    footnote_options: Change<&'a usual_docs::NoteOptions>,
     #[serde(skip_serializing_if = "kept")]
     #[tsify(optional, type = "NoteOptions | null")]
-    endnote_options: Change<&'a usual_core::NoteOptions>,
+    endnote_options: Change<&'a usual_docs::NoteOptions>,
     #[serde(skip_serializing_if = "kept")]
     #[tsify(optional, type = "Bookmark[] | null")]
-    bookmarks: Change<&'a [usual_core::Bookmark]>,
+    bookmarks: Change<&'a [usual_docs::Bookmark]>,
 }
 
 fn kept<T>(change: &Change<T>) -> bool {
@@ -200,10 +200,10 @@ impl EditorView {
     /// When the batch is refused, having changed nothing.
     pub fn apply<R>(
         &mut self,
-        document: &mut usual_core::Document,
+        document: &mut usual_docs::Document,
         ops: Vec<Op>,
         publish: impl FnOnce(&ViewChanges<'_>) -> R,
-    ) -> Result<R, usual_core::Error> {
+    ) -> Result<R, usual_docs::Error> {
         let plan = self.doc.view_patch_plan(&ops);
         let reverse = document.apply(ops)?;
         let Some(entries) = plan.and_then(|p| document.patch_view(&self.doc, &p)) else {
@@ -265,7 +265,7 @@ impl EditorView {
             self.comments = comments.to_vec();
         }
         // Checks and browser tests run the debug engine: each patched view must be the full one.
-        #[cfg(all(debug_assertions, not(feature = "boundary-perf")))]
+        #[cfg(debug_assertions)]
         assert!(
             *self == Self::read(document),
             "the patched editor view differs from the resolved view"
@@ -273,7 +273,7 @@ impl EditorView {
         Ok(result)
     }
 
-    pub fn read(doc: &usual_core::Document) -> Self {
+    pub fn read(doc: &usual_docs::Document) -> Self {
         Self {
             doc: doc.view(),
             comments: doc.comments().to_vec(),

@@ -1,6 +1,7 @@
 {
   "name": "@usual-office/web",
-  "description": "The app: the workspace and the editors, in React, on the engine.",
+  "version": "0.1.0",
+  "description": "The app: routing, the workspace and the workbook editor, offline.",
   "private": true,
   "license": "AGPL-3.0-only",
   "type": "module",
@@ -11,12 +12,15 @@
   },
   "dependencies": {
     "@usual-office/core": "workspace:*",
+    "@usual-office/editor": "workspace:*",
+    "@usual-office/session": "workspace:*",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
+    "@usual-office/embed": "workspace:*",
     "@vitejs/plugin-react": "^6.3.0",
     "vite": "^8.4.0",
     "vite-plugin-pwa": "^2.0.0"

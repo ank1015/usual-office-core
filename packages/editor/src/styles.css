@@ -1,0 +1,84 @@
+@layer reset, tokens, base, primitives, chrome, editor, overrides;
+
+@import './ui/tokens.css';
+@import './ui/primitives.css';
+
+@font-face {
+  font-family: Inter;
+  src: url('../assets/fonts/inter.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@layer reset {
+  /* Only the editor's own boxes and the workspace's: the host's page keeps its own. */
+  :where(.uo-editor, .uo-workspace, .uo-view),
+  :where(.uo-editor, .uo-workspace, .uo-view) * {
+    box-sizing: border-box;
+  }
+}
+
+@layer base {
+  /* The tokens are defaults on the page, for a host to override (tokens.css); the type is the
+   * editor's and the workspace's alone. */
+  :root {
+    --uo-green: #1f6f43;
+    --uo-line: #dadce0;
+    --uo-muted: var(--uo-text-muted);
+    --uo-head: #f8f9fa;
+  }
+
+  :where(.uo-editor, .uo-workspace, .uo-view) {
+    font-family: 'UI Ellipsis', Inter, system-ui, sans-serif;
+    font-feature-settings: 'cv11', 'ss01';
+    -webkit-font-smoothing: antialiased;
+    color: #202124;
+  }
+
+  :where(.uo-editor, .uo-workspace) button {
+    font: inherit;
+    padding: 6px 12px;
+    border: 1px solid var(--uo-line);
+    border-radius: var(--uo-radius-md);
+    background: var(--uo-surface);
+    cursor: pointer;
+  }
+
+  :where(.uo-editor, .uo-workspace) .hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  :where(.uo-editor, .uo-workspace) .error {
+    margin: 0;
+    padding: 6px 16px;
+    background: var(--uo-danger-bg);
+    color: var(--uo-danger);
+  }
+
+  :where(.uo-editor, .uo-workspace) .missing {
+    padding: 32px;
+  }
+}
+
+/* An editor fills the box its host gives it (WorkbookEditor's root). */
+.uo-editor {
+  height: 100%;
+  min-height: 0;
+}
+
+/* The chrome a host turned off (`WorkbookEditor`'s `chrome`). */
+@layer overrides {
+  .uo-editor[data-header='none'] .editor-header,
+  .uo-editor[data-ribbon='none'] .x-ribbon-area,
+  .uo-editor[data-ribbon='collapsed'] .x-ribbon,
+  .uo-editor[data-ribbon='collapsed'] .x-ribbon-toggle,
+  .uo-editor[data-tab-bar='none'] .doc-tabs,
+  .uo-editor[data-file-menu='none'] .x-tab.x-file,
+  .uo-editor[data-status-bar='none'] .x-status-bar {
+    display: none !important;
+  }
+}

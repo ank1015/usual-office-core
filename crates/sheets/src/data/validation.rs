@@ -6,7 +6,7 @@ use crate::formula::{evaluate, moved_input, removed_sheet, renamed_qualifiers};
 use crate::objects::moves::{Moved, move_range, moved_or_gone};
 use crate::range::{Region, Regions};
 use crate::structure::{Move, Shift};
-use crate::{CellRef, Error, MAX_INPUT_LEN, Range, Value, Workbook, translate_formula};
+use crate::{CellRef, Error, MAX_INPUT_LEN, Range, Sheets, Value, translate_formula};
 
 use super::ValidationRangeSource;
 
@@ -532,7 +532,7 @@ impl DataValidation {
     }
 }
 
-impl Workbook {
+impl Sheets {
     /// The applicable validation rule, interpreted from the requested cell.
     ///
     /// # Errors

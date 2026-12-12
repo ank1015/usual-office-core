@@ -6,14 +6,14 @@ import {
   paragraphs,
   text,
 } from '../../../spec/acceptance/doc-fixtures.ts';
-import { readAllRecords } from '../../../spec/acceptance/idb-v2.ts';
+import { readAllRecords } from '../../../spec/acceptance/idb.ts';
 
 const tabs = (p: Page) => p.getByRole('tablist', { name: 'Documents' });
 const tab = (p: Page, name: string) => tabs(p).getByRole('tab', { name, exact: true });
 const item = (p: Page, name: string) => p.getByRole('menuitem', { name, exact: true });
 const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true });
 const title = (p: Page) => p.getByRole('textbox', { name: 'File name' });
-const home = (p: Page) => p.getByRole('link', { name: 'Back to the workspace' }).click();
+const home = (p: Page) => p.getByRole('button', { name: 'Back to the workspace' }).click();
 const bookUrl = (p: Page) => p.url().split('/').slice(0, -1).join('/');
 
 async function fileMenu(p: Page, ...path: string[]) {
@@ -72,8 +72,16 @@ test('[DOCS-BOOK-002] workbook addresses reopen the last tab and reject unknown 
       new Promise<void>((resolve, reject) => {
         const open = indexedDB.open('usual-office-documents');
         open.onsuccess = () => {
-          const tx = open.result.transaction('tabs', 'readwrite');
-          tx.objectStore('tabs').put({ id: 'legacy', name: 'Legacy document' });
+          // A tab's content that no workbook names, as an older layout could leave.
+          const tx = open.result.transaction('checkpoints', 'readwrite');
+          tx.objectStore('checkpoints').put({
+            id: 'legacy',
+            book: 'legacy-book',
+            engine: 'document',
+            revision: 0,
+            json: '{}',
+            updatedAt: 1,
+          });
           tx.oncomplete = () => {
             open.result.close();
             resolve();
@@ -342,7 +350,7 @@ test('[DOCS-BOOK-006] add a Word file, report loss and deduplicate its tab name'
     await button(page, 'Add Document').click();
     const picker = page.waitForEvent('filechooser');
     await item(page, 'Upload From Device…').click();
-    await (await picker).setFiles('crates/core/tests/fixtures/unresolved-link.docx');
+    await (await picker).setFiles('crates/docs/tests/fixtures/unresolved-link.docx');
     await expect(tab(page, name)).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByRole('alert')).toHaveText('Kept as text: 1 link.');
     expect(bookUrl(page)).toBe(book);
@@ -529,6 +537,8 @@ test('[DOCS-BOOK-008] New Group, the group tab and its menu, renaming and ungrou
   await text(page).focus();
   await page.keyboard.press('Control+Alt+ArrowLeft');
   await expect(tab(page, 'Group 1: Document 3')).toHaveAttribute('aria-selected', 'true');
+  // The document opened gives its text the keyboard: wait for it, or it takes the tab's.
+  await expect(text(page)).toBeFocused();
 
   await tab(page, 'Document 2').focus();
   await page.keyboard.press('ArrowLeft');

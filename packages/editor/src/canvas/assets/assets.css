@@ -1,0 +1,319 @@
+/* The Assets tab (CANVAS-COMP-034), as Figma's Assets panel, on the panel primitives. */
+
+.as-tab {
+  height: 100%;
+  overflow: auto;
+  color: #1e1e1e;
+  font-size: 11px;
+}
+
+.as-search {
+  padding: 8px 8px 0;
+}
+
+.as-search input[type='search'] {
+  appearance: none;
+}
+
+.as-search input::-webkit-search-cancel-button {
+  appearance: none;
+}
+
+.as-waiting {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  margin: 8px 8px 0;
+  padding: 0 4px 0 8px;
+  border-radius: 5px;
+  background: #f5f0f9;
+}
+
+.as-waiting > span {
+  flex: 1;
+}
+
+.as-link-button {
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--uo-cv-accent, #7719aa);
+  font: inherit;
+  font-weight: 600;
+}
+
+.as-link-button:hover:not(:disabled) {
+  background: rgb(119 25 170 / 0.08);
+}
+
+.as-empty {
+  margin: 16px;
+  color: var(--uo-text-muted);
+  line-height: 16px;
+}
+
+.as-tab .cv-ui-section-body {
+  padding: 0 8px 8px;
+}
+
+.as-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+  gap: 8px;
+}
+
+.as-card {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 4px;
+  border-radius: 6px;
+  cursor: grab;
+  user-select: none;
+}
+
+.as-card:hover {
+  background: #f5f5f5;
+}
+
+.as-well {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 72px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: #fff;
+  box-shadow: inset 0 0 0 1px #e6e6e6;
+}
+
+.as-well[data-empty] {
+  background: #f5f5f5;
+}
+
+.as-well iframe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border: 0;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+
+.as-card-foot {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 24px;
+}
+
+.as-card-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.as-card .as-more {
+  opacity: 0;
+}
+
+.as-card:hover .as-more,
+.as-card .as-more:focus-visible {
+  opacity: 1;
+}
+
+.as-book {
+  flex: none;
+  width: 10px;
+  height: 12px;
+  border: 1px solid var(--uo-cv-accent, #7719aa);
+  border-left-width: 3px;
+  border-radius: 1px 2px 2px 1px;
+}
+
+.as-ghost {
+  position: fixed;
+  z-index: 1000;
+  padding: 4px 8px;
+  border-radius: 5px;
+  background: var(--uo-cv-accent, #7719aa);
+  color: #fff;
+  font-size: 11px;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.as-dialog-text {
+  max-width: 360px;
+  margin: 0;
+  line-height: 18px;
+}
+
+.as-dialog .editor-dialog-buttons .primary:not(:disabled) {
+  border-color: var(--uo-cv-accent, #7719aa);
+  background: var(--uo-cv-accent, #7719aa);
+}
+
+/* The design panel's component section (CANVAS-COMP-035). */
+.as-name {
+  margin: 0 0 4px;
+  font-weight: 600;
+}
+
+.as-note {
+  margin: 0 0 8px;
+  color: var(--uo-text-muted);
+}
+
+.as-caption {
+  display: block;
+  margin: 0 0 4px;
+  color: var(--uo-text-muted);
+}
+
+.as-description {
+  margin-bottom: 8px;
+}
+
+.as-props {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.as-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.as-button {
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 5px;
+  background: #f5f5f5;
+  color: #1e1e1e;
+  font: inherit;
+  text-align: left;
+}
+
+.as-button:hover:not(:disabled) {
+  background: #ececec;
+}
+
+.as-button:disabled {
+  color: #bdbdbd;
+}
+
+.as-prop-list {
+  display: grid;
+  gap: 2px;
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.as-prop-list li {
+  display: flex;
+  justify-content: space-between;
+  height: 24px;
+  align-items: center;
+}
+
+.as-kind {
+  color: var(--uo-text-muted);
+}
+
+/* Publish's checklist (CANVAS-COMP-034). */
+.as-publish-list {
+  display: grid;
+  gap: 4px;
+  min-width: 320px;
+  max-height: 320px;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+.as-publish-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+}
+
+.as-publish-list .cv-ui-check {
+  flex: 1;
+}
+
+.as-publish-change {
+  color: var(--uo-text-muted);
+  font-size: 11px;
+}
+
+.as-foot {
+  padding: 8px;
+}
+
+/* Import from another workbook (CANVAS-COMP-031). */
+.as-import-list {
+  display: grid;
+  gap: 6px;
+  min-width: 360px;
+  max-height: 320px;
+  margin: 8px 0 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+.as-import-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.as-import-list li .as-well {
+  flex: none;
+  width: 88px;
+  height: 56px;
+}
+
+.as-import-list li .cv-ui-check {
+  flex: 1;
+}
+
+.as-import-list li[data-here] {
+  opacity: 0.5;
+}
+
+.sb-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sb-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 320px;
+  overflow: auto;
+  display: grid;
+  gap: 4px;
+}
+
+.sb-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}

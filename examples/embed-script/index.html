@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Usual Office on a page</title>
+    <link rel="stylesheet" href="./page.css" />
+    <!-- The one script the page needs. -->
+    <script type="module" src="/vendor/usual-office/embed.js"></script>
+    <script type="module" src="./mount.js"></script>
+  </head>
+  <body>
+    <header>
+      <strong>A page that edits a Word file</strong>
+      <button type="button" id="download" disabled>Download .docx</button>
+      <output id="status">Opening…</output>
+    </header>
+    <div id="app"></div>
+  </body>
+</html>

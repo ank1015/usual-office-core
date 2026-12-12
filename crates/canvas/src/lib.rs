@@ -54,8 +54,11 @@ pub mod page;
 pub mod prototypes;
 pub mod reads;
 pub mod render;
+#[cfg(feature = "schema")]
+pub mod schema;
 mod streams;
 pub mod systems;
+mod tab;
 pub mod tokens;
 pub mod trees;
 pub mod util;

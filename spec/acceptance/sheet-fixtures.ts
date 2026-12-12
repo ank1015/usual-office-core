@@ -38,18 +38,10 @@ export async function openSheetFixture(page: Page, native: string) {
         req.addEventListener('success', () => resolve(req.result));
         req.addEventListener('error', () => reject(req.error));
       });
-      const tx = db.transaction(['workbooks', 'tabs', 'checkpoints', 'chunks'], 'readwrite');
+      const tx = db.transaction(['workbooks', 'checkpoints', 'chunks'], 'readwrite');
       const workbooks = tx.objectStore('workbooks');
-      const tabs = tx.objectStore('tabs');
       const checkpoints = tx.objectStore('checkpoints');
       const chunks = tx.objectStore('chunks');
-      const common = {
-        book,
-        bookName: 'Untitled workbook',
-        createdAt: 1,
-        updatedAt: 1,
-        lastOpenedAt: 1,
-      };
       const ids = sheets.map(() => crypto.randomUUID());
       const bookReq = workbooks.get(book);
       bookReq.addEventListener('success', () => {
@@ -65,7 +57,7 @@ export async function openSheetFixture(page: Page, native: string) {
                   id: string;
                   kind: string;
                   name: string;
-                  sheet?: string;
+                  part?: string;
                   color?: string;
                   hidden?: boolean;
                 }[];
@@ -74,26 +66,15 @@ export async function openSheetFixture(page: Page, native: string) {
             }
           | undefined;
         if (!bookRec) return;
-        const offset = bookRec.book.tabs.length;
         sheets.forEach((sheet, i) => {
           const id = ids[i] ?? crypto.randomUUID();
           bookRec.book.tabs.push({
             id,
             kind: 'sheet',
             name: sheet.name,
-            sheet: sheet.id,
+            part: sheet.id,
             ...(sheet.color && { color: sheet.color }),
             ...(sheet.hidden && { hidden: true }),
-          });
-          tabs.put({
-            ...common,
-            id,
-            name: sheet.name,
-            kind: 'sheet',
-            sheet: sheet.id,
-            ...(sheet.color && { color: sheet.color }),
-            ...(sheet.hidden && { hidden: true }),
-            tab: offset + i,
           });
         });
         bookRec.contents['sheets'] = bookRec.revision;
@@ -124,8 +105,9 @@ export async function openSheetFixture(page: Page, native: string) {
     },
     { book: workbookId, content: native },
   );
-  // Loaded again: the page's open copy of the workbook still has the book that was replaced.
+  // Loaded as a new page: the page's open copy of the workbook still has the book that was
+  // replaced, and would not find the new tab.
+  await page.goto('/favicon.svg');
   await page.goto('/#/book/' + workbookId + '/' + tabId);
-  await page.reload();
   await expect(page.getByRole('grid', { name: 'Sheet', exact: true })).toBeVisible();
 }

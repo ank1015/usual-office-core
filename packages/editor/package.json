@@ -1,0 +1,86 @@
+{
+  "name": "@usual-office/editor",
+  "version": "0.1.0",
+  "description": "The editors, in React: a workbook's tabs, their ribbons and panels, and the pieces of a workspace.",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ank1015/usual-office-core.git",
+    "directory": "packages/editor"
+  },
+  "type": "module",
+  "sideEffects": [
+    "*.css"
+  ],
+  "files": [
+    "dist",
+    "assets"
+  ],
+  "exports": {
+    ".": "./src/index.ts",
+    "./docs": "./src/docs.tsx",
+    "./sheets": "./src/sheets.tsx",
+    "./canvas": "./src/canvas.tsx",
+    "./slides": "./src/slides.tsx",
+    "./workspace": "./src/workspace/index.ts",
+    "./vite": "./src/canvas/runtime/vitePlugin.ts",
+    "./style.css": "./src/styles.css",
+    "./fonts.css": "./src/fonts.css"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "./docs": {
+        "types": "./dist/docs.d.ts",
+        "default": "./dist/docs.js"
+      },
+      "./sheets": {
+        "types": "./dist/sheets.d.ts",
+        "default": "./dist/sheets.js"
+      },
+      "./canvas": {
+        "types": "./dist/canvas.d.ts",
+        "default": "./dist/canvas.js"
+      },
+      "./slides": {
+        "types": "./dist/slides.d.ts",
+        "default": "./dist/slides.js"
+      },
+      "./workspace": {
+        "types": "./dist/workspace/index.d.ts",
+        "default": "./dist/workspace/index.js"
+      },
+      "./vite": {
+        "types": "./dist/canvas/runtime/vitePlugin.d.ts",
+        "default": "./dist/canvas/runtime/vitePlugin.js"
+      },
+      "./style.css": "./dist/styles.css",
+      "./fonts.css": "./dist/fonts.css"
+    }
+  },
+  "dependencies": {
+    "@usual-office/core": "workspace:*",
+    "@usual-office/session": "workspace:*"
+  },
+  "peerDependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "vite": "^8.4.0"
+  },
+  "peerDependenciesMeta": {
+    "vite": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "vite": "^8.4.0"
+  }
+}

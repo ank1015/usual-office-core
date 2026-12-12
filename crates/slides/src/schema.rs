@@ -1,5 +1,6 @@
 //! The operation schema (SLIDES-AGENT-008): a JSON Schema of every operation, generated from the
-//! types, with an example of each. Every example applies to [`fixture`].
+//! types, with an example of each. Every example applies to [`fixture`]. And the schema of the
+//! native file (SLIDES-MODEL-002), generated from the model's types.
 
 use crate::ops::Op;
 use schemars::{Schema, schema_for};
@@ -172,3 +173,135 @@ pub fn op_examples() -> Vec<(String, Value)> {
         })
         .collect()
 }
+
+/// The JSON Schema of the native file (SLIDES-MODEL-002), as [`crate::Deck::to_json`] writes it
+/// (with or without the assets' bytes) and [`crate::Deck::from_json`] reads it.
+#[cfg(feature = "json-snapshots")]
+pub fn file() -> Schema {
+    schema_for!(DeckFile)
+}
+
+/// A deck's native file, `usual-office/slides` version 1 (SLIDES-MODEL-002), as `Deck::to_json`
+/// writes it and `Deck::from_json` reads it: the deck as one JSON object. Each part the deck
+/// models holds its `PresentationML` or `DrawingML` element as one string of compact XML (see
+/// `Xml`). Keys it does not know are ignored.
+#[derive(schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+#[allow(dead_code)]
+struct DeckFile {
+    #[schemars(extend("const" = "usual-office/slides"))]
+    format: String,
+    #[schemars(extend("const" = 1))]
+    version: u32,
+    revision: u64,
+    size: crate::model::SlideSize,
+    notes_size: crate::model::NotesSize,
+    themes: Vec<crate::model::Theme>,
+    /// Each with its layouts, in order.
+    masters: Vec<crate::model::Master>,
+    /// In order.
+    slides: Vec<crate::model::Slide>,
+    #[serde(default)]
+    sections: Vec<crate::model::Section>,
+    /// What the file's section list holds that the deck does not model.
+    #[serde(default)]
+    sections_kept: Kept,
+    #[serde(default)]
+    shows: Vec<crate::model::CustomShow>,
+    #[serde(default)]
+    notes_master: Option<crate::model::NotesMaster>,
+    #[serde(default)]
+    handout_master: Option<crate::model::NotesMaster>,
+    /// The bytes the deck holds once: each named by its SHA-256, its bytes in `assetData` or
+    /// kept apart from the content.
+    #[serde(default)]
+    assets: Vec<crate::model::Asset>,
+    /// The `p:cmAuthorLst` part.
+    #[serde(default)]
+    comment_authors: Option<crate::model::Part<()>>,
+    /// The `p188:authorLst` part.
+    #[serde(default)]
+    authors: Option<crate::model::Part<()>>,
+    /// The `p:presentationPr` part.
+    #[serde(default)]
+    show_settings: Option<crate::model::Part<()>>,
+    /// The `a:tblStyleLst` part.
+    #[serde(default)]
+    table_styles: Option<crate::model::Part<()>>,
+    /// The `cp:coreProperties` part.
+    #[serde(default)]
+    properties: Option<crate::model::Part<()>>,
+    /// The `p:presentation` part.
+    presentation: crate::model::Part<()>,
+    #[serde(default)]
+    kept: Vec<crate::model::KeptPart>,
+    #[serde(default)]
+    charts: Vec<crate::chart::ChartPart>,
+    #[serde(default)]
+    package: crate::model::Package,
+    /// The assets' bytes as base64 by asset id, when written with them.
+    #[serde(default)]
+    asset_data: Option<std::collections::BTreeMap<String, String>>,
+}
+
+/// An element, and everything in it, as one string of compact XML: the element as the part has
+/// it, with the engine's own data in the internal `uo:` namespace.
+#[derive(schemars::JsonSchema, Default)]
+#[allow(dead_code)]
+pub(crate) struct Xml(String);
+
+/// A part the deck models: its name, its element as compact XML and its relationships. Every
+/// field may be left out.
+#[derive(schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", default)]
+#[schemars(rename = "Part")]
+#[allow(dead_code)]
+#[derive(Default)]
+struct PartSchema {
+    path: String,
+    xml: Xml,
+    rels: Vec<Rel>,
+}
+
+impl<T> schemars::JsonSchema for crate::model::Part<T> {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        PartSchema::schema_name()
+    }
+
+    fn json_schema(generator: &mut schemars::SchemaGenerator) -> Schema {
+        PartSchema::json_schema(generator)
+    }
+}
+
+/// A relationship of a part: its id in the part, its type (the whole URI), and the part it
+/// names (by part name) or the address outside the package.
+#[derive(schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+#[allow(dead_code)]
+pub(crate) struct Rel {
+    id: String,
+    kind: String,
+    target: String,
+    /// Whether `target` is outside the package.
+    #[serde(default)]
+    external: bool,
+    /// Its `Target` as the file wrote it, written again while it still names the same part.
+    #[serde(default)]
+    written: String,
+}
+
+/// What an element holds that the deck does not model, kept to be written again: its
+/// attributes as `[name, value]`, and its children as `[slot, xml, namespaces]`, each child's
+/// XML with the `[prefix, uri]` namespaces it uses.
+#[derive(schemars::JsonSchema, Default)]
+#[allow(dead_code)]
+pub(crate) struct Kept {
+    #[serde(default)]
+    attrs: Vec<(String, String)>,
+    #[serde(default)]
+    children: Vec<KeptChild>,
+}
+
+/// A child element kept: its slot among the element's children, its XML, and the
+/// `[prefix, uri]` namespaces it uses.
+type KeptChild = (u16, String, Vec<(String, String)>);

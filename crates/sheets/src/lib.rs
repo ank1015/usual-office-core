@@ -38,11 +38,12 @@ mod reverse;
 #[cfg(feature = "schema")]
 pub mod schema;
 mod sheet;
+pub mod sheets;
 mod structure;
 mod style_table;
+mod tab;
 #[cfg(feature = "verify-reverse")]
 mod verify;
-pub mod workbook;
 #[cfg(feature = "files")]
 pub mod xlsx;
 
@@ -97,4 +98,4 @@ pub use restore::{
     CellInput, CellText, ListRestore, RegionsRestore, Restore, SheetParts, SheetPut, SheetRestore,
 };
 pub use reverse::{Applied, Changed, SheetChange};
-pub use workbook::{CellView, SheetInfo, Workbook};
+pub use sheets::{CellView, SheetInfo, Sheets};

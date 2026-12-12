@@ -1,7 +1,7 @@
 // Linking a canvas element (spec/canvas/links.md, CANVAS-LINK-010), in the app.
 import { type BrowserContext, type Page, expect, test } from '@playwright/test';
 
-import { readStoredContent } from './idb-v2.ts';
+import { readStoredContent } from './idb.ts';
 
 /** A workbook with a sheet whose A1 holds Quarterly, and a canvas whose `p` is linked to it. */
 async function linkedParagraph(page: Page, context: BrowserContext) {

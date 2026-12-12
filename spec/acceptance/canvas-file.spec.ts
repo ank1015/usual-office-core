@@ -305,7 +305,7 @@ test('CANVAS-IO-010: a canvas page of a workbook PDF draws a Google font the app
   const family = 'Space Mono';
   const file = 'https://fonts.gstatic.com/test/fixture.woff2';
   const fontBytes = readFileSync(
-    new URL('../../apps/web/public/fonts/selawkb.woff2', import.meta.url),
+    new URL('../../packages/editor/assets/fonts/selawkb.woff2', import.meta.url),
   );
   const requests: string[] = [];
   await context.route('https://fonts.googleapis.com/**', (route) => {

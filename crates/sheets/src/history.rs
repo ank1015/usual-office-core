@@ -19,7 +19,7 @@ use crate::restore::{RegionsRestore, Restore, SheetParts};
 use crate::reverse::{joined, separate_moves};
 use crate::{
     Applied, CalculationMode, CellRef, ClearMode, DataAxis, DeleteShift, DrawingPlacement, Error,
-    InsertShift, MAX_COLS, MAX_ROWS, Op, Range, Workbook, cell::column_name,
+    InsertShift, MAX_COLS, MAX_ROWS, Op, Range, Sheets, cell::column_name,
 };
 
 /// The most cells an item lists; the others are counted.
@@ -348,8 +348,8 @@ fn regions_of<T>(restore: Option<&RegionsRestore<T>>) -> impl Iterator<Item = Ra
     })
 }
 
-impl Workbook {
-    /// Applies a change, as [`Workbook::apply_ops_with_reverse`] does, and says what it did: the items
+impl Sheets {
+    /// Applies a change, as [`Sheets::apply_ops_with_reverse`] does, and says what it did: the items
     /// a file's history lists for it, and where it was made.
     ///
     /// # Errors

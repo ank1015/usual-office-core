@@ -2,11 +2,11 @@
 
 use crate::formula::retarget_moved_input;
 use crate::sheet::Sheet;
-use crate::{CellRef, Error, InsertShift, MAX_INPUT_LEN, Range, Workbook};
+use crate::{CellRef, Error, InsertShift, MAX_INPUT_LEN, Range, Sheets};
 
 use super::clipboard::{Placement, destination};
 
-impl Workbook {
+impl Sheets {
     pub(crate) fn move_range(
         &mut self,
         source: &str,

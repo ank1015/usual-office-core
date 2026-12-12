@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Presence harness</title>
+    <style>
+      body {
+        margin: 0;
+      }
+      #root {
+        display: grid;
+        grid-template-rows: auto 1fr;
+        height: 100dvh;
+      }
+      #published {
+        overflow: hidden;
+        max-height: 3em;
+        font: 11px monospace;
+        white-space: pre;
+      }
+      .presence-editor {
+        position: relative;
+        min-height: 0;
+        overflow: hidden;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="./src/presence.tsx"></script>
+  </body>
+</html>

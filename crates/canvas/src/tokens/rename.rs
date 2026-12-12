@@ -10,6 +10,7 @@ use super::model::{ends_reference, name_at, var_calls};
 
 /// One rename to carry through CSS and HTML text.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Rewrite {
     /// `var(--from` followed by spaces, `,` or `)` becomes `var(--to` (CANVAS-TOKEN-009).

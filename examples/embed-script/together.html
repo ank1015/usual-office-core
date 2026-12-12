@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Usual Office embed: two editors, one workbook</title>
+    <link rel="stylesheet" href="./demos.css" />
+    <script type="module" src="/vendor/usual-office/embed.js"></script>
+    <script type="module" src="./together.js"></script>
+  </head>
+  <body class="demo">
+    <div class="bar">
+      <span class="title">Two editors, one workbook</span>
+      <output id="status">Opening…</output>
+      <span class="spacer"></span>
+      <button type="button" id="reload">Reload the page</button>
+      <button type="button" id="fresh">Start again from the file</button>
+      <a href="./demos.html">All demos</a>
+    </div>
+    <div class="pair">
+      <div>
+        <div class="who ada">
+          Ada: <code>UsualOffice.mount(left, { file, storage: 'indexeddb' })</code>
+        </div>
+        <div class="host" id="left"></div>
+      </div>
+      <div>
+        <div class="who grace">
+          Grace: <code>UsualOffice.mount(right, { book, storage: 'indexeddb' })</code>
+        </div>
+        <div class="host" id="right"></div>
+      </div>
+    </div>
+  </body>
+</html>

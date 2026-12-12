@@ -1,0 +1,126 @@
+/* Unified semantic design tokens and per-editor accent contracts. */
+
+@layer tokens {
+  :root {
+    /* Surfaces */
+    --uo-surface: #fff;
+    --uo-surface-subtle: #f5f5f5;
+    --uo-surface-hover: #f5f5f5;
+    --uo-surface-pressed: #e0e0e0;
+    --uo-surface-selected: #ebebeb;
+
+    /* Text (all pass WCAG AA >= 4.5:1 on white and subtle surfaces) */
+    --uo-text: #242424;
+    --uo-text-secondary: #424242;
+    --uo-text-muted: #616161;
+    --uo-text-disabled: #bdbdbd;
+
+    /* Borders & dividers */
+    --uo-border: #d1d1d1;
+    --uo-border-subtle: #e0e0e0;
+
+    /* Semantic danger (unified across Workspace, Docs, Sheets, Slides, Canvas) */
+    --uo-danger: #c50f1f;
+    --uo-danger-bg: #fdf3f4;
+
+    /* Radii */
+    --uo-radius-xs: 2px;
+    --uo-radius-sm: 4px;
+    --uo-radius-md: 6px;
+    --uo-radius-lg: 8px;
+    --uo-radius-pill: 999px;
+
+    /* Elevation shadows */
+    --uo-shadow-card: 0 0 2px rgb(0 0 0 / 12%), 0 2px 4px rgb(0 0 0 / 14%);
+    --uo-shadow-menu: 0 0 2px rgb(0 0 0 / 12%), 0 8px 16px rgb(0 0 0 / 14%);
+    --uo-shadow-dialog: 0 0 8px rgb(0 0 0 / 12%), 0 32px 64px rgb(0 0 0 / 14%);
+
+    /* Z-index scale */
+    --uo-z-sticky: 5;
+    --uo-z-dropdown: 20;
+    --uo-z-dialog: 40;
+    --uo-z-toast: 60;
+    --uo-z-overlay: 100;
+
+    /* Motion */
+    --uo-duration-fast: 150ms;
+    --uo-duration-normal: 250ms;
+    --uo-duration-slow: 350ms;
+    --uo-ease: cubic-bezier(0.1, 0.9, 0.2, 1);
+
+    /* Default accent contract (Home & Sheets — Excel green) */
+    --uo-accent: #0f7c41;
+    --uo-accent-hover: #0c6a37;
+    --uo-accent-pressed: #0a5a2f;
+    --uo-accent-text: #11703b;
+    --uo-accent-soft: #caead8;
+    --uo-accent-line: #a1d8b9;
+
+    /* Other people's cursors and selections (presence): each person has one, by their ID. */
+    --uo-presence-1: #c239b3;
+    --uo-presence-2: #0f6cbd;
+    --uo-presence-3: #ca5010;
+    --uo-presence-4: #0f7c41;
+    --uo-presence-5: #7719aa;
+    --uo-presence-6: #038387;
+    --uo-presence-7: #c50f1f;
+    --uo-presence-8: #4f6bed;
+    --uo-presence-highlight: 22%;
+    --uo-presence-tag-text: #fff;
+    /* The read-only viewers (view/view.css): their ground, the gap between pages, a page's edge */
+    --uo-view-ground: transparent;
+    --uo-view-gap: 16px;
+    --uo-view-page-shadow: 0 0 0 1px #d2d2d2, 0 1px 3px rgb(0 0 0 / 12%);
+  }
+
+  /* Docs accent contract (Word blue) */
+  .uo-editor[data-editor='doc'],
+  .editor:not(.sheet-active, .canvas-active, .slides-active),
+  .x-dialog.editor-dialog:not(.sheet-tab-dialog, .cv-dialog),
+  .doc-insert-dialog {
+    --uo-accent: var(--uo-theme-accent, #185abd);
+    --uo-accent-hover: var(--uo-theme-accent-hover, #124a9d);
+    --uo-accent-pressed: var(--uo-theme-accent-pressed, #0f3c80);
+    --uo-accent-text: var(--uo-theme-accent-text, #0f6cbd);
+    --uo-accent-soft: var(--uo-theme-accent-soft, #e6f0fb);
+    --uo-accent-line: var(--uo-theme-accent-line, #b4d0f7);
+  }
+
+  /* Sheets accent contract (Excel green) */
+  .uo-editor[data-editor='sheet'],
+  .uo-editor.sheet-active,
+  .editor.sheet-active,
+  .sheet-surface,
+  .editor-dialog.sheet-tab-dialog {
+    --uo-accent: var(--uo-theme-accent, #0f7c41);
+    --uo-accent-hover: var(--uo-theme-accent-hover, #0c6a37);
+    --uo-accent-pressed: var(--uo-theme-accent-pressed, #0a5a2f);
+    --uo-accent-text: var(--uo-theme-accent-text, #11703b);
+    --uo-accent-soft: var(--uo-theme-accent-soft, #caead8);
+    --uo-accent-line: var(--uo-theme-accent-line, #a1d8b9);
+  }
+
+  /* Slides accent contract (PowerPoint orange) */
+  .uo-editor[data-editor='slides'],
+  .editor.slides-active {
+    --uo-accent: var(--uo-theme-accent, #c43e1c);
+    --uo-accent-hover: var(--uo-theme-accent-hover, #a73417);
+    --uo-accent-pressed: var(--uo-theme-accent-pressed, #8c2b12);
+    --uo-accent-text: var(--uo-theme-accent-text, #b43617);
+    --uo-accent-soft: var(--uo-theme-accent-soft, rgb(196 62 28 / 12%));
+    --uo-accent-line: var(--uo-theme-accent-line, rgb(196 62 28 / 35%));
+  }
+
+  /* Canvas accent contract (Figma/OneNote purple) */
+  .uo-editor[data-editor='canvas'],
+  .editor.canvas-active,
+  .x-dialog.editor-dialog.cv-dialog,
+  .harness-page {
+    --uo-accent: var(--uo-theme-accent, #7719aa);
+    --uo-accent-hover: var(--uo-theme-accent-hover, #661592);
+    --uo-accent-pressed: var(--uo-theme-accent-pressed, #561278);
+    --uo-accent-text: var(--uo-theme-accent-text, #6a1699);
+    --uo-accent-soft: var(--uo-theme-accent-soft, rgb(119 25 170 / 10%));
+    --uo-accent-line: var(--uo-theme-accent-line, rgb(119 25 170 / 35%));
+  }
+}

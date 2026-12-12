@@ -1,68 +1,138 @@
-# Local document editing
+# Architecture
 
-Home creates a blank document or reads a Word file through `@usual-office/core`. It writes the native snapshot to IndexedDB and opens `#/doc/<id>`. Opening a file reads its snapshot into a new wasm `Document` handle. The browser frees the handle when the editor closes.
+This page follows an edit from the browser, through the Rust engines, to storage and to the
+other copies of the workbook. [The vision](vision.md) says why the parts are cut this way.
+[The decisions](decisions/README.md) record each choice, and [the specifications](../spec/README.md)
+the behaviour.
 
-Typing, ribbon commands, comments and review actions produce `Op` values. The editor submits an ordered batch to Rust. Rust validates and applies the batch atomically and returns its reverse in undo order. Undo and redo apply those reverse operations through the same engine. The editor groups typing and retains up to 100 undo steps for the open session.
+## The layers
 
-## The engine and app boundary
+Each layer uses only the layers below it. `boundaries.json` lists what each crate and package
+may depend on, and `pnpm check` enforces it.
 
-Opening the editor reads the resolved document and comments once. The wasm handle keeps that projection. Each successful operation batch returns its reverse and a change record computed against the previous resolved view. Body blocks, margin paragraphs, notes and comment threads use stable IDs. A change carries the new values at their final indices and, when order changes, one splice with the replacement IDs. Changes to page settings, bookmarks and styles carry the affected fields. Clearing an optional field removes it from the mirror. Rust resolves list labels, references, TOC entries and review marks before comparing views, so changes can reach beyond the operation's target. A batch that only inserts or deletes text and keeps every inline object changes no derived value except the TOC entry of a listed heading. Such a batch replaces the edited paragraphs' runs in their entries of the previous view, without resolving or comparing the whole document. A listed heading, an authored TOC, a caption or a text box in the paragraph takes the full comparison. Debug builds check every patched view against a fresh one.
+| Layer   | Where                                       | What it owns                                                                                                                                                   |
+| ------- | ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Engines | `crates/docs`, `sheets`, `canvas`, `slides` | Each kind's model, its operations and its native file, in pure Rust. Office files are read and written by `ooxml` and `drawingml`.                             |
+| Book    | `crates/book`, `crates/base`                | The workbook's structure (tabs, groups, name, timezone), the change that carries every tab's edits, and what all the engines share.                            |
+| wasm    | `crates/wasm`, `wasm-io`, `wasm-server`     | The engines behind wasm-bindgen: one module per engine, Office I/O in its own module loaded on use, and a headless runtime for servers (`bundle`).             |
+| Core    | `packages/core`                             | Typed handles over the modules (`Document`, `Sheets`, `Canvas`, `Deck`, `Book`), `load()`, asset stores, checkpoints, and the backend protocol.                |
+| Session | `packages/session`                          | An open workbook over any backend: it applies and commits changes, follows others' changes, and keeps undo, presence and links. IndexedDB and memory backends. |
+| Editor  | `packages/editor`                           | The React editors. They edit the `Session` their host gives them, and everything else of the page comes through props.                                         |
+| Hosts   | `packages/embed`, `apps/web`, `examples`    | The embed (one script, an element or an iframe), the reference app (routing, the file list, offline support), and programs that use the packages.              |
 
-The TypeScript wrapper patches the editor's mirror synchronously and shares unchanged objects with the previous revision. Consumers treat the mirror as read-only. Undo, redo and automatic link updates use the same batch path. A future network caller can submit an ordered batch through this interface. Independent callers can still request a fresh full view.
+The engines decide what a workbook contains. The session decides what has been saved, and in
+which order. The host decides everything about the page: its address, its storage, the
+person's name and preferences, and fonts.
 
-## Files and storage
+## An edit, end to end
 
-Native JSON has a top-level `version` of 1, a `doc` object and an optional `comments` array. The document contains page settings, ordered body blocks, header and footer paragraphs and notes. Paragraph runs hold formatting, revision marks and inline objects. Comment threads anchor to paragraph IDs and UTF-16 offsets. Default-valued and empty fields may be omitted. `Document.fromJson` validates the file, and `toJson` writes it.
+1. **The editor makes operations.** Typing, a ribbon command, a comment or a drag gives each
+   kind's operations (`contracts/ops/`). The editor puts them in a change (`ChangeBuilder`):
+   an ID, the author, the time, and one part for each tab it touches
+   (`contracts/change.schema.json`). It calls `session.edit(change)`, or `session.record` for
+   a change an engine has already applied, as a canvas's session does.
+2. **The engines apply it, all or none.** The session's `Workbook` applies each part to the
+   engine mounted at its tab (`applyChange`). Rust validates and applies a part atomically and
+   returns its reverse. If any part is refused, the parts already applied are reversed, and
+   the change was never made (CHANGE-ENV-002). Time, random numbers and new IDs come from the
+   change, not the machine, so every copy that applies it gets the same result (CHANGE-SAME).
+3. **The editor shows it.** Each kind reads what changed from its handle (next section). The
+   session tells listeners through `on('change')`.
+4. **The session keeps the reverse.** Undo and redo commit new changes made of the reverse
+   (CHANGE-LOG-005). Each copy undoes only its own changes.
+5. **The change is committed in order.** The session's `WorkbookCopy` commits its changes one
+   at a time, each with the revision it was made at (CHANGE-LOG-002). The backend accepts the
+   change and gives it the next revision, or answers with the changes the copy has not seen.
+   The copy then takes back its own changes that are not yet accepted, applies the others',
+   and applies its own again. A host may pass a `move` function to move them past the others'
+   first (CHANGE-LOG-003). Until accepted, own changes are kept with the host's `keep`
+   (`pageKeep()` in a browser), so a page closed mid-commit loses nothing.
+6. **Other copies follow.** Every other open copy applies each accepted change once, in order,
+   to the engines it has open (CHANGE-LOG-004). On one device, pages hear of changes through
+   the backend's channels. A remote backend's `follow` brings them from elsewhere.
+7. **The content is folded.** A backend keeps each engine's content at a revision, plus the
+   changes after it. After an accepted change paints, and at once when the page is hidden or
+   the tab closes, the session folds the changes into the content (CHANGE-LOG-006). The content
+   goes as a binary checkpoint (`contracts/checkpoint.md`) to a backend that keeps them, as the
+   IndexedDB one does, and as JSON to the others.
 
-The IndexedDB database `usual-office-documents` is version 1. Its `documents` store keys each file by an ID. Each record holds its title, creation, last-edit and last-open times, native JSON and up to 100 local change descriptions. An edit is saved once its frame has painted (or after 100 ms in a hidden tab), with at most one content write in flight: edits made while it is written share the next snapshot and IndexedDB transaction, including all their history entries. Hiding the page, leaving the editor and explicit Save flush pending edits immediately. A page being hidden or closed may not run a read's callback, so it writes the whole record without reading it first: the record as the tab last read or wrote it, with the latest content and history, committed before the lifecycle event returns. Save notices from other tabs carry renames and deletes, which the tab applies to that record at once before reading it again. A closing write's notice says which name it wrote; a tab that renamed or deleted the file in the last ten seconds and sees an older name, or any closing write of a file it deleted, writes its change again, so a closing write that lands just after a rename or delete elsewhere does not undo it. Document IDs in home URLs belong to that browser.
+## The boundary between the engines and the editors
 
-Word import decodes the zipped Office Open XML parts into the document model and reports unsupported content. Word export runs in a worker. It opens the latest native checkpoint, replays any operations captured between that checkpoint and the download click, and transfers the Word bytes back to the browser. PDF export uses the browser's print dialog and the paginated print view.
+A call into wasm costs a copy across the boundary, so the handles hand back what changed
+rather than the whole of it:
 
-## Running offline
+- **Documents.** Once the editor asks for `editorView()`, each `apply` returns the reverse with
+  a record of what changed, compared with the previous view. Body blocks, margin paragraphs,
+  notes and comment threads have stable IDs. A record carries the new values at their final
+  indices, and one splice when order changes. Rust resolves list labels, references, TOC
+  entries and review marks first, so a record can reach past an operation's target. A batch
+  that only inserts or deletes text replaces the edited paragraphs' runs without comparing the
+  whole document. The TypeScript wrapper patches the view at once and keeps the unchanged
+  objects, which is what React redraws by. Debug builds check every patched view against a
+  fresh one.
+- **Sheets.** One `Sheets` handle keeps every grid of the workbook, with the dependency graph
+  for formulas across sheets. The editor reads ranges, layout, formats, merges and objects as
+  it draws. `apply` answers with the regions that changed.
+- **Canvases and HTML.** Each frame is an iframe whose `srcdoc` is the frame's HTML. A runtime
+  inside it, a script file the build emits (`canvasRuntime()`), reports selection, layout and
+  text edits back over `postMessage`. A canvas session batches them into operations.
+- **Slides.** The deck lays out a slide in Rust. The editor paints it on a canvas element and
+  measures text through the engine's cache.
 
-Vite builds the app and bundles the WebAssembly engine. The production service worker precaches the shell, editor, fonts, icons and engine. Edits and saves use local memory and IndexedDB.
+## Storage
 
-Calibri uses bundled Carlito where Calibri is unavailable. The Google Fonts catalogue is a
-separate chunk that the editor imports when the picker opens or a document uses an unbundled
-family. The Google Fonts module is the app's only third-party network integration. It requests
-CSS from `fonts.googleapis.com` and WOFF2 files from `fonts.gstatic.com` without credentials,
-a referrer, or document content. It saves both in a versioned Cache Storage cache and registers
-the faces with the browser. Registration invalidates the editor's cached line measurements.
-File › Options controls new requests, and cached families work with downloads turned off.
-Word export carries the family names and lets Word substitute when a family is unavailable.
+A workbook is kept as its changes, in order (decision 0038, spec/changes "The log"). A backend
+implements the protocol in `contracts/backend.md`. `testBackend` from `@usual-office/core/testing`
+checks one against it, optional capabilities included.
 
-## Spreadsheet engine
+- **On the device**, `indexedDbBackend({ name })` keeps one IndexedDB database of that name,
+  version 3 (`packages/session/src/indexeddb/db.ts`):
+  - `workbooks`: each workbook's book, the revisions of its log and its content, and its dates;
+  - `checkpoints` and `chunks`: each engine's content, as JSON or as a binary checkpoint's
+    manifest and chunks;
+  - `logs`: the accepted changes;
+  - `versions`: saved versions of a tab;
+  - `assets`: asset bytes, by workbook.
 
-The shared wasm module exposes both `Document` and `Workbook`. The latter owns every grid
-in one workbook, including the dependency graph for cross-sheet formulas. The two engines
-have independent native files and operation types.
+  It is a caching backend: `withLocalCache(remote, local)` puts it in front of a remote one,
+  and gives the device's copy while offline. Pages on the device hear of each other's changes
+  through `BroadcastChannel`s named after the database.
 
-Import the spreadsheet API and its generated types from `@usual-office/core/sheets`. In a
-browser, first await `loadCore()` from `@usual-office/core`. In Node, call `loadCoreNode()`
-from `@usual-office/core/node`. Both loaders initialize the same module.
+- **In memory**, `memoryBackend()` holds the same log for tests, servers and the embed's
+  `memory` storage.
+- **Pictures and other bytes** are kept apart from content, once per workbook, by the SHA-256
+  of their bytes (CHANGE-ASSET-001). A session's `AssetStore` holds the bytes the open engines
+  name. A change that adds a picture carries the bytes beside it.
+- **A whole workbook as one file** is `.uoffice` (`contracts/uoffice.schema.json`): the book,
+  each engine's native file (`contracts/files/`) and every asset once. `@usual-office/core/io`
+  reads and writes it.
 
-```ts
-import { Workbook, type Op } from '@usual-office/core/sheets';
+## Office files
 
-using book = Workbook.create();
-const [sheet] = book.sheets();
-if (sheet) {
-  const op: Op = { type: 'setCell', sheet: sheet.id, row: 0, col: 0, input: '=6*7' };
-  const { reverse } = book.apply(op);
-  const view = book.readRange(sheet.id, 'A1'); // view.rows[0][0].display is "42"
-  const snapshot = book.toJson();
-  const redo = book.apply(reverse).reverse;
-  book.apply(redo);
-  using reopened = Workbook.fromJson(snapshot);
-}
-```
+Word, Excel and PowerPoint import and export run in the `io` wasm module, loaded the first time
+a file is read or written. Import reads the zipped Office Open XML parts into each engine's
+model, and reports what it does not model. Export writes from the engine's content and the
+asset store. In the editor, Word export runs in a worker that loads only the `io` module.
+`fromXlsx`, `toXlsx` and their docx and pptx kin convert whole workbooks headless. PDF export
+uses the browser's print dialog and each kind's print view.
 
-`apply` also accepts an array as one atomic edit. Its result contains the reverse operations
-and changed regions. `applySummarized(ops, undo)` adds the local Show Changes summary.
-Both accept a caller-supplied formula clock as the last argument and default to the local
-time. Keep one undo stack for all sheet tabs in the workbook and apply each reverse batch in its returned order. `cells(id)` lists occupied
-cells and spill results. The editor can query layout, formatting, merges and objects separately.
-Use `free()` when the editor closes, or scope the handle with `using`.
+## The page around the editor
 
-Spreadsheet snapshots carry the format tag `usual-office/workbook` and version 1.
-Decision 0034 describes the planned browser records for sheet tabs.
+The editor reads nothing of the page. The host passes:
+
+- the session to edit;
+- the person's preferences (`services.preferences`);
+- fonts (`services.fonts`);
+- how to open links and print;
+- `navigate`, which the host maps onto its own address.
+
+`apps/web` keeps the address in the hash, in the editor's link format (`#/book/<id>/<tab>`). It
+gives `localPreferences()` and `googleFonts()`, and opens a session per workbook shown with
+`pageKeep()`. Its production build precaches the shell, the editors, the fonts and the engines
+in a service worker, so it opens offline after the first visit.
+
+`googleFonts()` is the app's only request to a third party. It asks `fonts.googleapis.com` for
+CSS and `fonts.gstatic.com` for WOFF2 files, without credentials, a referrer or document
+content. It caches both in Cache Storage and registers the faces with the browser. Word export
+carries family names, and Word substitutes a family it lacks. Calibri falls back to the
+bundled Carlito.

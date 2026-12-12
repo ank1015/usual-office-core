@@ -1,0 +1,33 @@
+/* The element's box, and the editor filling the element it is mounted in. */
+:host {
+  display: block;
+  position: relative;
+  min-height: 0;
+}
+
+:host([hidden]) {
+  display: none;
+}
+
+.uo-embed-root,
+.uo-embed {
+  height: 100%;
+}
+
+.uo-embed {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* Printing from the element: its print roots are drawn beside the editor in its shadow root
+ * (`usePortalRoot`), where the editor's `body:has(…)` rules cannot reach, so the editor is
+ * hidden here and its pages alone print of it. What else the page prints is the page's. */
+@media print {
+  .uo-embed-root:has(
+    ~ :is(.doc-print, .sheet-print-root, .workbook-print-root, .sl-print-root, .canvas-print-root)
+  ) {
+    display: none !important;
+  }
+}

@@ -19,7 +19,7 @@ pub use validation::{
 
 use serde::{Deserialize, Serialize};
 
-use crate::{CellRef, Error, Op, Range, Value, Workbook};
+use crate::{CellRef, Error, Op, Range, Sheets, Value};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
@@ -30,7 +30,7 @@ pub struct ValidationRangeSource {
     pub range: Range,
 }
 
-impl Workbook {
+impl Sheets {
     pub(crate) fn data_value(&self, sheet: usize, at: CellRef) -> Value {
         self.formulas
             .spilled(crate::formula::Place { sheet, at })

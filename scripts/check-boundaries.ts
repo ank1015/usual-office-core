@@ -1,10 +1,18 @@
-// Checks boundaries.json: every crate and package depends only on what it lists, and every
-// crate and package is listed. Run by `pnpm check`.
+// Checks boundaries.json: every crate and package depends only on what it lists, every crate and
+// package is listed, and no package's own source (tests aside) names what it is forbidden. Run
+// by `pnpm check`.
 
-import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, relative } from 'node:path';
 
-type Rule = { workspace: string[]; external: string[] };
+type Rule = {
+  workspace: string[];
+  external: string[];
+  /** Names its source may not use (a global such as `indexedDB`), paths it may not import
+   * from (`apps/`), and why; `except`: folders of its src/ the rule leaves alone (a browser
+   * test's pages). */
+  forbidden?: { names: string[]; imports?: string[]; except?: string[]; because: string };
+};
 type Boundaries = { crates: Record<string, Rule>; packages: Record<string, Rule> };
 
 const root = join(import.meta.dirname, '..');
@@ -57,6 +65,39 @@ const packages = packageFiles.map((file) => {
 });
 const packageNames = new Set(packages.map((p) => p.name));
 for (const p of packages) check('package', p.name, p.deps, packageNames);
+
+/** Every source file under `dir`, tests aside. */
+function sources(dir: string): string[] {
+  return readdirSync(dir).flatMap((entry) => {
+    const path = join(dir, entry);
+    if (statSync(path).isDirectory()) return sources(path);
+    return /\.(ts|tsx)$/.test(entry) && !/\.(test|spec)\.tsx?$/.test(entry) ? [path] : [];
+  });
+}
+
+// Forbidden names: the words a package's src/ may not contain.
+for (const [i, file] of packageFiles.entries()) {
+  const name = packages[i]?.name ?? '';
+  const forbidden = boundaries.packages[name]?.forbidden;
+  if (!forbidden) continue;
+  const words = new RegExp(`\\b(${forbidden.names.join('|')})\\b`);
+  const paths = forbidden.imports ?? [];
+  const src = join(file, '..', 'src');
+  const except = (forbidden.except ?? []).map((dir) => join(src, dir));
+  for (const source of sources(src)) {
+    if (except.some((dir) => source.startsWith(dir + '/'))) continue;
+    const lines = readFileSync(source, 'utf8').split('\n');
+    for (const [n, line] of lines.entries()) {
+      const specifier = /(?:from|import)\s*\(?\s*'([^']+)'/.exec(line)?.[1] ?? '';
+      const found = words.exec(line)?.[1] ?? paths.find((path) => specifier.includes(path));
+      if (found) {
+        problems.push(
+          `${relative(root, source)}:${n + 1} uses ${found}: ${name} may not (${forbidden.because})`,
+        );
+      }
+    }
+  }
+}
 
 if (problems.length > 0) {
   for (const problem of problems) console.error(`✗ ${problem}`);

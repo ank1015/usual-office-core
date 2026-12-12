@@ -8,7 +8,7 @@ import {
   CoreError,
   fromA1,
   protectionHash,
-  Workbook,
+  Sheets,
   type Clock,
   type Op,
 } from '../../packages/core/src/sheets.ts';
@@ -17,7 +17,7 @@ function at(year: number, month: number, day: number, hour = 12, utcOffsetMinute
   return { unixMs: Date.UTC(year, month - 1, day, hour), utcOffsetMinutes };
 }
 
-function first(workbook: Workbook): string {
+function first(workbook: Sheets): string {
   return workbook.sheets()[0]?.id ?? '';
 }
 
@@ -26,18 +26,18 @@ function setCell(sheet: string, address: string, input: string): Op {
   return { type: 'setCell', sheet, row, col, input };
 }
 
-function valueOf(workbook: Workbook, address: string) {
+function valueOf(workbook: Sheets, address: string) {
   const { row, col } = fromA1(address);
   return workbook.cells(first(workbook)).find((c) => c.row === row && c.col === col)?.value;
 }
 
-function values(workbook: Workbook) {
+function values(workbook: Sheets) {
   return workbook.cells(first(workbook)).map(({ row, col, value }) => ({ row, col, value }));
 }
 
 /** A copy of a workbook, as another device reads it from its file. */
-function copy(workbook: Workbook): Workbook {
-  return Workbook.fromJson(workbook.toJson());
+function copy(workbook: Sheets): Sheets {
+  return Sheets.fromJson(workbook.toJson());
 }
 
 function refusedWith(fn: () => void): string {
@@ -52,7 +52,7 @@ function refusedWith(fn: () => void): string {
 
 describe('[CHANGE-SAME-001] time', () => {
   test("a change keeps what its own time gives, whatever the device's clock", () => {
-    using one = Workbook.create();
+    using one = Sheets.create();
     const sheet = first(one);
     const rows = [1, 2, 3].map((row) =>
       setCell(sheet, `A${row}`, '=IF(TODAY()>45658, -ROW(), ROW())'),
@@ -88,7 +88,7 @@ describe('[CHANGE-SAME-001] time', () => {
   });
 
   test('a clock moving on changes what a copy shows, never its file', () => {
-    using book = Workbook.create();
+    using book = Sheets.create();
     const sheet = first(book);
     book.apply([setCell(sheet, 'A1', '=TODAY()')], at(2026, 3, 4), 'c1');
     const saved = book.toJson();
@@ -100,7 +100,7 @@ describe('[CHANGE-SAME-001] time', () => {
 
 describe('[CHANGE-SAME-002] random numbers', () => {
   test('copies that applied the same changes show the same numbers', () => {
-    using one = Workbook.create();
+    using one = Sheets.create();
     const sheet = first(one);
     one.apply(
       [
@@ -139,7 +139,7 @@ describe('[CHANGE-SAME-002] random numbers', () => {
 
 describe('[CHANGE-SAME-003] access', () => {
   test('each author applies changes with their own access, which no file carries', () => {
-    using book = Workbook.create();
+    using book = Sheets.create();
     const sheet = first(book);
     book.apply(
       [

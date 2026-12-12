@@ -1,12 +1,12 @@
+import { AssetStore } from '../src/index.ts';
 import {
-  addAsset,
   type CommentThread,
   type Doc,
   type DocBlock,
   type DocNote,
   type Paragraph,
   type Run,
-} from '../src/index.ts';
+} from '../src/docs.ts';
 
 const paragraph = (id: string, text: string): Paragraph => ({
   id,
@@ -14,7 +14,8 @@ const paragraph = (id: string, text: string): Paragraph => ({
   runs: [{ text }],
 });
 
-export function longDocument() {
+/** A long document; its pictures' bytes are kept in `assets`. */
+export function longDocument(assets: AssetStore = new AssetStore()) {
   const page = { width: 612, height: 792, margins: { top: 72, right: 72, bottom: 72, left: 72 } };
   const blocks: DocBlock[] = [],
     notes: DocNote[] = [],
@@ -41,7 +42,7 @@ export function longDocument() {
           width: 12,
           height: 12,
           alt: 'Figure',
-          asset: addAsset(
+          asset: assets.put(
             Uint8Array.from(
               atob(
                 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=',
@@ -98,5 +99,5 @@ export function longDocument() {
     header: [paragraph('header', 'Research report')],
     footer: [{ id: 'footer', style: 'Footer', runs: [{ text: '￼', object: { kind: 'page' } }] }],
   };
-  return { doc, comments };
+  return { doc, comments, assets };
 }

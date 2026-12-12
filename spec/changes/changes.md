@@ -17,11 +17,17 @@ A change is `{ id, author, time, parts }`:
 - `time`: `{ unixMs, utcOffsetMinutes }`: when the change was made, and the workbook timezone's
   offset from UTC at that instant (CHANGE-SAME-001). `unixMs` is a whole number of milliseconds
   at or after 0; the offset is a whole number of minutes from −840 to 840.
-- `parts`: one or more, applied in order. A part is one of:
+- `parts`: one or more, applied in order. A part is `{ kind, tab?, ops, ifRevision? }`: `kind`
+  names the engine (1 to 64 characters), `ops` is an array of that engine's operations, and
+  `ifRevision` the revisions the author read, by object, for an engine that refuses a stale
+  change. `tab` names the tab for an engine that backs one tab, and is absent for the book and
+  for an engine that backs every tab of its kind (decision 0041). The kinds a copy applies are
+  the engines it holds; a part of a kind it holds no engine for is refused. The built-in ones:
   - `{ kind: 'book', ops }`: the workbook's structure (CHANGE-BOOK-002);
   - `{ kind: 'document', tab, ops }`: a document tab's operations;
   - `{ kind: 'sheets', ops }`: the workbook's grids (one spreadsheet engine for every sheet tab);
-  - `{ kind: 'canvas', tab, ops, ifRevision? }`: a canvas or HTML tab's operations.
+  - `{ kind: 'canvas', tab, ops, ifRevision? }`: a canvas or HTML tab's operations;
+  - `{ kind: 'slides', tab, ops, ifRevision? }`: a slides tab's operations.
 
 ### CHANGE-ENV-002: All or none
 
@@ -65,9 +71,11 @@ refuses a change whose engine is newer than its own.
 ### CHANGE-BOOK-001: What it keeps
 
 The book model keeps the workbook's `id`, `name`, `timezone` (an IANA name, for example
-`Europe/Berlin`) and its tabs in order. A tab is `{ id, kind, name, group?, color?, hidden? }`,
-`kind` `document`, `sheet`, `canvas` or `html`. A sheet tab also names its grid sheet (`sheet`).
-A group is `{ id, name }`.
+`Europe/Berlin`) and its tabs in order. A tab is
+`{ id, kind, name, group?, color?, hidden?, part? }`. `kind` is open: the built-in kinds are
+`document`, `sheet`, `canvas`, `html` and `slides`, and a host with an engine of its own adds
+its kinds. A tab of an engine that backs every tab of its kind names the part of that engine it
+shows (`part`): a sheet tab names its grid sheet. A group is `{ id, name }`.
 
 ### CHANGE-BOOK-002: Its operations
 
@@ -93,8 +101,8 @@ The book model refuses an operation that would break one of these:
 - Tab names are unique ignoring case. A sheet tab's name follows SHEETS-TABS-004.
 - Group names are not empty and unique ignoring case. A group's tabs are next to each other.
   A group with no tabs is gone.
-- The workbook keeps at least one tab, and at least one tab that is not hidden. A hidden tab is a
-  sheet tab.
+- The workbook keeps at least one tab, and at least one tab that is not hidden. A hidden tab is
+  one that names a part, as a sheet tab does. Two tabs of a kind do not name the same part.
 
 ### CHANGE-BOOK-004: Tabs and their content in one change
 
@@ -102,7 +110,8 @@ The grids keep their sheets' names, order, colours and hidden state too, for for
 `.xlsx`. A change that adds, removes, renames, moves, colours or hides a sheet tab carries the
 grid operation as well, in a `sheets` part of the same change. After the whole change, each
 grid sheet has exactly one tab, and each sheet tab has its grid sheet's name, colour and hidden
-state, the sheet tabs in the grid sheets' order; otherwise the change is refused. A document, canvas or HTML tab added by a change is created by that change with the
+state, the sheet tabs in the grid sheets' order; otherwise the change is refused. The same holds
+for any engine that backs every tab of its kinds: its parts and their tabs. A document, canvas or HTML tab added by a change is created by that change with the
 content its part gives; a removed tab's content is kept in the reverse.
 
 ## The same on every copy
@@ -397,10 +406,12 @@ workbook names, as in CHANGE-ASSET-001.
 
 ### CHANGE-BACKEND-003: A log elsewhere
 
-A hosted build may give the app plugins, on `globalThis.usualOfficePlugins` before its script
-runs (`apps/web/src/plugins.ts`): an upstream log for a workbook, and a function that moves own
-changes (CHANGE-LOG-003). The open app has none, and without them nothing here changes. With an
-upstream, the device's log is a copy of the upstream's:
+A host opens its workbooks through a backend (`@usual-office/session`). The open app keeps
+them on the device (`indexedDbBackend`) and moves nothing. A hosted build starts the app over a
+copy kept on the device of a log elsewhere (`withLocalCache(remote, indexedDbBackend(...))`),
+and gives the function that moves own changes (CHANGE-LOG-003). The other log is an upstream: a
+workbook's log that also gives its snapshot and can be seeded. With one, the device's log is a
+copy of the upstream's:
 
 - **Opening:** a workbook the device lacks is written from the upstream's snapshot (its latest
   revision, the book at a revision, each engine's content at its own, and the changes after

@@ -4,28 +4,30 @@
 // checkpoint and the operations since writes the same Word file.
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
+import { AssetStore } from '../src/index.ts';
 import {
   Document,
   docFromDocx,
-  loadCoreNode,
   type CommentThread,
   type Doc,
   type DocBlock,
   type Op,
   type Paragraph,
-} from '../src/node.ts';
+} from '../src/docs.ts';
 import { longDocument } from './perf-fixture.ts';
 
-loadCoreNode();
+/** The fixtures' pictures' bytes, which every document here is opened with. */
+const assets = new AssetStore();
 
 const fixture = (name: string) =>
   docFromDocx(
-    readFileSync(new URL(`../../../crates/core/tests/fixtures/${name}`, import.meta.url)),
+    readFileSync(new URL(`../../../crates/docs/tests/fixtures/${name}`, import.meta.url)),
+    assets,
   );
 
 /** The long workload, with captions, a cross-reference, an equation and a numbered style. */
 function enrichedLong(): { doc: Doc; comments: CommentThread[] } {
-  const { doc, comments } = longDocument();
+  const { doc, comments } = longDocument(assets);
   const blocks: DocBlock[] = [];
   for (const block of doc.blocks) {
     // Every heading level in the TOC, so typing often reaches a listed heading.
@@ -162,8 +164,8 @@ function links(view: Doc) {
 const suggestion = (i: number) => ({ id: 's' + i, author: 'Reviewer', time: i });
 
 function run(source: { doc: Doc; comments?: CommentThread[] }, seed: number, steps: number) {
-  using start = Document.fromDoc(source.doc, source.comments);
-  using book = Document.openEditor(start.toJson());
+  using start = Document.fromDoc(source.doc, source.comments, { assets });
+  using book = Document.openEditor(start.toJson(), { assets });
   let state = seed;
   const random = (n: number) => {
     state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
@@ -184,7 +186,7 @@ function run(source: { doc: Doc; comments?: CommentThread[] }, seed: number, ste
   };
   const exported = () => {
     const transfer = book.workerSnapshot();
-    using replica = Document.fromCheckpointPacked(transfer.checkpoint);
+    using replica = Document.fromCheckpointPacked(transfer.checkpoint, { assets });
     expect(replica.toJson()).toBe(book.toJson());
   };
   const undos: Op[][] = [],

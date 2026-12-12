@@ -7,6 +7,7 @@ packages/core/wasm-sheets/
 packages/core/wasm-canvas/
 packages/core/wasm-slides/
 packages/core/wasm-io/
-packages/core/wasm-worker/
+packages/core/wasm-server/
 test-results/
 playwright-report/
+examples/*/pkg/

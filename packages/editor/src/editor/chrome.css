@@ -1,0 +1,625 @@
+/* Editor shell & Word/Docs-specific chrome overrides. Shared `.x-*` chrome lives in `ui/chrome.css`. */
+
+@layer editor {
+  .editor.sheet-active .x-top-bar .editor-title {
+    max-width: clamp(80px, calc((100vw - 460px) / 2 - 170px), 320px);
+  }
+
+  @media (max-width: 650px) {
+    .doc-comments-button span {
+      display: none;
+    }
+  }
+
+  /* Custom color picker (Docs/Slides/Canvas) */
+  .x-color-spectrum {
+    position: relative;
+    justify-self: center;
+    width: min(100%, 220px);
+    aspect-ratio: 1;
+    padding: 0;
+    border: 1px solid var(--uo-x-stroke);
+    border-radius: var(--uo-radius-sm);
+    background:
+      linear-gradient(transparent, #000),
+      linear-gradient(90deg, #fff, hsl(var(--color-hue) 100% 50%));
+    cursor: crosshair;
+    touch-action: none;
+  }
+
+  .x-color-spectrum span {
+    position: absolute;
+    width: 12px;
+    height: 12px;
+    border: 2px solid #fff;
+    border-radius: 50%;
+    box-shadow: 0 0 0 1px #333;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+  }
+
+  .editor .x-custom-colors .ribbon-field > .x-color-hue {
+    width: 100%;
+    appearance: none;
+    height: 14px;
+    min-height: 14px;
+    padding: 0;
+    border: 0;
+    border-radius: 3px;
+    background: linear-gradient(90deg, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+    accent-color: var(--uo-accent);
+  }
+
+  .x-color-hue::-webkit-slider-thumb {
+    appearance: none;
+    width: 14px;
+    height: 18px;
+    background: #fff;
+    border: 1px solid #333;
+    border-radius: 3px;
+  }
+
+  .x-color-preview {
+    height: 24px;
+    border: 1px solid var(--uo-x-stroke);
+    border-radius: 3px;
+  }
+
+  .x-color-channels {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  /* Docs Google Fonts menu */
+  .x-font-menu {
+    width: 290px;
+    max-height: min(420px, 68dvh);
+    overflow-anchor: none;
+  }
+
+  .x-font-menu .x-menu-item {
+    padding-left: 28px;
+  }
+
+  .x-font-menu .x-menu-icon {
+    display: none;
+  }
+
+  .x-google-fonts {
+    border-top: 1px solid var(--uo-x-stroke-soft);
+  }
+
+  .x-font-categories {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 0 8px 6px;
+  }
+
+  .x-font-categories button {
+    padding: 2px 6px;
+    border: 1px solid var(--uo-x-stroke-soft);
+    border-radius: var(--uo-radius-sm);
+    background: var(--uo-x-surface);
+    color: var(--uo-x-text);
+    font: inherit;
+    font-size: 12px;
+  }
+
+  .x-font-categories button:hover,
+  .x-font-categories button[aria-pressed='true'] {
+    background: var(--uo-x-hover);
+  }
+
+  .x-font-categories button[aria-pressed='true'] {
+    border-color: var(--uo-x-text-3);
+  }
+
+  .x-google-font-rows {
+    position: relative;
+  }
+
+  .x-google-font-rows > div {
+    position: absolute;
+    inset-inline: 0;
+  }
+
+  .x-font-menu .x-menu-icon:has(.x-icon) {
+    display: grid;
+    width: 16px;
+    color: var(--uo-x-text-3);
+  }
+
+  .x-font-menu .x-menu-item:has(.x-menu-icon .x-icon) {
+    padding-left: 4px;
+  }
+
+  .x-font-menu .x-menu-note {
+    margin-left: 4px;
+  }
+
+  .x-google-font-message {
+    padding: 4px 12px 8px;
+    color: var(--uo-x-text-3);
+  }
+
+  /* Docs dialogs & preview menus */
+  .x-dialog.editor-dialog {
+    font-size: 16px;
+    overflow-wrap: anywhere;
+    accent-color: var(--uo-accent);
+  }
+
+  .editor .x-dialog .ribbon-field > span {
+    font-size: inherit;
+  }
+
+  .x-menu:has(> .x-menu-row > [data-preview]) {
+    width: min(304px, calc(100vw - 8px));
+    min-width: 0;
+  }
+
+  .x-menu-item[data-preview] {
+    height: auto;
+    min-height: 60px;
+    padding: 6px 16px 6px 10px;
+    gap: 12px;
+  }
+
+  .x-menu-item[data-preview] .x-menu-icon,
+  .x-menu-item[data-preview] .x-icon {
+    width: 36px;
+    height: 40px;
+  }
+
+  .x-menu-item[data-preview] .x-menu-text {
+    font-weight: 600;
+  }
+
+  .x-menu-item[data-preview] small {
+    display: block;
+    white-space: pre-line;
+    font-weight: 400;
+    font-size: 13px;
+    color: var(--uo-x-text-3);
+  }
+
+  .x-menu-item[data-preview] .x-menu-measurements {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 8px;
+    line-height: 18px;
+  }
+
+  .x-menu-item[data-preview][data-checked] {
+    outline: 1px solid #8a8886;
+    outline-offset: -2px;
+  }
+
+  .x-menu-item[data-checked] .x-menu-icon:empty::after {
+    content: '✓';
+  }
+
+  /* File menu */
+  .x-menu.x-file-menu {
+    width: 260px;
+    padding-top: 0;
+    overflow: hidden;
+  }
+
+  .x-file-saved {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 36px;
+    margin: 0 0 4px;
+    padding: 0 12px;
+    background: #f2fcf3;
+    color: var(--uo-x-text);
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .x-file-saved[data-state='failed'] {
+    background: var(--uo-danger-bg);
+    color: var(--uo-danger);
+  }
+
+  .x-file-info {
+    display: grid;
+    gap: 6px;
+    min-width: 240px;
+    margin: 0;
+    padding: 8px 12px;
+    font-size: 13px;
+  }
+
+  .x-file-info div {
+    display: grid;
+    grid-template-columns: 72px 1fr;
+    gap: 8px;
+  }
+
+  .x-file-info dt {
+    color: var(--uo-x-text-3);
+  }
+
+  .x-file-info dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .x-dialog-note {
+    margin: 8px 0 0;
+    color: var(--uo-x-text-2);
+    font-size: 13px;
+  }
+
+  .insert-apart {
+    display: contents;
+  }
+
+  /* Workbook tabs */
+  .doc-tabs {
+    display: flex;
+    align-self: stretch;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+    scroll-padding-inline: 1px;
+    padding-inline-end: 1px;
+  }
+
+  .doc-tabs[hidden] {
+    display: none;
+  }
+
+  .doc-tabs > button,
+  .doc-tabs > input {
+    flex: none;
+    max-width: 200px;
+    border-radius: 0;
+    padding: 0 14px;
+    border: 0;
+    border-right: 1px solid #dedede;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .doc-tabs > button {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .doc-tabs > button > .workbook-tab-name {
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .editor .doc-status {
+    background: transparent;
+  }
+
+  .editor > .x-status-bar {
+    background: var(--uo-surface-subtle);
+  }
+
+  .doc-tabs > button:hover {
+    background: var(--uo-surface-selected);
+  }
+
+  .doc-tabs > button[aria-selected='true'] {
+    background: var(--uo-surface);
+    color: #0f6cbd;
+    box-shadow: inset 0 -3px #0f6cbd;
+    font-weight: 600;
+  }
+
+  .doc-tabs > input {
+    box-shadow: inset 0 0 0 1px #0f6cbd;
+    width: 135px;
+    background: var(--uo-surface);
+    outline: 1px solid #0f6cbd;
+    outline-offset: -2px;
+  }
+
+  .doc-tabs > button:focus-visible {
+    outline-offset: -3px;
+  }
+
+  .doc-status > :is(.x-bar-button, .x-menu-button, .x-zoom) {
+    flex-shrink: 0;
+  }
+
+  .doc-tabs > .doc-group-tab {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 220px;
+    padding: 0 10px 0 12px;
+  }
+
+  .doc-group-tab > .x-icon {
+    flex: none;
+  }
+
+  .doc-group-tab > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .doc-group-tab > .doc-group-chevron {
+    display: flex;
+    flex: none;
+    color: var(--uo-text-muted);
+  }
+
+  .doc-group-dialog {
+    width: 380px;
+  }
+
+  .doc-group-choices {
+    display: flex;
+    flex-direction: column;
+    max-height: 220px;
+    overflow-y: auto;
+    padding: 4px;
+    border: 1px solid var(--uo-line);
+    border-radius: var(--uo-radius-md);
+    background: var(--uo-surface);
+    scrollbar-width: thin;
+    scrollbar-color: var(--uo-border) transparent;
+  }
+
+  .doc-group-choices > label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 32px;
+    padding: 0 8px;
+    border-radius: var(--uo-radius-sm);
+    cursor: pointer;
+  }
+
+  .doc-group-choices > label:hover {
+    background: var(--uo-surface-hover);
+  }
+
+  .doc-group-choices input {
+    margin: 0;
+    accent-color: #0f6cbd;
+  }
+
+  .doc-group-choices .x-icon {
+    flex: none;
+  }
+
+  .doc-group-doc {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .doc-group-of {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: auto;
+    padding-left: 12px;
+    color: var(--uo-text-muted);
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  .editor.sheet-surface {
+    flex: 1;
+    height: auto;
+    min-height: 0;
+  }
+
+  .doc-tabs .workbook-tab-name {
+    display: inline-flex;
+    flex-direction: column;
+  }
+
+  .doc-tabs .workbook-tab-name::after {
+    content: attr(data-name);
+    font-weight: 600;
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
+  }
+
+  @media (max-width: 600px) {
+    .editor.sheet-active > .x-status-bar > .doc-status {
+      gap: 2px;
+    }
+
+    .sheet-active .doc-status .x-status-button {
+      width: 28px;
+      overflow: hidden;
+      font-size: 0;
+    }
+
+    .sheet-active .doc-status .x-status-button::before {
+      content: 'Σ';
+      font-size: 16px;
+    }
+
+    .sheet-active .doc-status .x-zoom > .x-bar-button {
+      display: none;
+    }
+  }
+
+  @media (max-width: 400px) {
+    .editor.sheet-active > .x-status-bar {
+      padding-inline: 6px;
+    }
+
+    .editor.sheet-active > .x-status-bar > .doc-status {
+      gap: 0;
+    }
+
+    .editor.sheet-active > .x-status-bar > .doc-status > :is(.x-bar-button, .x-btn) {
+      width: 26px;
+      min-width: 26px;
+    }
+
+    .sheet-active .doc-tabs > button {
+      padding-inline: 10px;
+    }
+  }
+
+  .sheet-active .doc-status .x-status-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+    height: 24px;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    padding: 0 6px;
+    font: inherit;
+    white-space: nowrap;
+  }
+
+  .sheet-active .doc-status .x-status-button:hover {
+    background: var(--uo-surface-selected);
+  }
+
+  .sheet-active .doc-status {
+    user-select: none;
+  }
+
+  .sheet-active .doc-tabs[data-scroll-left] {
+    mask-image: linear-gradient(to right, transparent, #000 12px);
+  }
+
+  .sheet-active .doc-tabs[data-scroll-right] {
+    mask-image: linear-gradient(to left, transparent, #000 12px);
+  }
+
+  .sheet-active .doc-tabs[data-scroll-left][data-scroll-right] {
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      #000 12px,
+      #000 calc(100% - 12px),
+      transparent
+    );
+  }
+
+  .doc-tabs > button[data-tab-colour] {
+    background-color: var(--uo-surface);
+    background-image: linear-gradient(
+      color-mix(in srgb, var(--sheet-tab-colour) 35%, white),
+      color-mix(in srgb, var(--sheet-tab-colour) 12%, white)
+    );
+    color: #202020;
+  }
+
+  .sheet-rename-error {
+    position: absolute;
+    z-index: 6;
+    bottom: 24px;
+    left: 16px;
+    max-width: calc(100% - 32px);
+    padding: 9px 12px;
+    border: 1px solid #d7d7d7;
+    border-left: 3px solid var(--uo-danger);
+    border-radius: var(--uo-radius-sm);
+    background: var(--uo-surface);
+    box-shadow: 0 2px 8px #0002;
+    color: #202020;
+    pointer-events: none;
+  }
+
+  .editor .sheet-tab-dialog .x-dialog-header h2 {
+    color: var(--uo-accent);
+  }
+
+  .sheet-tab-dialog select {
+    border: 1px solid var(--uo-border);
+    border-radius: var(--uo-radius-sm);
+    width: 100%;
+    min-width: 200px;
+    padding: 3px 0;
+  }
+
+  .sheet-tab-dialog select[multiple] option::before {
+    content: '✓';
+    display: inline-block;
+    width: 22px;
+    color: transparent;
+  }
+
+  .sheet-tab-dialog select[multiple] option:checked::before {
+    color: var(--uo-accent);
+  }
+
+  .sheet-tab-dialog select[multiple] option:checked {
+    background: #e1f2e8;
+    color: var(--uo-text);
+  }
+
+  .sheet-tab-dialog option {
+    padding: 5px 10px;
+  }
+
+  /* Focus (DOCS-TAB-008) and a sheet's Full Screen (SHEETS-CHROME-010) */
+  .editor[data-focus] > :is(.editor-header, .x-ribbon-slot, .doc-import-bar, .x-status-bar),
+  .editor[data-focus] > .sheet-surface > .x-ribbon-slot,
+  .editor[data-focus] .sheet-surface .x-main > .x-pane,
+  .editor[data-focus] .sheet-surface .x-formula-bar :is(button, .name-box, .x-formula-actions) {
+    display: none;
+  }
+
+  .editor[data-focus] .sheet-surface .x-formula-bar {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    min-height: 0;
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    pointer-events: none;
+  }
+
+  .editor[data-focus] > .sheet-surface {
+    position: relative;
+  }
+
+  .editor[data-focus] .sheet-surface :is(.grid, .grid-scrollbars) {
+    margin-top: 0;
+  }
+
+  .focus-exit {
+    position: absolute;
+    top: 12px;
+    right: 20px;
+    z-index: var(--uo-z-sticky);
+    display: grid;
+    width: 32px;
+    height: 32px;
+    place-items: center;
+    padding: 0;
+    border: 1px solid var(--uo-x-stroke-soft);
+    border-radius: var(--uo-radius-sm);
+    background: var(--uo-x-surface, var(--uo-surface));
+    box-shadow: var(--uo-x-shadow-card);
+    color: var(--uo-x-icon);
+  }
+
+  .focus-exit:hover {
+    background: var(--uo-x-hover);
+  }
+}

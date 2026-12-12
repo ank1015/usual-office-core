@@ -4,7 +4,7 @@
 //! The io group accepts a real .xlsx path as its optional fourth argument.
 use std::{collections::BTreeMap, env, fs, hint::black_box, time::Instant};
 use usual_base::{ChunkedCheckpoint, decode_checkpoint, encode_checkpoint};
-use usual_sheets::{CellRef, Op, PasteMode, Range, SortKey, Workbook, file, xlsx};
+use usual_sheets::{CellRef, Op, PasteMode, Range, Sheets, SortKey, file, xlsx};
 
 const SHEET: &str = "sheet-1";
 
@@ -33,7 +33,7 @@ fn bench<T>(name: &str, repeats: usize, mut f: impl FnMut(usize) -> T) {
     );
 }
 
-fn edits(book: &mut Workbook, large: bool) {
+fn edits(book: &mut Sheets, large: bool) {
     let last = if large { 99_999 } else { 19 };
     // These two edits touch the same input and one dependent, with a constant and a formula.
     book.apply(set(last, 25, format!("=Y{}+1", last + 1)))
@@ -182,10 +182,10 @@ fn checkpoint(input: &str, large: bool) {
     let manifest = latest.manifest;
     drop(book);
     bench("checkpoint_decode_cold", 5, |_| {
-        Workbook::from_checkpoint(&manifest, &|k| store.get(k).map(Vec::as_slice)).unwrap()
+        Sheets::from_checkpoint(&manifest, &|k| store.get(k).map(Vec::as_slice)).unwrap()
     });
     bench("checkpoint_decode_packed", 5, |_| {
-        decode_checkpoint::<Workbook>(&packed).unwrap()
+        decode_checkpoint::<Sheets>(&packed).unwrap()
     });
 }
 
@@ -202,7 +202,7 @@ fn main() {
     }
     if args[2] == "checkpoint_memory" {
         let packed = fs::read(&args[0]).unwrap();
-        let book: Workbook = decode_checkpoint(&packed).unwrap();
+        let book: Sheets = decode_checkpoint(&packed).unwrap();
         drop(packed);
         black_box(book);
         return;

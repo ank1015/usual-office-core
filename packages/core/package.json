@@ -1,23 +1,84 @@
 {
   "name": "@usual-office/core",
+  "version": "0.1.0",
   "description": "The local document, spreadsheet, slides and canvas engines, with typed wasm interfaces and browser and Node loaders.",
   "private": true,
   "license": "AGPL-3.0-only",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ank1015/usual-office-core.git",
+    "directory": "packages/core"
+  },
   "type": "module",
+  "files": [
+    "dist",
+    "wasm-book",
+    "wasm-docs",
+    "wasm-sheets",
+    "wasm-canvas",
+    "wasm-slides",
+    "wasm-io",
+    "wasm-server"
+  ],
   "exports": {
     ".": "./src/index.ts",
-    "./assets": "./src/assets.ts",
-    "./node": "./src/node.ts",
+    "./docs": "./src/docs.ts",
     "./io": "./src/io.ts",
-    "./worker": "./src/worker.ts",
+    "./server": "./src/server.ts",
+    "./testing": "./src/testing.ts",
     "./sheets": "./src/sheets.ts",
     "./canvas": "./src/canvas.ts",
     "./slides": "./src/slides.ts",
     "./book": "./src/book.ts",
-    "./backend": "./src/backend.ts",
-    "./copy": "./src/copy.ts",
-    "./memoryBackend": "./src/memoryBackend.ts",
-    "./sheets/op.schema.json": "./schema/sheet-op.schema.json",
-    "./slides/op.schema.json": "./schema/slides-op.schema.json"
+    "./links": "./src/links.ts",
+    "./backend": "./src/backend.ts"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "./docs": {
+        "types": "./dist/docs.d.ts",
+        "default": "./dist/docs.js"
+      },
+      "./io": {
+        "types": "./dist/io.d.ts",
+        "default": "./dist/io.js"
+      },
+      "./server": {
+        "types": "./dist/server.d.ts",
+        "default": "./dist/server.js"
+      },
+      "./testing": {
+        "types": "./dist/testing.d.ts",
+        "default": "./dist/testing.js"
+      },
+      "./sheets": {
+        "types": "./dist/sheets.d.ts",
+        "default": "./dist/sheets.js"
+      },
+      "./canvas": {
+        "types": "./dist/canvas.d.ts",
+        "default": "./dist/canvas.js"
+      },
+      "./slides": {
+        "types": "./dist/slides.d.ts",
+        "default": "./dist/slides.js"
+      },
+      "./book": {
+        "types": "./dist/book.d.ts",
+        "default": "./dist/book.js"
+      },
+      "./links": {
+        "types": "./dist/links.d.ts",
+        "default": "./dist/links.js"
+      },
+      "./backend": {
+        "types": "./dist/backend.d.ts",
+        "default": "./dist/backend.js"
+      }
+    }
   }
 }

@@ -1,6 +1,6 @@
 //! SHEETS-PROTECT-001: persisted protection applies to direct engine callers too.
 use serde_json::{Value, json};
-use usual_sheets::{Op, Workbook, file};
+use usual_sheets::{Op, Sheets, file};
 
 fn op(value: Value) -> Op {
     serde_json::from_value(value).unwrap()
@@ -8,7 +8,7 @@ fn op(value: Value) -> Op {
 
 #[test]
 fn native_sheet_protection_refuses_a_locked_cell() {
-    let mut snapshot: Value = serde_json::from_str(&file::to_json(&Workbook::new())).unwrap();
+    let mut snapshot: Value = serde_json::from_str(&file::to_json(&Sheets::new())).unwrap();
     snapshot["sheets"][0]["protection"] = json!({"enabled":true});
     let mut book = file::from_json(&snapshot.to_string()).unwrap();
     let edit = op(json!({"type":"setCell","sheet":"sheet-1","row":0,"col":0,"input":"42"}));
@@ -19,7 +19,7 @@ const S: &str = "sheet-1";
 fn rect(r: u32, c: u32, end_r: u32, end_c: u32) -> Value {
     json!({"startRow":r,"startCol":c,"endRow":end_r,"endCol":end_c})
 }
-fn policy(book: &mut Workbook, config: Value) {
+fn policy(book: &mut Sheets, config: Value) {
     book.apply_with_reverse(Op::SetSheetProtection {
         sheet: S.to_owned(),
         protection: serde_json::from_value(config).unwrap(),
@@ -37,7 +37,7 @@ fn passwords_pause_and_range_grants_are_session_only() {
         hash.hash_value,
         "E9ydN66p8PP5aMyKMavD4QayCUuzg41X5YfMrIUKFTf3t6hZLvrGdURoOW4PvasLIz8DC7xBqC+6gtyKxO3m9g=="
     );
-    let mut book = Workbook::new();
+    let mut book = Sheets::new();
     book.apply(edit(0, "=21*2")).unwrap();
     book.apply(op(
         json!({"type":"setFormat","sheet":S,"range":rect(0,0,0,0),"format":{"hidden":true}}),
@@ -83,7 +83,7 @@ fn passwords_pause_and_range_grants_are_session_only() {
     assert!(
         reopened
             .apply(Op::ReplaceWorkbook {
-                file: file::to_json(&Workbook::new())
+                file: file::to_json(&Sheets::new())
             })
             .is_err()
     );
@@ -91,7 +91,7 @@ fn passwords_pause_and_range_grants_are_session_only() {
 
 #[test]
 fn protections_apply_atomically_and_reverses_preserve_permissions() {
-    let mut book = Workbook::new();
+    let mut book = Sheets::new();
     book.apply(op(
         json!({"type":"setFormat","sheet":S,"range":rect(0,1,0,1),"format":{"locked":false}}),
     ))
@@ -161,7 +161,7 @@ fn protections_apply_atomically_and_reverses_preserve_permissions() {
 
 #[test]
 fn workbook_structure_keeps_sheet_order_names_and_visibility() {
-    let mut book = Workbook::new();
+    let mut book = Sheets::new();
     book.apply(op(json!({"type":"addSheet","id":"s2","name":"Two"})))
         .unwrap();
     book.apply(op(json!({"type":"protectWorkbook","enabled":true})))
@@ -189,7 +189,7 @@ fn workbook_structure_keeps_sheet_order_names_and_visibility() {
 
 #[test]
 fn allowed_actions_are_independent_and_cover_existing_objects_and_line_spans() {
-    let mut book = Workbook::new();
+    let mut book = Sheets::new();
     let area = rect(0, 0, 2, 1);
     let ops = [
         (
@@ -272,7 +272,7 @@ fn allowed_actions_are_independent_and_cover_existing_objects_and_line_spans() {
 #[test]
 fn xlsx_preserves_protection_and_drops_session_grants() {
     use usual_sheets::xlsx;
-    let mut book = Workbook::new();
+    let mut book = Sheets::new();
     book.apply(edit(0, "=6*7")).unwrap();
     for (col, fmt) in [(0, json!({"hidden":true})), (1, json!({"locked":false}))] {
         book.apply(op(
@@ -304,7 +304,7 @@ fn xlsx_preserves_protection_and_drops_session_grants() {
 
 #[test]
 fn imported_workbook_password_survives_export_and_gates_unprotect() {
-    let mut snapshot: Value = serde_json::from_str(&file::to_json(&Workbook::new())).unwrap();
+    let mut snapshot: Value = serde_json::from_str(&file::to_json(&Sheets::new())).unwrap();
     snapshot["structureProtected"] = json!(true);
     snapshot["structurePassword"] =
         json!({"algorithmName":"XOR","saltValue":"","hashValue":"83AF","spinCount":0});
@@ -321,7 +321,7 @@ fn imported_workbook_password_survives_export_and_gates_unprotect() {
 
 #[test]
 fn paste_options_can_replace_an_edit_in_an_unlocked_range_and_undo_as_one_step() {
-    let mut book = Workbook::new();
+    let mut book = Sheets::new();
     policy(
         &mut book,
         json!({"enabled":true,"ranges":[{"name":"Inputs","range":rect(0,1,0,1)}]}),

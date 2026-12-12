@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::objects::{check_id, check_table_name};
 use crate::sheet::Sheet;
 use crate::structure::Move;
-use crate::{CellRef, Error, FormulaError, MAX_INPUT_LEN, Op, Value, Workbook};
+use crate::{CellRef, Error, FormulaError, MAX_INPUT_LEN, Op, Sheets, Value};
 
 use super::parse::{Kind, ParseScratch, tokenize};
 use super::rewrite::translate_wrapping;
@@ -264,7 +264,7 @@ impl<'a> Expansion<'a> {
 }
 
 /// Look up a sheet name without regard to case.
-impl Workbook {
+impl Sheets {
     /// The cells a defined name refers to, when it is one rectangle of a sheet
     /// (`=Summary!$B$4:$D$20`): the sheet's index and the range.
     pub(crate) fn name_area(&self, definition: &DefinedName) -> Option<(usize, crate::Range)> {
@@ -485,7 +485,7 @@ fn rename_tokens(
     Some(rewritten)
 }
 
-impl Workbook {
+impl Sheets {
     /// All named expressions in the workbook, ordered by case-insensitive name.
     pub fn defined_names(&self) -> Vec<DefinedName> {
         self.formulas.names.values().cloned().collect()

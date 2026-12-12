@@ -1,6 +1,6 @@
 //! The native spreadsheet file, version 1. Rebuild and validate its stored contents.
 mod grid;
-mod snapshot;
+pub(crate) mod snapshot;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::cell::check_input_length;
 use crate::cell_store::CellStore;
-use crate::{CellRef, Error, Workbook};
+use crate::{CellRef, Error, Sheets};
 
 /// What every workbook file says it is.
 pub const FORMAT: &str = "usual-office/workbook";
@@ -26,7 +26,10 @@ struct FileHeader<'a> {
     version: Option<u64>,
 }
 
+/// A cell that is not blank: what was typed in it, and, for a formula in manual calculation,
+/// the value it shows.
 #[derive(Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct Cell {
     row: u32,
@@ -124,7 +127,7 @@ impl<'de> Deserialize<'de> for ParsedCells {
 /// # Panics
 ///
 /// Never: a workbook holds only strings and numbers, which JSON always takes.
-pub fn to_json(workbook: &Workbook) -> String {
+pub fn to_json(workbook: &Sheets) -> String {
     write(&snapshot::FileRef::from(workbook), workbook)
 }
 
@@ -134,7 +137,7 @@ pub fn to_json(workbook: &Workbook) -> String {
 /// # Panics
 ///
 /// Never: a workbook holds only strings and numbers, which JSON always takes.
-pub fn to_json_with_assets(workbook: &Workbook) -> String {
+pub fn to_json_with_assets(workbook: &Sheets) -> String {
     let mut file = snapshot::FileRef::from(workbook);
     if !workbook.assets.is_empty() {
         file.assets = workbook
@@ -149,7 +152,7 @@ pub fn to_json_with_assets(workbook: &Workbook) -> String {
     write(&file, workbook)
 }
 
-fn write(file: &snapshot::FileRef<'_>, workbook: &Workbook) -> String {
+fn write(file: &snapshot::FileRef<'_>, workbook: &Sheets) -> String {
     let total_cells: usize = workbook.sheets.iter().map(|s| s.cells.len()).sum();
     let cap = total_cells.saturating_mul(44).saturating_add(4096);
     let mut buf = Vec::with_capacity(cap);
@@ -163,11 +166,11 @@ fn write(file: &snapshot::FileRef<'_>, workbook: &Workbook) -> String {
 ///
 /// [`Error::NewerFile`] when a newer app wrote it, [`Error::InvalidFile`] when it is not a
 /// workbook, or holds one that operations could not make.
-pub fn from_json(json: &str) -> Result<Workbook, Error> {
+pub fn from_json(json: &str) -> Result<Sheets, Error> {
     read(json)
 }
 
-fn read(json: &str) -> Result<Workbook, Error> {
+fn read(json: &str) -> Result<Sheets, Error> {
     let parsed = serde_json::from_str::<snapshot::File>(json);
     let parsed = match parsed {
         Ok(file) if file.format == FORMAT && file.version == VERSION => {
@@ -192,16 +195,16 @@ fn read(json: &str) -> Result<Workbook, Error> {
     }
 }
 
-fn empty_workbook(empty: bool) -> Result<Workbook, Error> {
+fn empty_workbook(empty: bool) -> Result<Sheets, Error> {
     if empty {
         return Err(Error::InvalidFile("it has no sheet".into()));
     }
     // Built from nothing by the same operations a person's edits are, so that it is checked
     // as they are.
-    Ok(Workbook::without_sheets())
+    Ok(Sheets::without_sheets())
 }
 
-fn read_cells(workbook: &mut Workbook, id: &str, parsed: ParsedCells) -> Result<(), Error> {
+fn read_cells(workbook: &mut Sheets, id: &str, parsed: ParsedCells) -> Result<(), Error> {
     let sheet = workbook.sheet_mut(id).map_err(invalid)?;
     if sheet.cells.is_empty() && sheet.cached.is_empty() {
         sheet.cells = parsed.cells;

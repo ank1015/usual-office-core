@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { docFromDocx, loadCoreNode } from '../../../packages/core/src/node.ts';
+import { load } from '../../../packages/core/src/index.ts';
+import { docFromDocx } from '../../../packages/core/src/docs.ts';
 import { newDocument, paragraphs } from '../../../spec/acceptance/doc-fixtures.ts';
-import { readStoredTab } from '../../../spec/acceptance/idb-v2.ts';
-import type { StoredDocument } from '../src/storage.ts';
+import { readStoredTab, type StoredDocument } from '../../../spec/acceptance/idb.ts';
 
 /** The stored record, read the way another tab would, with the database's version. */
 function stored(page: Page, id: string) {
@@ -56,34 +56,23 @@ test('upgrading from v1 to v2 waits for an older tab and continues automatically
   await page.keyboard.insertText('Current build');
   await saved(page);
   expect(await stored(page, idOf(page))).toMatchObject({
-    version: 2,
-    stores: ['assets', 'checkpoints', 'chunks', 'logs', 'tabs', 'versions', 'workbooks'],
+    version: 3,
+    stores: ['assets', 'checkpoints', 'chunks', 'logs', 'versions', 'workbooks'],
   });
 });
 
 // DOCS-TAB-005, DOCS-PERF-BOUNDARY-001: hiding the tab writes pending edits without waiting for
-// the save window, and every save announces the stored time to other tabs and data links.
-test('hiding the tab saves at once and announces the stored time', async ({ page, context }) => {
+// the save window.
+test('hiding the tab saves at once', async ({ page, context }) => {
   await newDocument(page);
   const id = idOf(page);
   const other = await context.newPage();
   await other.goto('/favicon.svg');
-  await other.evaluate(() => {
-    const channel = new BroadcastChannel('usual-office-document-saves');
-    const notices: { file: string; updatedAt: number }[] = [];
-    Object.assign(globalThis, { notices });
-    channel.addEventListener('message', ({ data }) => notices.push(data));
-  });
-  const notices = () =>
-    other.evaluate(() => (globalThis as unknown as { notices: { updatedAt: number }[] }).notices);
 
-  // The change is committed at once and the record folded from it (CHANGE-LOG-006); the last
-  // notice is of the record as stored.
-  const announced = async () =>
-    (await notices()).at(-1)?.updatedAt === (await stored(other, id)).file?.updatedAt;
+  // The change is committed and the tab's checkpoint folded from it (CHANGE-LOG-006).
   await page.keyboard.insertText('Regular');
   await saved(page);
-  await expect.poll(announced).toBe(true);
+  await expect.poll(async () => (await stored(other, id)).file?.content).toContain('Regular');
 
   await page.keyboard.insertText(' then hidden');
   await hide(page);
@@ -93,7 +82,6 @@ test('hiding the tab saves at once and announces the stored time', async ({ page
         JSON.parse((await stored(other, id)).file?.content ?? '{}').doc.blocks[0].runs[0].text,
     )
     .toBe('Regular then hidden');
-  await expect.poll(announced).toBe(true);
   await saved(page);
 });
 
@@ -101,10 +89,17 @@ test('leaving the editor saves the last edit at once', async ({ page }) => {
   await newDocument(page);
   const id = idOf(page);
   await page.keyboard.insertText('Left behind');
-  await page.getByRole('link', { name: 'Back to the workspace' }).click();
-  const file = (await stored(page, id)).file;
-  expect(JSON.parse(file?.content ?? '{}').doc.blocks[0].runs[0].text).toBe('Left behind');
-  expect(file?.history.map((h) => h.action)).toEqual(['insertText']);
+  await page.getByRole('button', { name: 'Back to the workspace' }).click();
+  // Committed as the editor closes, and folded once accepted.
+  await expect
+    .poll(async () => {
+      const file = (await stored(page, id)).file;
+      return [
+        JSON.parse(file?.content ?? '{}').doc?.blocks[0].runs[0]?.text,
+        file?.history.map((h) => h.action),
+      ];
+    })
+    .toEqual(['Left behind', ['insertText']]);
 });
 
 // A closing save writes the whole record without reading it first; it must still keep what
@@ -166,7 +161,7 @@ test('Download as Word has edits made since the last save', async ({ page }) => 
   const downloading = page.waitForEvent('download');
   await page.getByRole('menuitem', { name: 'Download as Word Document (.docx)' }).click();
   const download = await downloading;
-  loadCoreNode();
+  await load();
   const read = docFromDocx(readFileSync(await download.path()));
   const first = read.doc.blocks[0];
   expect(first?.kind === 'paragraph' && first.runs?.map((r) => r.text).join('')).toBe(
@@ -175,7 +170,8 @@ test('Download as Word has edits made since the last save', async ({ page }) => 
 });
 
 // A crash fires no page events, so what it can lose is what is not yet written. An edit is written
-// once its frame has painted, not after a save window: 150 ms later another tab reads it.
+// once its burst is committed (the app's batch: at most 500 ms after its first edit) and its frame
+// has painted, not after a save window: within a second another tab reads it.
 test('an edit is stored soon after it paints, so a crash would keep it', async ({
   page,
   context,
@@ -188,15 +184,16 @@ test('an edit is stored soon after it paints, so a crash would keep it', async (
   await page.keyboard.insertText('Before the crash');
   await saved(page);
   await page.keyboard.insertText('!');
-  await page.waitForTimeout(150);
-  const file = (await stored(other, id)).file;
-  expect(JSON.parse(file?.content ?? '{}').doc.blocks[0].runs[0].text).toBe('Before the crash!');
-  expect(file?.history.map((h) => [h.action, h.count ?? 1])).toEqual([['insertText', 2]]);
+  await expect(async () => {
+    const file = (await stored(other, id)).file;
+    expect(JSON.parse(file?.content ?? '{}').doc.blocks[0].runs[0].text).toBe('Before the crash!');
+    expect(file?.history.map((h) => [h.action, h.count ?? 1])).toEqual([['insertText', 2]]);
+  }).toPass({ intervals: [100], timeout: 1000 });
 });
 
 /**
- * What a page closing in another tab does in IndexedDB v2: it folds its checkpoint into
- * `checkpoints` (respecting the `workbooks` tombstone and never touching `tabs`), and announces.
+ * A checkpoint folded late by a page closing in another tab: it goes into `checkpoints` unless
+ * the workbook was deleted. The book (names, order) is in `workbooks`, which it does not touch.
  */
 function closingWrite(page: Page, record: StoredDocument) {
   return page.evaluate(
@@ -208,12 +205,10 @@ function closingWrite(page: Page, record: StoredDocument) {
           const db = open.result;
           const tx = db.transaction(['workbooks', 'checkpoints', 'chunks'], 'readwrite');
           const updatedAt = Date.now();
-          let wrote = false;
           const bookReq = tx.objectStore('workbooks').get(file.book);
           bookReq.addEventListener('success', () => {
             const bookRec = bookReq.result as { deleted?: true; revision?: number } | undefined;
             if (!bookRec || bookRec.deleted) return;
-            wrote = true;
             tx.objectStore('checkpoints').put({
               id: file.id,
               book: file.book,
@@ -234,14 +229,6 @@ function closingWrite(page: Page, record: StoredDocument) {
           });
           tx.addEventListener('complete', () => {
             db.close();
-            if (wrote) {
-              const channel = new BroadcastChannel('usual-office-document-saves');
-              const notice = { file: file.id, book: file.book, updatedAt, content: true };
-              // BroadcastChannel sends only to listeners in this origin.
-              // oxlint-disable-next-line unicorn/require-post-message-target-origin
-              channel.postMessage(notice);
-              channel.close();
-            }
             resolve();
           });
           tx.addEventListener('abort', () => reject(tx.error));
@@ -252,8 +239,7 @@ function closingWrite(page: Page, record: StoredDocument) {
   );
 }
 
-// A closing write that lands just after a rename or delete in another tab, before that tab's
-// notice reached it, is repaired by the tab that made the change.
+// A closing write that lands just after a rename or delete in another tab does not undo it.
 test('a closing write that lands after a rename or delete elsewhere does not undo it', async ({
   page,
   context,

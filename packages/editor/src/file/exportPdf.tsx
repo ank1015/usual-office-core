@@ -1,0 +1,242 @@
+// Export › Choose Tabs… › PDF (DOCS-BOOK-009): every ticked tab's pages in one print. A sheet's
+// pages are planned from the workbook's grids, as its print view plans them. A document's pages
+// are laid out by its editor, so each ticked document is shown in turn and its print pages,
+// drawn off screen, are kept; then the tab that was showing comes back and the preview opens.
+
+import type { Sheets } from '@usual-office/core/sheets';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
+
+import { lateFrames, usePrintReady } from '../canvas/io/printReady.ts';
+import { CanvasPdfPart } from '../canvas/io/workbookPdf.tsx';
+import { printDocument } from '../doc/print.ts';
+import { useEditorInstance, useNavigate, usePortalRoot } from '../host.tsx';
+import type { Route } from '../route.ts';
+import { printedPages, SheetPages } from '../sheet/print/SheetPages.tsx';
+import '../sheet/print/print.css';
+import type { TabFile as FileRecord } from '../workbook/files.ts';
+import { type DocPages, type PdfJob, type PdfJobs, usePdfJobs } from './pdfState.ts';
+import './export.css';
+import { portalRoot } from '../shadow.ts';
+
+export { startPdf, usePdfCapture, usePdfOpen } from './pdfState.ts';
+
+function stop(jobs: PdfJobs, navigate: (route: Route) => void) {
+  const was = jobs.get();
+  jobs.set(undefined);
+  if (was) navigate({ page: 'doc', book: was.book, id: was.back });
+}
+
+/**
+ * Page names are per document (`sheet-N`): a document's are made its own, so that pages of
+ * several documents in one print keep their sizes.
+ */
+function ownPageNames(html: string, n: number) {
+  return html
+    .replaceAll(/@page sheet-(\d+)/g, `@page uo-doc${n}-$1`)
+    .replaceAll(/page: ?sheet-(\d+)/g, `page: uo-doc${n}-$1`);
+}
+
+/** How long a document's pages must stay the same before they are kept, and the most to wait. */
+const STEADY = 3;
+const POLL_MS = 150;
+const LONGEST_MS = 20_000;
+
+/** Shows each document in turn and keeps its pages once they stop changing. */
+function useCollect(current: string) {
+  const navigate = useNavigate();
+  const editor = useEditorInstance();
+  const jobs = usePdfJobs();
+  const state = useSyncExternalStore(jobs.subscribe, jobs.get);
+  useEffect(() => {
+    if (state?.phase !== 'preparing') return;
+    const target = state.docs[state.at];
+    if (target === undefined) {
+      jobs.set({ ...state, phase: 'preview' });
+      if (current !== state.back) navigate({ page: 'doc', book: state.book, id: state.back });
+      return;
+    }
+    if (current !== target) {
+      navigate({ page: 'doc', book: state.book, id: target });
+      return;
+    }
+    let timer: ReturnType<typeof setTimeout>;
+    let last = '';
+    let same = 0;
+    const started = performance.now();
+    const tick = () => {
+      const section = portalRoot(editor.root.current).querySelector<HTMLElement>(
+        `section.doc-print[data-capture="${CSS.escape(target)}"]`,
+      );
+      const html = section?.innerHTML ?? '';
+      same = section && html === last && document.fonts.status === 'loaded' ? same + 1 : 0;
+      last = html;
+      if (section && (same >= STEADY || performance.now() - started > LONGEST_MS)) {
+        if (jobs.get() !== state) return;
+        const pages = new Map(state.pages).set(target, {
+          style: section.getAttribute('style') ?? '',
+          html: ownPageNames(html, state.at),
+        });
+        jobs.set({ ...state, at: state.at + 1, pages });
+        return;
+      }
+      timer = setTimeout(tick, POLL_MS);
+    };
+    timer = setTimeout(tick, POLL_MS);
+    return () => clearTimeout(timer);
+  }, [state, current, navigate, jobs, editor]);
+  return state;
+}
+
+function DocPart({ pages }: { pages: DocPages }) {
+  const ref = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    ref.current?.setAttribute('style', pages.style);
+  }, [pages.style]);
+  return (
+    <section ref={ref} className="doc-print" dangerouslySetInnerHTML={{ __html: pages.html }} />
+  );
+}
+
+function SheetPart({
+  workbook,
+  tab,
+  name,
+  made,
+}: {
+  workbook: Sheets;
+  tab: FileRecord;
+  name: string;
+  made: number;
+}) {
+  const pages = printedPages(workbook, {
+    sheet: tab.sheet ?? '',
+    fileName: name,
+    names: () => tab.name,
+    now: new Date(made),
+  });
+  return (
+    <div className="sheet-print-part">
+      <SheetPages pages={pages} />
+    </div>
+  );
+}
+
+function Pages({ state, workbook }: { state: PdfJob; workbook: Sheets | undefined }) {
+  return state.tabs.map((tab, i) => {
+    const canvas = state.canvases.get(tab.id);
+    if (canvas) return <CanvasPdfPart key={tab.id} pages={canvas} part={i} />;
+    if (tab.sheet)
+      return workbook ? (
+        <SheetPart key={tab.id} workbook={workbook} tab={tab} name={state.name} made={state.made} />
+      ) : null;
+    const pages = state.pages.get(tab.id);
+    return pages ? <DocPart key={tab.id} pages={pages} /> : null;
+  });
+}
+
+function Preparing({ done, of }: { done: number; of: number }) {
+  const modal = useRef<HTMLDialogElement>(null);
+  const navigate = useNavigate();
+  const jobs = usePdfJobs();
+  useLayoutEffect(() => {
+    const dialog = modal.current;
+    dialog?.showModal();
+    return () => dialog?.close();
+  }, []);
+  return (
+    <dialog
+      ref={modal}
+      className="x-dialog export-preparing"
+      aria-label="Preparing pages"
+      onCancel={(event) => {
+        event.preventDefault();
+        stop(jobs, navigate);
+      }}
+    >
+      <p role="status">
+        Preparing pages… {done} of {of}
+      </p>
+      <button type="button" className="x-btn" onClick={() => stop(jobs, navigate)}>
+        Cancel
+      </button>
+    </dialog>
+  );
+}
+
+function Preview({ state, workbook }: { state: PdfJob; workbook: Sheets | undefined }) {
+  const modal = useRef<HTMLDialogElement>(null);
+  const jobs = usePdfJobs();
+  const editor = useEditorInstance();
+  const place = usePortalRoot();
+  const close = () => jobs.set(undefined);
+  // A canvas tab's frames print once they have loaded (CANVAS-IO-010).
+  const [printed, setPrinted] = useState<HTMLDivElement | null>(null);
+  const print = usePrintReady(printed, String(state.made));
+  useLayoutEffect(() => {
+    const dialog = modal.current;
+    dialog?.showModal();
+    return () => dialog?.close();
+  }, []);
+  return (
+    <>
+      <dialog
+        ref={modal}
+        className="doc-print-preview workbook-print-preview"
+        aria-label="Print Preview"
+        onCancel={(event) => {
+          event.preventDefault();
+          close();
+        }}
+      >
+        <header className="doc-print-toolbar">
+          <h2>Print Preview</h2>
+          <p>Click Print, then choose “Save as PDF” as the destination.</p>
+          <div>
+            <button type="button" className="x-btn" onClick={close}>
+              Close
+            </button>
+            <button
+              type="button"
+              className="x-btn doc-print-button"
+              disabled={!print.ready}
+              onClick={() => printDocument(state.name, editor)}
+            >
+              Print
+            </button>
+          </div>
+        </header>
+        {print.late ? <p role="alert">{lateFrames(print.late)}</p> : null}
+        <section className="doc-print-preview-pages" aria-label="Preview pages">
+          <Pages state={state} workbook={workbook} />
+        </section>
+      </dialog>
+      {createPortal(
+        <div
+          ref={setPrinted}
+          className="workbook-print-root"
+          role="document"
+          aria-label="Printed pages"
+        >
+          <Pages state={state} workbook={workbook} />
+        </div>,
+        place,
+      )}
+    </>
+  );
+}
+
+/** The PDF of chosen tabs, while one is being made: kept in the workbook's screen. */
+export function PdfExport({
+  current,
+  workbook,
+}: {
+  current: string;
+  workbook?: Sheets | undefined;
+}) {
+  const state = useCollect(current);
+  if (state === undefined) return null;
+  if (state.phase === 'preparing')
+    return <Preparing done={Math.min(state.at + 1, state.docs.length)} of={state.docs.length} />;
+  return <Preview state={state} workbook={workbook} />;
+}

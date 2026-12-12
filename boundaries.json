@@ -13,20 +13,26 @@
         "schemars"
       ]
     },
-    "usual-ooxml": { "workspace": ["usual-base"], "external": ["miniz_oxide", "serde"] },
-    "usual-drawingml": { "workspace": ["usual-base", "usual-ooxml"], "external": [] },
+    "usual-ooxml": {
+      "workspace": ["usual-base"],
+      "external": ["miniz_oxide", "serde"]
+    },
+    "usual-drawingml": {
+      "workspace": ["usual-base", "usual-ooxml"],
+      "external": []
+    },
     "usual-slides": {
       "workspace": ["usual-base", "usual-ooxml", "usual-drawingml"],
       "external": ["serde", "serde_json", "tsify", "wasm-bindgen", "schemars"]
     },
-    "usual-core": {
+    "usual-docs": {
       "workspace": ["usual-base", "usual-ooxml"],
-      "external": ["serde", "serde_json", "tsify", "wasm-bindgen"]
+      "external": ["serde", "serde_json", "tsify", "wasm-bindgen", "schemars"]
     },
     "usual-wasm": {
       "workspace": [
         "usual-base",
-        "usual-core",
+        "usual-docs",
         "usual-sheets",
         "usual-canvas",
         "usual-book",
@@ -35,24 +41,28 @@
       "external": ["serde", "serde_json", "tsify", "wasm-bindgen"]
     },
     "usual-wasm-io": {
-      "workspace": ["usual-base", "usual-core", "usual-sheets", "usual-slides"],
-      "external": ["serde", "serde_json", "wasm-bindgen"]
-    },
-    "usual-wasm-worker": {
-      "workspace": ["usual-base", "usual-book"],
+      "workspace": ["usual-base", "usual-docs", "usual-sheets", "usual-slides"],
       "external": ["serde", "serde_json", "wasm-bindgen"]
     },
     "usual-canvas": {
       "workspace": ["usual-base"],
-      "external": ["serde", "serde_json", "tsify", "wasm-bindgen"]
+      "external": ["serde", "serde_json", "tsify", "wasm-bindgen", "schemars"]
     },
     "usual-book": {
-      "workspace": ["usual-base", "usual-core", "usual-sheets", "usual-canvas", "usual-slides"],
+      "workspace": ["usual-base"],
       "external": ["serde", "serde_json", "tsify", "wasm-bindgen"]
     },
     "usual-sheets": {
       "workspace": ["usual-base", "usual-ooxml"],
       "external": ["serde", "serde_json", "tsify", "wasm-bindgen", "schemars"]
+    },
+    "usual-bundle": {
+      "workspace": ["usual-base", "usual-book"],
+      "external": ["serde", "serde_json", "wasm-bindgen"]
+    },
+    "usual-wasm-server": {
+      "workspace": ["usual-bundle", "usual-docs", "usual-sheets", "usual-canvas", "usual-slides"],
+      "external": ["wasm-bindgen"]
     }
   },
   "packages": {
@@ -60,8 +70,45 @@
       "workspace": [],
       "external": []
     },
-    "@usual-office/web": {
+    "@usual-office/editor": {
+      "workspace": ["@usual-office/core", "@usual-office/session"],
+      "external": ["react", "react-dom", "@types/react", "@types/react-dom", "vite"],
+      "forbidden": {
+        "names": [
+          "indexedDB",
+          "IDBKeyRange",
+          "IDBDatabase",
+          "IDBFactory",
+          "IDBObjectStore",
+          "IDBTransaction",
+          "IDBRequest",
+          "localStorage",
+          "sessionStorage",
+          "window.location",
+          "location.href",
+          "location.hash",
+          "location.origin",
+          "pushState",
+          "replaceState",
+          "popstate",
+          "hashchange"
+        ],
+        "imports": ["apps/", "@usual-office/session/indexeddb"],
+        "except": ["canvas/io/harness", "services"],
+        "because": "the editor edits the Session its host gives it, over whatever backend the host chose, keeps the person's preferences in the store its host gives, and knows nothing of the page or app around it: neither its address nor its history (decisions 0046, 0047); the canvas's own test page (canvas/io/harness) owns its page, and src/services holds the stores a host may choose to give"
+      }
+    },
+    "@usual-office/session": {
       "workspace": ["@usual-office/core"],
+      "external": []
+    },
+    "@usual-office/web": {
+      "workspace": [
+        "@usual-office/core",
+        "@usual-office/editor",
+        "@usual-office/embed",
+        "@usual-office/session"
+      ],
       "external": [
         "react",
         "react-dom",
@@ -70,7 +117,35 @@
         "@vitejs/plugin-react",
         "vite",
         "vite-plugin-pwa"
-      ]
+      ],
+      "forbidden": {
+        "names": [
+          "indexedDB",
+          "IDBKeyRange",
+          "IDBDatabase",
+          "IDBFactory",
+          "IDBObjectStore",
+          "IDBTransaction",
+          "IDBRequest"
+        ],
+        "because": "the app keeps workbooks through @usual-office/session, whose backend is the only code that touches IndexedDB"
+      }
+    },
+    "@usual-office/embed": {
+      "workspace": ["@usual-office/core", "@usual-office/editor", "@usual-office/session"],
+      "external": [
+        "react",
+        "react-dom",
+        "@types/react",
+        "@types/react-dom",
+        "@vitejs/plugin-react",
+        "vite"
+      ],
+      "forbidden": {
+        "names": ["indexedDB.open", "IDBDatabase", "IDBObjectStore", "IDBTransaction"],
+        "imports": ["apps/"],
+        "because": "the embed opens workbooks through @usual-office/session and the editor's public entry points"
+      }
     }
   }
 }

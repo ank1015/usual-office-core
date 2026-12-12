@@ -3,7 +3,7 @@
 
 use serde_json::{Value as Json, json};
 use usual_sheets::{
-    CellChange, CellShown, Op, Range, Summary, SummaryItem, Touched, Workbook, file,
+    CellChange, CellShown, Op, Range, Sheets, Summary, SummaryItem, Touched, file,
     history::{MAX_CELLS, MAX_TEXT},
 };
 
@@ -31,15 +31,15 @@ fn set(row: u32, col: u32, input: &str) -> Op {
     op(json!({"type": "setCell", "sheet": S, "row": row, "col": col, "input": input}))
 }
 
-fn book(ops: Vec<Op>) -> Workbook {
-    let mut workbook = Workbook::new();
+fn book(ops: Vec<Op>) -> Sheets {
+    let mut workbook = Sheets::new();
     for op in ops {
         workbook.apply(op).unwrap();
     }
     workbook
 }
 
-fn summary(workbook: &mut Workbook, ops: Vec<Op>) -> Summary {
+fn summary(workbook: &mut Sheets, ops: Vec<Op>) -> Summary {
     workbook.apply_ops_summarized(ops, false).unwrap().summary
 }
 
@@ -72,7 +72,7 @@ fn texts(summary: &Summary) -> Vec<String> {
 
 #[test]
 fn typing_in_a_cell_says_what_it_held_and_holds() {
-    let mut workbook = Workbook::new();
+    let mut workbook = Sheets::new();
     let said = summary(&mut workbook, vec![set(1, 1, "This is Cell B2")]);
     assert_eq!(
         said.items,
@@ -164,7 +164,7 @@ fn a_paste_is_its_cells_and_its_formats_only_when_they_changed() {
 
 #[test]
 fn a_change_of_many_cells_lists_twenty_and_counts_the_rest() {
-    let mut workbook = Workbook::new();
+    let mut workbook = Sheets::new();
     let rows = 10_u32;
     let columns = 10_u32;
     let cells: Vec<Op> = (0..rows)
@@ -199,7 +199,7 @@ fn a_change_of_many_cells_lists_twenty_and_counts_the_rest() {
 
 #[test]
 fn a_long_input_is_cut() {
-    let mut workbook = Workbook::new();
+    let mut workbook = Sheets::new();
     let long = "x".repeat(MAX_TEXT + 100);
     let said = summary(&mut workbook, vec![set(0, 0, &long)]);
     let SummaryItem::Cells { cells, .. } = &said.items[0] else {
@@ -320,7 +320,7 @@ fn everything_else_is_said_in_excels_words() {
 
 #[test]
 fn rows_inserted_are_said_on_their_sheet_and_touch_those_rows() {
-    let mut workbook = Workbook::new();
+    let mut workbook = Sheets::new();
     let said = summary(
         &mut workbook,
         vec![op(
@@ -394,7 +394,7 @@ fn an_undo_is_marked_and_says_what_it_put_back() {
 
 #[test]
 fn an_undo_of_formats_and_a_sheet_says_them() {
-    let mut workbook = Workbook::new();
+    let mut workbook = Sheets::new();
     let applied = workbook
         .apply_ops_summarized(vec![
             op(
@@ -417,7 +417,7 @@ fn restoring_a_version_is_marked_and_touches_every_sheet() {
     let said = summary(
         &mut workbook,
         vec![op(
-            json!({"type": "replaceWorkbook", "file": file::to_json(&Workbook::new())}),
+            json!({"type": "replaceWorkbook", "file": file::to_json(&Sheets::new())}),
         )],
     );
     assert!(said.restore);
@@ -440,7 +440,7 @@ fn a_change_that_changed_nothing_says_nothing() {
 
 #[test]
 fn cells_typed_with_rows_inserted_are_said_in_order() {
-    let mut workbook = Workbook::new();
+    let mut workbook = Sheets::new();
     let said = summary(
         &mut workbook,
         vec![
@@ -463,7 +463,7 @@ fn cells_typed_with_rows_inserted_are_said_in_order() {
 
 #[test]
 fn a_sheet_grown_for_a_paste_is_not_said() {
-    let mut workbook = Workbook::new();
+    let mut workbook = Sheets::new();
     let said = summary(
         &mut workbook,
         vec![

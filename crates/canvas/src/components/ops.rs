@@ -18,6 +18,7 @@ use crate::tokens::{Stamp, TokenOp, TokenValue, Tokens};
 /// Where a main written from a definition goes: a new frame on the Components page.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct MainPlace {
     pub frame: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -28,6 +29,7 @@ pub struct MainPlace {
 /// The source workbook and tab of a copy import.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct CopySource {
     pub workbook: String,
     pub tab: String,
@@ -40,6 +42,7 @@ pub struct CopySource {
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(test, derive(PartialEq))]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -59,6 +62,7 @@ pub enum ComponentOp {
         #[cfg_attr(feature = "tsify", tsify(optional))]
         code: Option<CodeLink>,
         #[cfg_attr(feature = "tsify", tsify(type = "Record<string, unknown>"))]
+        #[cfg_attr(feature = "schema", schemars(with = "crate::schema::ComponentFrom"))]
         from: Value,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "tsify", tsify(optional))]
@@ -113,11 +117,19 @@ pub enum ComponentOp {
         props: Option<BTreeMap<String, String>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "tsify", tsify(optional, type = "Record<string, unknown>"))]
+        #[cfg_attr(
+            feature = "schema",
+            schemars(with = "Option<crate::schema::InstanceTo>")
+        )]
         to: Option<Value>,
     },
     ChangeInstances {
         frame: String,
         #[cfg_attr(feature = "tsify", tsify(type = "Record<string, unknown>[]"))]
+        #[cfg_attr(
+            feature = "schema",
+            schemars(with = "Vec<super::frame::InstanceChange>")
+        )]
         changes: Vec<Value>,
     },
     DetachAllInstances {

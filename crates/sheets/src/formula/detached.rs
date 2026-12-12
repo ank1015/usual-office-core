@@ -41,7 +41,7 @@ pub(crate) fn evaluate_with_overrides(
 
 /// Every value `input` gives, as [`evaluate`] does, row by row: a list validation's choices.
 pub(crate) fn evaluate_values(
-    workbook: &crate::Workbook,
+    workbook: &crate::Sheets,
     sheet: usize,
     at: CellRef,
     input: &str,
@@ -65,7 +65,7 @@ pub(crate) fn evaluate_values(
 }
 
 pub(crate) fn evaluate_values_with_overrides(
-    workbook: &crate::Workbook,
+    workbook: &crate::Sheets,
     sheet: usize,
     at: CellRef,
     input: &str,

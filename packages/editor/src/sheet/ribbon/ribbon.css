@@ -1,0 +1,174 @@
+@layer editor {
+  @scope (.sheet-surface) {
+    .cell-data-bar-track {
+      position: absolute;
+      inset: 2px 3px;
+      pointer-events: none;
+      z-index: -1;
+    }
+
+    /* Excel 2007's bars sit a pixel from the cell's left and bottom, two from its top. */
+    .cell-data-bar-track[data-legacy] {
+      inset: 2px 1px 1px 1px;
+    }
+
+    .cell-data-bar,
+    .cell-data-bar-axis {
+      position: absolute;
+      inset-block: 0;
+    }
+
+    .cell-data-bar {
+      box-sizing: border-box;
+      min-width: 1px;
+    }
+
+    .cell-data-bar-axis {
+      border-left: 1px dashed #555;
+    }
+
+    .grid-cell:has(.cell-data-bar-track) {
+      isolation: isolate;
+    }
+
+    /* Excel draws its icons 16 pixels square at 100%. */
+    .grid-cell .cell-condition-icon {
+      position: absolute;
+      inset: 50% auto auto 2px;
+      width: 16px;
+      height: 16px;
+      transform: translateY(-50%);
+      pointer-events: none;
+    }
+
+    .cell-condition-border {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+    }
+
+    :scope .grid-header[data-on='true'],
+    :scope .grid-corner:hover {
+      background: var(--uo-tab-accent-soft);
+    }
+
+    /* Geometry stays in worksheet order, while the viewport presents it from the right edge. */
+    .grid[data-direction='rtl'] {
+      transform: scaleX(-1);
+    }
+
+    .grid[data-direction='rtl']
+      :is(
+        .grid-header,
+        .grid-cell > span,
+        .grid-cell > .grid-editor,
+        .grid-cell > .grid-standalone-checkbox,
+        .grid-cell > .sheet-object-picture,
+        .chart-frame
+      ) {
+      scale: -1 1;
+    }
+
+    .formula-input-message {
+      max-width: min(32vw, 240px);
+      padding: 0 9px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      color: var(--uo-ribbon-muted);
+      font-size: 11px;
+    }
+  }
+
+  .editor .x-dialog.sheet-keyboard-dialog {
+    width: min(504px, calc(100vw - 32px));
+  }
+
+  .sheet-keyboard-search {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 8px;
+    border: 1px solid var(--uo-x-stroke);
+    border-radius: 4px;
+  }
+
+  .sheet-keyboard-search:focus-within {
+    border-color: var(--uo-x-green);
+  }
+
+  .sheet-keyboard-dialog .sheet-keyboard-search input {
+    width: 100%;
+    min-width: 0;
+    border: 0;
+  }
+
+  .sheet-keyboard-filters {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-block: 12px;
+  }
+
+  .sheet-keyboard-filters .x-select {
+    flex: 1;
+  }
+
+  .sheet-keyboard-list {
+    max-height: min(410px, calc(100dvh - 300px));
+    overflow: auto;
+    border: 1px solid var(--uo-x-stroke);
+    scrollbar-width: thin;
+    scrollbar-color: var(--uo-border) transparent;
+  }
+
+  .sheet-keyboard-list table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+
+  .sheet-keyboard-list th,
+  .sheet-keyboard-list td {
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--uo-x-stroke-soft);
+    text-align: start;
+  }
+
+  .sheet-keyboard-list th {
+    position: sticky;
+    top: 0;
+    background: var(--uo-x-surface);
+  }
+
+  .sheet-keyboard-list kbd {
+    display: inline-block;
+    padding: 4px 6px;
+    border-radius: 3px;
+    background: var(--uo-x-hover);
+    font: inherit;
+    white-space: nowrap;
+  }
+
+  .sheet-keyboard-list p,
+  .sheet-keyboard-note,
+  .sheet-help-pane {
+    padding: 8px 12px;
+  }
+
+  .sheet-keyboard-note {
+    margin-block: 12px 0;
+    background: var(--uo-x-hover);
+    color: var(--uo-x-text-3);
+    font-size: 12px;
+  }
+
+  .sheet-help-pane li + li {
+    margin-block-start: 8px;
+  }
+
+  .x-search-result[aria-disabled='true'] {
+    color: var(--uo-x-text-3);
+    cursor: default;
+  }
+}

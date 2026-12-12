@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{CellRef, Error, Workbook};
+use crate::{CellRef, Error, Sheets};
 pub use usual_base::Comment;
 
 /// A comment thread at a cell. Its ID is its first message's.
@@ -37,7 +37,7 @@ struct Found {
     message: usize,
 }
 
-impl Workbook {
+impl Sheets {
     fn find_comment(&self, id: &str) -> Option<Found> {
         self.sheets.iter().enumerate().find_map(|(sheet, data)| {
             data.objects

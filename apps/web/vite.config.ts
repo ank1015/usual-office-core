@@ -2,10 +2,9 @@ import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
-import { canvasRuntime } from './src/canvas/runtime/vitePlugin.ts';
+import { canvasRuntime } from '@usual-office/editor/vite';
 
 export default defineConfig({
-  define: { UOC_BOUNDARY_PERF: JSON.stringify(process.env['VITE_BOUNDARY_PERF'] === '1') },
   plugins: [
     react(),
     // The canvas frame runtime, built into one script (CANVAS-EDIT-001).
@@ -28,6 +27,8 @@ export default defineConfig({
         // The browser suite runs offline against the dev engine, including its function names.
         maximumFileSizeToCacheInBytes: 32 * 1024 * 1024,
         navigateFallback: 'index.html',
+        // The harness pages are pages of their own, not the app's.
+        navigateFallbackDenylist: [/^\/harness\//],
         runtimeCaching: [
           {
             urlPattern:
@@ -62,11 +63,22 @@ export default defineConfig({
     target: 'es2024',
     rolldownOptions: {
       // Harness pages: parts of the canvas editor on their own, for the browser tests
-      // (canvas/runtime/harness.ts, canvas/io/harness/main.tsx).
+      // (canvas/runtime/harness.ts, canvas/io/harness/main.tsx), two editors on one page
+      // (harness/src/twoEditors.tsx), an embedded editor (harness/src/embed.tsx), one with a keymap
+      // (harness/src/keymap.tsx), two framed editors on the page's backend
+      // (harness/src/frames.ts), one with a presence
+      // channel, the read-only viewers (harness/src/viewers.tsx) and examples/custom-extension.
       input: {
         main: 'index.html',
         'canvas-runtime': 'harness/canvas-runtime.html',
         'canvas-panels': 'harness/canvas-panels.html',
+        'two-editors': 'harness/two-editors.html',
+        embed: 'harness/embed.html',
+        keymap: 'harness/keymap.html',
+        'embed-frames': 'harness/embed-frames.html',
+        'custom-extension': 'harness/custom-extension.html',
+        presence: 'harness/presence.html',
+        viewers: 'harness/viewers.html',
       },
     },
   },

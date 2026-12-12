@@ -11,7 +11,7 @@ async function newSpreadsheet(page: Page) {
 const grid = (page: Page) => page.getByRole('grid', { name: 'Sheet' });
 const toolbar = (page: Page) => page.getByRole('toolbar', { name: 'Formatting', exact: true });
 const backLink = (page: Page) =>
-  page.getByRole('link', { name: 'Back to the workspace', exact: true });
+  page.getByRole('button', { name: 'Back to the workspace', exact: true });
 const addSheet = (page: Page) => page.getByRole('button', { name: 'Add Document', exact: true });
 const tabs = (page: Page) => page.getByRole('tablist', { name: 'Documents', exact: true });
 const nameBox = (page: Page) => page.getByRole('textbox', { name: 'Name box', exact: true });
@@ -163,7 +163,7 @@ test('[SHEETS-CHROME-002] the header: the logo back to the workspace, the name, 
   const back = backLink(page);
   await expect(back).toBeVisible();
   const logo = page.getByRole('img', { name: 'Usual Office', exact: true });
-  await expect(logo).toHaveAttribute('src', '/icon.svg');
+  await expect(logo).toHaveAttribute('src', /\/icon[^/]*\.svg$/);
   const logoAt = await box(logo),
     backAt = await box(back);
   const nameAt = await box(page.getByRole('textbox', { name: 'File name' }));

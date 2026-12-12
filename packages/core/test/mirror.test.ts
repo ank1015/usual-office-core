@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { Document, type Op } from '../src/index.ts';
+import { Document, type Op } from '../src/docs.ts';
 
 test.each([317, 923, 3941])(
   'editor mirror follows batches, refusals, undo and redo (DOCS-MODEL-005), seed %i',

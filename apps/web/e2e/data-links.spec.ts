@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { newDocument, newTab, openFixture, text } from '../../../spec/acceptance/doc-fixtures.ts';
-import { readStoredContent } from '../../../spec/acceptance/idb-v2.ts';
+import { readStoredContent } from '../../../spec/acceptance/idb.ts';
 
 const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true });
 const item = (p: Page, name: string) => p.getByRole('menuitem', { name, exact: true });
@@ -24,6 +24,9 @@ test('[LINK-UI-001, LINK-UI-002, LINK-UI-004, LINK-UI-005, LINK-RESOLVE-002, LIN
   page: a,
   context,
 }, info) => {
+  // Many steps across tabs and a Word round trip: 24 to 34 s on CI's runners, so three times
+  // the default limit.
+  test.slow();
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await newDocument(a);
   await a.getByRole('tab', { name: 'Document 1' }).click({ button: 'right' });

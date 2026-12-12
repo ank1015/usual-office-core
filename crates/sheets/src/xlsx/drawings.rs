@@ -5,7 +5,7 @@ use super::{
 use crate::{
     AxisOptions, ChartAnchor, ChartKind, ChartSeries, ChartSpec, DataRange, Drawing,
     DrawingContent, DrawingDetails, DrawingPlacement, Error, ImageFormat, LegendPosition, Op,
-    PieLabel, SeriesKind, Stacking, Workbook, parse_range,
+    PieLabel, SeriesKind, Sheets, Stacking, parse_range,
 };
 use usual_ooxml::{
     xml::{Element, REL},
@@ -32,7 +32,7 @@ fn marker(e: &Element) -> Option<ChartAnchor> {
         dy: n("rowOff").unwrap_or(0) / EMU,
     })
 }
-fn reference(book: &Workbook, source: &Element) -> Option<DataRange> {
+fn reference(book: &Sheets, source: &Element) -> Option<DataRange> {
     let formula = descendant(source, CHART, "f")?.text();
     let (name, addr) = formula.rsplit_once('!')?;
     let name = name
@@ -106,7 +106,7 @@ struct ParsedSeries {
 }
 
 fn read_series(
-    book: &Workbook,
+    book: &Sheets,
     groups: &[&Element],
     combo: bool,
     right_axis: Option<&str>,
@@ -196,7 +196,7 @@ fn read_series(
     })
 }
 
-fn spec(book: &Workbook, root: &Element) -> Option<ChartSpec> {
+fn spec(book: &Sheets, root: &Element) -> Option<ChartSpec> {
     let chart = root.child(CHART, "chart")?;
     let plot = chart.child(CHART, "plotArea")?;
     let groups: Vec<_> = plot
@@ -306,7 +306,7 @@ fn picture_details(e: &Element) -> DrawingDetails {
 }
 
 pub(super) fn read(
-    book: &mut Workbook,
+    book: &mut Sheets,
     id: &str,
     zip: &Archive<'_>,
     path: &str,

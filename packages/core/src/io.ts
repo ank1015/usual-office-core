@@ -1,8 +1,7 @@
 // Lazy Office I/O loader (.docx, .xlsx, .pptx) backed by `usual-wasm-io`.
 // Normal browser startup never downloads or compiles `usual_wasm_io_bg.wasm`.
 
-import initIo, {
-  initSync as initIoSync,
+import {
   docFromDocx as wasmDocFromDocx,
   snapshotFromDocx as wasmSnapshotFromDocx,
   docToDocx as wasmDocToDocx,
@@ -14,11 +13,33 @@ import initIo, {
   type ImportedOffice,
 } from '../wasm-io/usual_wasm_io.js';
 import type { CommentThread, Doc } from '../wasm-docs/usual_wasm_docs.js';
-import { putPageAsset } from './assets.ts';
+import { keepAsset, type AssetStore } from './assets.ts';
 import { packEntries, unpackEntries } from './checkpoint.ts';
 import { call, CoreError } from './errors.ts';
 import { parseJson } from './json.ts';
+import { isLoaded } from './load.ts';
 export { CoreError };
+export {
+  fromDocx,
+  fromPptx,
+  fromXlsx,
+  toDocx,
+  toPptx,
+  toXlsx,
+  type FromFileOptions,
+} from './convert.ts';
+export { isLoaded, load, type EngineName, type LoadOptions } from './load.ts';
+export {
+  chooseWorkbookTabs,
+  makeWorkbookFile,
+  readWorkbookFile,
+  workbookFileAssets,
+  writeWorkbookFile,
+  WORKBOOK_FILE_EXTENSION,
+  type WorkbookFile,
+  type WorkbookFileTab,
+  type WorkbookFileTabKind,
+} from './workbookFile.ts';
 
 /** What a `.docx` file held that could not be represented directly. */
 export interface DocxLeftOut {
@@ -43,35 +64,11 @@ export interface DocxRead {
 
 const encoder = new TextEncoder();
 
-let ioLoading: Promise<void> | undefined;
-let ioLoaded = false;
-
-/** Lazily fetches and instantiates `usual_wasm_io_bg.wasm` once (for Office import/export). */
-export function loadIo(): Promise<void> {
-  if (ioLoaded) return Promise.resolve();
-  ioLoading ??= initIo().then(() => {
-    ioLoaded = true;
-  });
-  return ioLoading;
-}
-
-/** Synchronously instantiates `usual_wasm_io_bg.wasm` (used in Node/Vitest and custom hosts). */
-export function loadIoSync(wasm: BufferSource | WebAssembly.Module): void {
-  initIoSync({ module: wasm });
-  ioLoaded = true;
-  ioLoading = Promise.resolve();
-}
-
-/** Returns whether the lazy Office I/O WASM module has been loaded. */
-export function isIoLoaded(): boolean {
-  return ioLoaded;
-}
-
 function ensureIoLoaded(): void {
-  if (!ioLoaded) {
+  if (!isLoaded('io')) {
     throw new CoreError(
       'invalid_state',
-      'Office I/O WASM module is not loaded; call await loadIo() before importing or exporting Office files',
+      "Office I/O is not loaded; call await load({ engines: ['io'] }) before importing or exporting Office files",
     );
   }
 }
@@ -102,19 +99,18 @@ function consumeImportedOfficeWithAssets(imported: ImportedOffice): {
   }
 }
 
-/** Registers assets extracted by `usual-wasm-io` into the shared JS page asset registry. */
-function consumeImportedOffice(imported: ImportedOffice): string {
+/** Keeps the assets extracted by `usual-wasm-io` in `store`, when one is given. */
+function consumeImportedOffice(imported: ImportedOffice, store: AssetStore | undefined): string {
   const { json, assets } = consumeImportedOfficeWithAssets(imported);
-  for (const [id, bytes] of Object.entries(assets)) {
-    putPageAsset(id, bytes);
-  }
+  if (store) for (const [id, bytes] of Object.entries(assets)) keepAsset(store, id, bytes);
   return json;
 }
 
-export function docFromDocx(bytes: Uint8Array): DocxRead {
+/** A `.docx` file's document model; the bytes of its pictures go to `assets`. */
+export function docFromDocx(bytes: Uint8Array, assets?: AssetStore): DocxRead {
   ensureIoLoaded();
   const imported = call(() => wasmDocFromDocx(bytes));
-  return parseJson<DocxRead>(consumeImportedOffice(imported));
+  return parseJson<DocxRead>(consumeImportedOffice(imported, assets));
 }
 
 /** Standalone `.docx` import returning extracted assets directly (zero `usual-wasm` dependency). */
@@ -126,10 +122,16 @@ export function importDocxWithAssets(
   return { ...parseJson<DocxRead>(json), assets };
 }
 
-export function snapshotFromDocx(bytes: Uint8Array): { content: string; leftOut: DocxLeftOut } {
+/** A `.docx` file's document as a native file; the bytes of its pictures go to `assets`. */
+export function snapshotFromDocx(
+  bytes: Uint8Array,
+  assets?: AssetStore,
+): { content: string; leftOut: DocxLeftOut } {
   ensureIoLoaded();
   const imported = call(() => wasmSnapshotFromDocx(bytes));
-  return parseJson<{ content: string; leftOut: DocxLeftOut }>(consumeImportedOffice(imported));
+  return parseJson<{ content: string; leftOut: DocxLeftOut }>(
+    consumeImportedOffice(imported, assets),
+  );
 }
 
 /** Standalone `.docx` snapshot import returning extracted assets directly (zero `usual-wasm` dependency). */
@@ -155,10 +157,15 @@ export function docToDocx(
   ) as Uint8Array<ArrayBuffer>;
 }
 
-export function readXlsx(bytes: Uint8Array, prefix = ''): { content: string; leftOut: string[] } {
+/** An `.xlsx` file's sheets as native grids JSON; the bytes of its pictures go to `assets`. */
+export function readXlsx(
+  bytes: Uint8Array,
+  prefix = '',
+  assets?: AssetStore,
+): { content: string; leftOut: string[] } {
   ensureIoLoaded();
   const imported = call(() => wasmReadXlsx(bytes, prefix));
-  const [content, leftOut] = parseJson<[string, string[]]>(consumeImportedOffice(imported));
+  const [content, leftOut] = parseJson<[string, string[]]>(consumeImportedOffice(imported, assets));
   return { content, leftOut };
 }
 

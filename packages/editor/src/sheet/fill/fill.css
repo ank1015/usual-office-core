@@ -1,0 +1,68 @@
+@layer editor {
+  @scope (.uo-editor.sheet-active) {
+    /* The fill handle: a small square on the selection's bottom-right corner, as in Sheets, centred
+   on the cell's last pixel (its grid line). */
+    .fill-handle {
+      position: absolute;
+      right: -3px;
+      bottom: -3px;
+      z-index: 4;
+      box-sizing: border-box;
+      width: 8px;
+      height: 8px;
+      border: 1px solid #fff;
+      border-radius: 1px;
+      background: var(--uo-tab-accent);
+      cursor: crosshair;
+      touch-action: none;
+    }
+
+    /* While dragging it: what will be filled, and what will be cleared. */
+    .fill-outline {
+      position: absolute;
+      z-index: 3;
+      box-sizing: border-box;
+      border: 1px dashed var(--uo-ink);
+      pointer-events: none;
+    }
+
+    .fill-cleared {
+      position: absolute;
+      z-index: 3;
+      background: rgb(0 0 0 / 12%);
+      pointer-events: none;
+    }
+  }
+
+  .x-series-options {
+    display: flex;
+    gap: 12px;
+  }
+  .x-series-options fieldset {
+    flex: 1;
+    border: 1px solid var(--uo-line);
+  }
+  .x-series-options label {
+    display: flex;
+    gap: 4px;
+    align-items: center;
+    margin-block: 4px;
+  }
+
+  @scope (.uo-editor.sheet-active) {
+    .fill-options {
+      position: absolute;
+      z-index: 6;
+      border: 1px solid var(--uo-line, #d1d1d1);
+      background: var(--paper, #fff);
+      border-radius: 3px;
+    }
+
+    .fill-options .x-btn {
+      width: 38px;
+      min-width: 0;
+      height: 26px;
+      padding: 2px;
+    }
+  }
+}

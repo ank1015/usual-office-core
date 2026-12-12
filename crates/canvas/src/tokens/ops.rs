@@ -15,6 +15,7 @@ use super::rename::{Rewrite, rename_token_refs};
 /// Where a theme stands: what `restoreTheme` puts back.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ThemePlace {
     pub name: String,
     pub index: u32,
@@ -23,6 +24,7 @@ pub struct ThemePlace {
 /// One token exactly as `restoreTokens` puts it back: `value: null` removes it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct TokenRestore {
     pub token: String,
     pub value: Option<Token>,
@@ -36,6 +38,7 @@ pub struct TokenRestore {
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(test, derive(PartialEq))]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(
     tag = "type",
     rename_all = "camelCase",

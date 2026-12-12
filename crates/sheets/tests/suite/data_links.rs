@@ -10,7 +10,7 @@ use common::{FIRST, book, set, set_on, value};
 use usual_sheets::{
     Change, DataLink, DefinedName, FilterCriteria, FormatPatch, FormulaError, LinkAddress,
     LinkCell, LinkColumn, LinkError, LinkParagraph, LinkReference, LinkScalar, LinkValue,
-    NumberFormat, NumberFormatKind, Op, Range, TableStyle, Value, Workbook, file, xlsx,
+    NumberFormat, NumberFormatKind, Op, Range, Sheets, TableStyle, Value, file, xlsx,
 };
 
 fn range(address: &str) -> Range {
@@ -27,7 +27,7 @@ fn anchor(id: &str) -> LinkAddress {
     LinkAddress::Anchor { anchor: id.into() }
 }
 
-fn currency(workbook: &mut Workbook, address: &str) {
+fn currency(workbook: &mut Sheets, address: &str) {
     workbook
         .apply(Op::SetFormat {
             sheet: FIRST.into(),
@@ -358,14 +358,14 @@ fn number(n: f64) -> Option<LinkValue> {
     })
 }
 
-fn input(workbook: &Workbook, address: &str) -> String {
+fn input(workbook: &Sheets, address: &str) -> String {
     let at = usual_sheets::CellRef::from_a1(address).unwrap();
     workbook.cell(FIRST, at.row, at.col).unwrap().unwrap().input
 }
 
 #[test]
 fn link_sheet_002_a_formula_names_an_anchor_by_names_and_keeps_its_ids() {
-    let mut workbook = Workbook::new();
+    let mut workbook = Sheets::new();
     workbook
         .apply(link("a-1", "'Q3 report'#Revenue summary", None))
         .unwrap();
@@ -400,7 +400,7 @@ fn link_sheet_002_a_formula_names_an_anchor_by_names_and_keeps_its_ids() {
 
 #[test]
 fn link_sheet_002_errors_and_cached_values() {
-    let mut workbook = Workbook::new();
+    let mut workbook = Sheets::new();
     let mut failed = DataLink {
         link: reference("a-2", "Notes#Intro"),
         cached: None,
@@ -473,7 +473,7 @@ fn link_sheet_002_a_table_spills_with_its_column_names_first() {
             vec![cell("West", None), cell("80", num(80.0))],
         ],
     };
-    let mut workbook = Workbook::new();
+    let mut workbook = Sheets::new();
     workbook
         .apply(link("t-1", "Notes#Sales", Some(table)))
         .unwrap();
@@ -496,7 +496,7 @@ fn link_sheet_002_a_table_with_no_header_row_spills_only_its_rows() {
         vec![cell("East", None), cell("120", num(120.0))],
         vec![cell("West", None), cell("80", num(80.0))],
     ];
-    let mut workbook = Workbook::new();
+    let mut workbook = Sheets::new();
     workbook
         .apply(link(
             "t-1",
@@ -544,7 +544,7 @@ fn link_sheet_002_a_table_with_no_header_row_spills_only_its_rows() {
 
 #[test]
 fn link_sheet_003_an_update_is_undone_as_one_step() {
-    let mut workbook = Workbook::new();
+    let mut workbook = Sheets::new();
     workbook
         .apply(link("a-1", "Notes#Total", number(1.0)))
         .unwrap();
@@ -580,7 +580,7 @@ fn link_sheet_006_xlsx_writes_values_and_keeps_the_link_in_its_own_part() {
         columns: columns(&["Region", "Sales"]),
         rows: vec![vec![cell("East", None), cell("120", num(120.0))]],
     };
-    let mut workbook = Workbook::new();
+    let mut workbook = Sheets::new();
     workbook
         .apply(link("t-1", "'Q3 report'#Sales", Some(table)))
         .unwrap();
@@ -618,7 +618,7 @@ fn link_sheet_006_xlsx_writes_values_and_keeps_the_link_in_its_own_part() {
     assert!(back.data_links().is_empty());
 }
 
-fn paste_link(workbook: &mut Workbook, source: &str, at: &str) {
+fn paste_link(workbook: &mut Sheets, source: &str, at: &str) {
     let copied = workbook.copy_range("summary", range(source)).unwrap();
     let to = usual_sheets::CellRef::from_a1(at).unwrap();
     workbook
@@ -633,7 +633,7 @@ fn paste_link(workbook: &mut Workbook, source: &str, at: &str) {
 
 #[test]
 fn link_sheet_004_paste_link_writes_formulas_as_excel_does() {
-    let mut workbook = Workbook::new();
+    let mut workbook = Sheets::new();
     workbook
         .apply(Op::AddSheet {
             id: "summary".into(),

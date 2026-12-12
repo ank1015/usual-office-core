@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::objects::check_id;
 use crate::sheet::Sheet;
 use crate::structure::Move;
-use crate::{CellRef, Error, Range, Workbook};
+use crate::{CellRef, Error, Range, Sheets};
 
 const MAX_LEVEL: u8 = 8;
 
@@ -127,7 +127,7 @@ impl Sheet {
     }
 }
 
-impl Workbook {
+impl Sheets {
     /// The sheet's saved row and column groups.
     ///
     /// # Errors

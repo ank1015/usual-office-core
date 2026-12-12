@@ -16,16 +16,11 @@ import {
   type Time,
 } from '../../packages/core/src/book.ts';
 import { Canvas, type Op as CanvasOp } from '../../packages/core/src/canvas.ts';
-import {
-  addAsset,
-  CoreError,
-  Document,
-  type Op as DocOp,
-  type Paragraph,
-} from '../../packages/core/src/index.ts';
+import { AssetStore, CoreError } from '../../packages/core/src/index.ts';
+import { Document, type Op as DocOp, type Paragraph } from '../../packages/core/src/docs.ts';
 import {
   Access,
-  Workbook,
+  Sheets,
   type Op as SheetOp,
   type PasswordHash,
 } from '../../packages/core/src/sheets.ts';
@@ -48,7 +43,7 @@ const GIF = Uint8Array.from(atob('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAA
   c.charCodeAt(0),
 );
 
-/** xorshift64*, as crates/core/tests/support/random_edits.rs: reproducible from a seed. */
+/** xorshift64*, as crates/docs/tests/support/random_edits.rs: reproducible from a seed. */
 class Rng {
   #state: bigint;
   constructor(seed: number) {
@@ -122,6 +117,9 @@ type Saved = {
   canvases: [string, string][];
 };
 
+/** The workbook's asset bytes, which both copies here are given (CHANGE-ASSET-001). */
+const assets = new AssetStore();
+
 /** One copy of the workbook: its engines, and one sheets access per author (CHANGE-SAME-003). */
 class Copy {
   readonly docs = new Map<string, Document>();
@@ -129,18 +127,19 @@ class Copy {
   readonly accesses = new Map<string, Access>();
   readonly holder: ChangeHolder;
   readonly book: Book;
-  readonly grids: Workbook;
+  readonly grids: Sheets;
   #author = '';
 
-  constructor(book: Book, grids: Workbook) {
+  constructor(book: Book, grids: Sheets) {
     this.book = book;
     this.grids = grids;
     this.holder = {
       book,
       document: (tab) => this.document(tab),
       sheets: () => ({
-        apply: (ops, clock, id) => this.#asAuthor(() => grids.apply(ops, clock, id)),
+        applyPart: (ops, ctx) => this.#asAuthor(() => grids.applyPart(ops as SheetOp[], ctx)),
         sheets: () => grids.sheets(),
+        shared: grids.shared,
         lastChange: () => grids.lastChange(),
         setLastChange: (id) => grids.setLastChange(id),
       }),
@@ -149,9 +148,10 @@ class Copy {
   }
 
   static load(saved: Saved): Copy {
-    const copy = new Copy(Book.fromJson(saved.book), Workbook.fromJson(saved.grids));
-    for (const [tab, json] of saved.docs) copy.docs.set(tab, Document.fromJson(json));
-    for (const [tab, json] of saved.canvases) copy.canvases.set(tab, Canvas.fromJson(json));
+    const copy = new Copy(Book.fromJson(saved.book), Sheets.fromJson(saved.grids, { assets }));
+    for (const [tab, json] of saved.docs) copy.docs.set(tab, Document.fromJson(json, { assets }));
+    for (const [tab, json] of saved.canvases)
+      copy.canvases.set(tab, Canvas.fromJson(json, undefined, { assets }));
     return copy;
   }
 
@@ -163,7 +163,7 @@ class Copy {
     if (!this.book.value.tabs.some((t) => t.id === tab && t.kind === 'document')) return undefined;
     let doc = this.docs.get(tab);
     if (!doc) {
-      doc = Document.create();
+      doc = Document.create({ assets });
       this.docs.set(tab, doc);
     }
     return doc;
@@ -202,7 +202,7 @@ class Copy {
       grids: this.grids.toJson(),
       canvases: tabs
         .filter((t) => t.kind === 'canvas' || t.kind === 'html')
-        .map((t) => [t.id, this.canvases.get(t.id)?.toJson() ?? '']),
+        .map((t) => [t.id, this.canvases.get(t.id)?.toJsonWithAssets() ?? '']),
     };
   }
 
@@ -311,13 +311,13 @@ function original(): Copy {
     timezone: TIMEZONE,
     tabs: [
       { id: 'd1', kind: 'document', name: 'Notes' },
-      { id: 's1', kind: 'sheet', name: 'Sheet1', sheet: 'sheet-1' },
-      { id: 's2', kind: 'sheet', name: 'Sheet2', sheet: 'sheet-2' },
+      { id: 's1', kind: 'sheet', name: 'Sheet1', part: 'sheet-1' },
+      { id: 's2', kind: 'sheet', name: 'Sheet2', part: 'sheet-2' },
       { id: 'c1', kind: 'canvas', name: 'Board' },
       { id: 'h1', kind: 'html', name: 'Page' },
     ],
   });
-  const grids = Workbook.create();
+  const grids = Sheets.create({ assets });
   grids.apply(
     [
       { type: 'addSheet', id: 'sheet-2', name: 'Sheet2' },
@@ -333,13 +333,13 @@ function original(): Copy {
   copy
     .document('d1')
     ?.apply({ type: 'insertText', paragraph: 'p1', at: 0, text: 'Plans for spring' });
-  const board = Canvas.create();
+  const board = Canvas.create({ assets });
   board.apply([{ type: 'addFrame', id: 'F1', page: 'p1', html: '<h1>Board</h1><p>Ideas</p>' }], {
     author: ana,
     at: 1,
   });
   copy.canvases.set('c1', board);
-  copy.canvases.set('h1', Canvas.createHtml({ author: ana, at: 1 }));
+  copy.canvases.set('h1', Canvas.createHtml({ author: ana, at: 1 }, { assets }));
   return copy;
 }
 
@@ -447,8 +447,8 @@ class Changes {
       case 2: {
         const color = rng.pick(COLORS);
         const parts = [bookPart({ type: 'setTabColor', id: tab.id, color })];
-        if (tab.sheet)
-          parts.push({ kind: 'sheets', ops: [{ type: 'setSheetColor', sheet: tab.sheet, color }] });
+        if (tab.part)
+          parts.push({ kind: 'sheets', ops: [{ type: 'setSheetColor', sheet: tab.part, color }] });
         return parts;
       }
       case 3: {
@@ -641,7 +641,7 @@ class Changes {
     const tabs = this.tabs();
     const sheetTabs = tabs.filter((t) => t.kind === 'sheet');
     const tab = rng.pick(sheetTabs);
-    const sheet = tab.sheet ?? '';
+    const sheet = tab.part ?? '';
     // The book's and the grids' parts of one change, in either order (CHANGE-BOOK-004).
     const both = (grid: Part, structure: Part) =>
       rng.chance(50) ? [grid, structure] : [structure, grid];
@@ -679,7 +679,7 @@ class Changes {
           sheetsPart({ type: 'addSheet', id, name }),
           bookPart({
             type: 'addTab',
-            tab: { id: this.fresh('tab-'), kind: 'sheet', name, sheet: id },
+            tab: { id: this.fresh('tab-'), kind: 'sheet', name, part: id },
             at: last + 1,
           }),
         ];
@@ -805,7 +805,7 @@ class Changes {
 for (const seed of SEEDS) {
   test(`[CHANGE-SAME-004] random changes leave two copies the same, and their reverses the start (seed ${seed})`, () => {
     const rng = new Rng(seed);
-    const asset = addAsset(GIF, 'gif');
+    const asset = assets.put(GIF, 'gif');
     const a = original();
     let b = Copy.load(a.save());
     const start = withoutLastChange(a.state());

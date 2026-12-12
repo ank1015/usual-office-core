@@ -7,8 +7,8 @@ use crate::format::normalize_color;
 use crate::formula::{compare_values, evaluate};
 use crate::objects::{check_id, value_text};
 use crate::{
-    Border, CellRef, Change, Condition, Error, FormatPatch, Range, ValidationOperator, Value,
-    Workbook, translate_formula,
+    Border, CellRef, Change, Condition, Error, FormatPatch, Range, Sheets, ValidationOperator,
+    Value, translate_formula,
 };
 
 use super::styles::{mix_color, rgb};
@@ -723,7 +723,7 @@ pub(super) fn subtract_rules(rules: &mut Vec<ConditionalRule>, areas: &[Range]) 
     }
 }
 
-impl Workbook {
+impl Sheets {
     /// The rules' formulas after a sheet's rows or columns move: by sheet, rule ID and the
     /// formulas in [`ConditionalEffect::formulas_mut`]'s order.
     pub(crate) fn rule_formulas_after_move(
@@ -1140,7 +1140,7 @@ struct Stats {
 }
 
 impl Stats {
-    fn new(workbook: &Workbook, sheet: usize, rule: &ConditionalRule) -> Self {
+    fn new(workbook: &Sheets, sheet: usize, rule: &ConditionalRule) -> Self {
         let values = rule_values(workbook, sheet, &rule.ranges);
         let mut stats = Self::default();
         if matches!(rule.effect, ConditionalEffect::Duplicate { .. }) {
@@ -1293,7 +1293,7 @@ impl Stats {
 }
 
 /// The values of the populated cells in the ranges, each cell once, spilled values included.
-fn rule_values(workbook: &Workbook, sheet: usize, ranges: &[Range]) -> Vec<Value> {
+fn rule_values(workbook: &Sheets, sheet: usize, ranges: &[Range]) -> Vec<Value> {
     let data = &workbook.sheets[sheet];
     let mut cells = BTreeSet::new();
     for range in ranges {
@@ -1313,7 +1313,7 @@ fn rule_values(workbook: &Workbook, sheet: usize, ranges: &[Range]) -> Vec<Value
 }
 
 fn resolve_threshold(
-    workbook: &Workbook,
+    workbook: &Sheets,
     sheet: usize,
     rule: &ConditionalRule,
     threshold: &Threshold,

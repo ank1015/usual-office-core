@@ -1,5 +1,61 @@
 use super::*;
-use crate::{Book, Tab, TabKind};
+use crate::{Book, EngineKind, EngineRegistry, Tab};
+use usual_canvas::Canvas;
+use usual_docs::Document;
+use usual_sheets::Sheets;
+use usual_slides::Deck;
+
+/// The four built-in engines, with their JSON.
+fn registry() -> EngineRegistry {
+    EngineRegistry::new()
+        .with(EngineKind::with_json::<Document>())
+        .with(EngineKind::with_json::<Sheets>())
+        .with(EngineKind::with_json::<Canvas>())
+        .with(EngineKind::with_json::<Deck>())
+}
+
+/// Typed access to the built-in engines, over the runtime's generic `engine` and `mount`.
+trait Typed {
+    fn doc(&self, tab: &str) -> Option<&Document>;
+    fn sheets(&self) -> Option<&Sheets>;
+    fn sheets_mut(&mut self) -> Option<&mut Sheets>;
+    fn canvas(&self, tab: &str) -> Option<&Canvas>;
+    fn slides(&self, tab: &str) -> Option<&Deck>;
+    fn mount_doc(&mut self, tab: &str, doc: Document);
+    fn mount_sheets(&mut self, sheets: Sheets);
+    fn mount_canvas(&mut self, tab: &str, canvas: Canvas);
+    fn mount_slides(&mut self, tab: &str, deck: Deck);
+}
+
+impl Typed for WorkbookRuntime {
+    fn doc(&self, tab: &str) -> Option<&Document> {
+        self.engine(Some(tab))
+    }
+    fn sheets(&self) -> Option<&Sheets> {
+        self.engine(None)
+    }
+    fn sheets_mut(&mut self) -> Option<&mut Sheets> {
+        self.engine_mut(None)
+    }
+    fn canvas(&self, tab: &str) -> Option<&Canvas> {
+        self.engine(Some(tab))
+    }
+    fn slides(&self, tab: &str) -> Option<&Deck> {
+        self.engine(Some(tab))
+    }
+    fn mount_doc(&mut self, tab: &str, doc: Document) {
+        self.mount(Some(tab), doc).unwrap();
+    }
+    fn mount_sheets(&mut self, sheets: Sheets) {
+        self.mount(None, sheets).unwrap();
+    }
+    fn mount_canvas(&mut self, tab: &str, canvas: Canvas) {
+        self.mount(Some(tab), canvas).unwrap();
+    }
+    fn mount_slides(&mut self, tab: &str, deck: Deck) {
+        self.mount(Some(tab), deck).unwrap();
+    }
+}
 
 const TIME_JSON: &str = r#"{"unixMs": 1765190400000, "utcOffsetMinutes": 60}"#;
 const AUTHOR_JSON: &str = r#"{"id": "u1", "kind": "person", "name": "Ana"}"#;
@@ -12,7 +68,7 @@ fn sample_book() -> Book {
           "timezone": "Europe/Berlin",
           "tabs": [
             { "id": "d1", "kind": "document", "name": "Notes" },
-            { "id": "s1", "kind": "sheet", "name": "Sheet1", "sheet": "sheet-1" },
+            { "id": "s1", "kind": "sheet", "name": "Sheet1", "part": "sheet-1" },
             { "id": "c1", "kind": "canvas", "name": "Board" },
             { "id": "sl1", "kind": "slides", "name": "Deck" }
           ]
@@ -69,9 +125,9 @@ fn minimal_deck() -> usual_slides::Deck {
 }
 
 fn full_runtime() -> WorkbookRuntime {
-    let mut rt = WorkbookRuntime::new(sample_book());
-    rt.mount_doc("d1", usual_core::Document::default());
-    rt.mount_sheets(usual_sheets::Workbook::new());
+    let mut rt = WorkbookRuntime::new(sample_book(), registry());
+    rt.mount_doc("d1", usual_docs::Document::default());
+    rt.mount_sheets(usual_sheets::Sheets::new());
     rt.mount_canvas("c1", usual_canvas::Canvas::new());
     rt.mount_slides("sl1", minimal_deck());
     rt
@@ -214,7 +270,7 @@ fn check_grids_enforced_and_rolls_back_on_mismatch() {
         "c-both",
         r#"
         {"kind":"sheets","ops":[{"type":"addSheet","id":"sheet-2","name":"Sheet2"}]},
-        {"kind":"book","ops":[{"type":"addTab","tab":{"id":"s2","kind":"sheet","name":"Sheet2","sheet":"sheet-2"},"at":2}]}
+        {"kind":"book","ops":[{"type":"addTab","tab":{"id":"s2","kind":"sheet","name":"Sheet2","part":"sheet-2"},"at":2}]}
         "#,
     );
     rt.apply_change_json(&both, &ApplyChangeOptions::default())
@@ -225,7 +281,7 @@ fn check_grids_enforced_and_rolls_back_on_mismatch() {
 
 #[test]
 fn lazy_mount_unmount_evict_and_partial_replay() {
-    let mut rt = WorkbookRuntime::new(sample_book());
+    let mut rt = WorkbookRuntime::new(sample_book(), registry());
     assert!(rt.is_mounted("book"));
     assert!(!rt.is_mounted("sheets"));
     assert!(!rt.is_mounted("d1"));
@@ -251,7 +307,7 @@ fn lazy_mount_unmount_evict_and_partial_replay() {
             &ApplyChangeOptions {
                 only: Some(PartFilter::Mounted),
                 accepted: true,
-                sheets_access: None,
+                access: &[],
                 no_reverse: false,
             },
         )
@@ -260,13 +316,13 @@ fn lazy_mount_unmount_evict_and_partial_replay() {
     assert_eq!(rt.book().tab("s1").unwrap().name, "Plan");
 
     // Mount and evict unlisted tabs.
-    rt.mount_doc("d1", usual_core::Document::default());
-    rt.mount_doc("stale-tab", usual_core::Document::default());
+    rt.mount_doc("d1", usual_docs::Document::default());
+    rt.mount_doc("stale-tab", usual_docs::Document::default());
     assert!(rt.is_mounted("d1"));
     assert!(rt.is_mounted("stale-tab"));
     assert_eq!(rt.evict_unlisted_tabs(), 1);
     assert!(!rt.is_mounted("stale-tab"));
-    assert!(rt.unmount_doc("d1").is_some());
+    assert!(rt.unmount_tab("d1"));
     assert!(!rt.is_mounted("d1"));
 }
 
@@ -292,18 +348,18 @@ fn accepted_mode_bypasses_sheet_protection_and_revisions() {
         .unwrap_err();
     assert_eq!(err.code, "sheet_protected");
 
-    // Allowed when sheets_access grants accepted access or accepted=true.
+    // Allowed when the access given for sheets grants accepted access or accepted=true.
     let accepted_access = usual_sheets::Access::accepted();
     rt.apply_change_json(
         &edit_protected,
         &ApplyChangeOptions {
             only: None,
             accepted: false,
-            sheets_access: Some(&accepted_access),
+            access: &[("sheets", &accepted_access)],
             no_reverse: false,
         },
     )
-    .expect("sheets_access permits edit");
+    .expect("the sheets access permits the edit");
 
     let edit_accepted = change_json(
         "c-edit-acc",
@@ -314,7 +370,7 @@ fn accepted_mode_bypasses_sheet_protection_and_revisions() {
         &ApplyChangeOptions {
             only: None,
             accepted: true,
-            sheets_access: None,
+            access: &[],
             no_reverse: false,
         },
     )
@@ -334,7 +390,7 @@ fn accepted_mode_bypasses_sheet_protection_and_revisions() {
         &ApplyChangeOptions {
             only: None,
             accepted: true,
-            sheets_access: None,
+            access: &[],
             no_reverse: false,
         },
     )
@@ -352,21 +408,24 @@ fn workbook_scoped_assets_and_eviction() {
         0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, b'I',
         b'E', b'N', b'D', 0xAE, 0x42, 0x60, 0x82,
     ];
-    let mut rt = WorkbookRuntime::new(Book::new(
-        "w1".into(),
-        "Assets".into(),
-        "UTC".into(),
-        vec![Tab {
-            id: "d1".into(),
-            kind: TabKind::Document,
-            name: "Notes".into(),
-            group: None,
-            color: None,
-            hidden: false,
-            sheet: None,
-        }],
-    ));
-    rt.mount_doc("d1", usual_core::Document::default());
+    let mut rt = WorkbookRuntime::new(
+        Book::new(
+            "w1".into(),
+            "Assets".into(),
+            "UTC".into(),
+            vec![Tab {
+                id: "d1".into(),
+                kind: "document".into(),
+                name: "Notes".into(),
+                group: None,
+                color: None,
+                hidden: false,
+                part: None,
+            }],
+        ),
+        registry(),
+    );
+    rt.mount_doc("d1", usual_docs::Document::default());
     let used_id = rt
         .add_validated_asset(PNG_1X1, Some("png"))
         .expect("valid png");
@@ -396,19 +455,25 @@ fn workbook_scoped_assets_and_eviction() {
 #[test]
 fn check_json_validates_envelope_without_deserializing_engine_ops() {
     let valid = change_json("c1", r#"{"kind":"sheets","ops":[{"type":"anyFutureOp"}]}"#);
-    assert!(Change::check_json(&valid).is_ok());
+    assert!(crate::check_change_json(&valid).is_ok());
 
     let bad_ops_not_array = change_json("c2", r#"{"kind":"sheets","ops":{}}"#);
     assert_eq!(
-        Change::check_json(&bad_ops_not_array).unwrap_err().code,
+        crate::check_change_json(&bad_ops_not_array)
+            .unwrap_err()
+            .code,
         "invalid_value"
     );
 
+    // Any kind is a change's; a runtime refuses one it holds no engine for.
     let unknown_kind = change_json("c3", r#"{"kind":"unknown","ops":[]}"#);
-    assert_eq!(
-        Change::check_json(&unknown_kind).unwrap_err().code,
-        "invalid_value"
-    );
+    assert!(crate::check_change_json(&unknown_kind).is_ok());
+    let mut rt = full_runtime();
+    let err = rt
+        .apply_change_json(&unknown_kind, &ApplyChangeOptions::default())
+        .unwrap_err();
+    assert_eq!(err.code, "invalid_value");
+    assert!(err.message.contains("no engine here"), "{}", err.message);
 }
 
 #[test]
@@ -470,25 +535,25 @@ fn chunked_binary_checkpoint_roundtrip_across_all_four_engines() {
     }
 
     // Cold-restore a brand new WorkbookRuntime from the binary chunk store.
-    let mut restored =
-        WorkbookRuntime::from_book_checkpoint(&manifests["book"]).expect("book restored");
+    let mut restored = WorkbookRuntime::from_book_checkpoint(&manifests["book"], registry())
+        .expect("book restored");
     restored
-        .mount_sheets_from_checkpoint(&manifests["sheets"], &|k| {
+        .mount_checkpoint("sheets", None, &manifests["sheets"], &|k| {
             chunks["sheets"].get(k).map(Vec::as_slice)
         })
         .expect("sheets restored");
     restored
-        .mount_doc_from_checkpoint("d1", &manifests["d1"], &|k| {
+        .mount_checkpoint("document", Some("d1"), &manifests["d1"], &|k| {
             chunks["d1"].get(k).map(Vec::as_slice)
         })
         .expect("doc restored");
     restored
-        .mount_canvas_from_checkpoint("c1", &manifests["c1"], &|k| {
+        .mount_checkpoint("canvas", Some("c1"), &manifests["c1"], &|k| {
             chunks["c1"].get(k).map(Vec::as_slice)
         })
         .expect("canvas restored");
     restored
-        .mount_slides_from_checkpoint("sl1", &manifests["sl1"], &|k| {
+        .mount_checkpoint("slides", Some("sl1"), &manifests["sl1"], &|k| {
             chunks["sl1"].get(k).map(Vec::as_slice)
         })
         .expect("slides restored");
@@ -571,6 +636,216 @@ fn apply_changes_batch_no_reverse_and_dirty_only_checkpoint() {
 
     let after_batch = rt.checkpoint_all_dirty();
     let batch_targets: Vec<&str> = after_batch.iter().map(|(t, _)| t.as_str()).collect();
-    assert_eq!(batch_targets, vec!["sheets", "d1"]);
+    assert_eq!(batch_targets, vec!["d1", "sheets"]);
     assert!(rt.checkpoint_all_dirty().is_empty());
+}
+
+/// An engine this crate has never heard of: a counter per tab, `[{ "add": n }]`.
+#[derive(Debug, Default)]
+struct Counter {
+    n: i64,
+    dirty: bool,
+}
+
+impl usual_base::Engine for Counter {
+    fn apply_raw_json(
+        &mut self,
+        ops_json: &str,
+        _ctx: &ApplyCtx<'_>,
+    ) -> usual_base::Result<String> {
+        #[derive(serde::Deserialize)]
+        struct Add {
+            add: i64,
+        }
+        let ops: Vec<Add> =
+            serde_json::from_str(ops_json).map_err(|e| Error::invalid(e.to_string()))?;
+        let total: i64 = ops.iter().map(|o| o.add).sum();
+        if self.n + total < 0 {
+            return Err(Error::invalid("A counter is never below 0."));
+        }
+        self.n += total;
+        self.dirty = true;
+        Ok(format!(r#"[{{"add":{}}}]"#, -total))
+    }
+    fn asset_ids(&self) -> BTreeSet<String> {
+        BTreeSet::new()
+    }
+}
+
+impl usual_base::ChunkedCheckpoint for Counter {
+    fn checkpoint_full(&self) -> CheckpointDelta {
+        CheckpointDelta {
+            manifest: self.n.to_le_bytes().to_vec(),
+            dirty: Vec::new(),
+            deleted: Vec::new(),
+        }
+    }
+    fn is_dirty(&self) -> bool {
+        self.dirty
+    }
+    fn checkpoint_dirty(&mut self) -> CheckpointDelta {
+        self.dirty = false;
+        self.checkpoint_full()
+    }
+    fn from_checkpoint<'a>(
+        manifest: &[u8],
+        _chunks: &(dyn Fn(&str) -> Option<&'a [u8]> + '_),
+    ) -> usual_base::Result<Self> {
+        let n = manifest
+            .try_into()
+            .map(i64::from_le_bytes)
+            .map_err(|_| Error::new("invalid_file", "not a counter"))?;
+        Ok(Self { n, dirty: false })
+    }
+}
+
+impl TabEngine for Counter {
+    const KIND: &'static str = "counter";
+    const SPAN: TabSpan = TabSpan::One;
+    const TAB_KINDS: &'static [&'static str] = &["counter"];
+    fn create() -> usual_base::Result<Self> {
+        Ok(Self::default())
+    }
+    fn open_checkpoint<'a>(
+        manifest: &[u8],
+        chunks: &(dyn Fn(&str) -> Option<&'a [u8]> + '_),
+        _assets: Option<&Assets>,
+    ) -> usual_base::Result<Self> {
+        usual_base::ChunkedCheckpoint::from_checkpoint(manifest, chunks)
+    }
+    fn share_assets(&mut self, _store: &mut Assets) {}
+    fn link_value(&self, _part: Option<&str>, at: &LinkAddress) -> Result<LinkValue, LinkError> {
+        match at {
+            LinkAddress::Anchor { anchor } if anchor == "n" => Ok(LinkValue::Value {
+                #[allow(clippy::cast_precision_loss)]
+                value: usual_base::LinkScalar::Number(self.n as f64),
+                format: None,
+                text: None,
+            }),
+            _ => Err(LinkError::MissingAddress),
+        }
+    }
+}
+
+fn counter_runtime() -> WorkbookRuntime {
+    let book = Book::from_json(
+        r#"{ "id": "w1", "name": "Counts", "timezone": "UTC", "tabs": [
+          { "id": "k1", "kind": "counter", "name": "Visitors" },
+          { "id": "d1", "kind": "document", "name": "Notes" },
+          { "id": "s1", "kind": "sheet", "name": "Sheet1", "part": "sheet-1" }
+        ] }"#,
+    )
+    .unwrap();
+    let mut rt = WorkbookRuntime::new(book, registry().with(EngineKind::of::<Counter>()));
+    rt.mount_new("counter", Some("k1")).unwrap();
+    rt.mount_new("document", Some("d1")).unwrap();
+    rt.mount_new("sheets", None).unwrap();
+    rt
+}
+
+#[test]
+fn a_registered_engine_of_any_kind_takes_part_in_changes() {
+    let mut rt = counter_runtime();
+    let change = change_json(
+        "c1",
+        r#"{"kind":"counter","tab":"k1","ops":[{"add":5}]},
+           {"kind":"book","ops":[{"type":"renameTab","id":"k1","name":"Guests"}]}"#,
+    );
+    let applied = rt
+        .apply_change_json(&change, &ApplyChangeOptions::default())
+        .unwrap();
+    assert_eq!(rt.engine::<Counter>(Some("k1")).unwrap().n, 5);
+    assert_eq!(applied.touched, ["k1", "book"]);
+    assert!(
+        applied
+            .reverse_json
+            .contains(r#"{"kind":"counter","tab":"k1","ops":[{"add":-5}]}"#)
+    );
+
+    // A later part refused undoes the counter too.
+    let refused = change_json(
+        "c2",
+        r#"{"kind":"counter","tab":"k1","ops":[{"add":2}]},
+           {"kind":"counter","tab":"k1","ops":[{"add":-100}]}"#,
+    );
+    assert!(
+        rt.apply_change_json(&refused, &ApplyChangeOptions::default())
+            .is_err()
+    );
+    assert_eq!(rt.engine::<Counter>(Some("k1")).unwrap().n, 5);
+
+    // It saves and opens like the others; with no JSON form, it says so.
+    let packed = usual_base::pack_checkpoint(&rt.checkpoint_tab_full("k1").unwrap());
+    rt.unmount_tab("k1");
+    rt.mount_packed("counter", Some("k1"), &packed).unwrap();
+    assert_eq!(rt.engine::<Counter>(Some("k1")).unwrap().n, 5);
+    assert!(rt.tab_json("k1").is_err());
+    assert!(rt.tab_json("d1").is_ok());
+}
+
+#[test]
+fn a_part_must_fit_its_engine() {
+    let mut rt = counter_runtime();
+    let bad = |rt: &mut WorkbookRuntime, part: &str| {
+        rt.apply_change_json(&change_json("c", part), &ApplyChangeOptions::default())
+            .unwrap_err()
+    };
+    assert!(
+        bad(&mut rt, r#"{"kind":"counter","ops":[]}"#)
+            .message
+            .contains("names no tab")
+    );
+    assert!(
+        bad(&mut rt, r#"{"kind":"sheets","tab":"s1","ops":[]}"#)
+            .message
+            .contains("names a tab")
+    );
+    assert_eq!(
+        bad(&mut rt, r#"{"kind":"counter","tab":"k9","ops":[]}"#).code,
+        "not_found"
+    );
+    // Mounting checks the tab's kind against the engine's.
+    assert!(rt.mount_new("counter", Some("d1")).is_err());
+    assert!(rt.mount_new("document", None).is_err());
+    assert!(rt.mount_new("sheets", Some("s1")).is_err());
+    assert!(rt.mount_new("kanban", Some("k1")).is_err());
+}
+
+#[test]
+fn a_link_is_routed_to_the_tab_s_engine() {
+    let mut rt = counter_runtime();
+    rt.apply_change_json(
+        &change_json(
+            "c1",
+            r#"{"kind":"counter","tab":"k1","ops":[{"add":3}]},
+               {"kind":"sheets","ops":[{"type":"setCell","sheet":"sheet-1","row":0,"col":0,"input":"42"}]}"#,
+        ),
+        &ApplyChangeOptions::default(),
+    )
+    .unwrap();
+    let anchor = |a: &str| LinkAddress::Anchor { anchor: a.into() };
+    let number = |v: Result<LinkValue, LinkError>| match v {
+        Ok(LinkValue::Value {
+            value: usual_base::LinkScalar::Number(n),
+            ..
+        }) => n,
+        other => panic!("{other:?}"),
+    };
+    assert!((number(rt.link_value("k1", &anchor("n"))) - 3.0).abs() < f64::EPSILON);
+    // A sheet tab's link reaches the sheets with the tab's sheet.
+    let a1 = LinkAddress::Range { range: "A1".into() };
+    assert!((number(rt.link_value("s1", &a1)) - 42.0).abs() < f64::EPSILON);
+    assert_eq!(
+        rt.link_value("k1", &anchor("x")),
+        Err(LinkError::MissingAddress)
+    );
+    assert_eq!(
+        rt.link_value("nope", &anchor("n")),
+        Err(LinkError::MissingAddress)
+    );
+    rt.unmount_tab("k1");
+    assert_eq!(
+        rt.link_value("k1", &anchor("n")),
+        Err(LinkError::MissingFile)
+    );
 }

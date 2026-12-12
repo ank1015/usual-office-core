@@ -12,7 +12,7 @@ travel, where it is in the menus, and how it is opened and exported. It is wired
 - A change's parts gain `{ kind: "slides", tab, ops, ifRevision? }`, the deck's operations in
   one tab, with the revisions of SLIDES-AGENT-004 (CHANGE-ENV-001). The book applies a slides
   part to that tab's deck, all or none with the rest of the change, and returns its reverse.
-- The workbook copy (`packages/core/src/copy.ts`) holds a `Deck` per slides tab, as it holds a
+- The workbook copy (`packages/session/src/copy.ts`) holds a `Deck` per slides tab, as it holds a
   canvas per canvas tab.
 - The hosted product moves slides parts past each other with a mover of its own, as it does for
   canvases. That mover is built in the colab repository after core's Phase 2.

@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::format::normalize_color;
 use crate::structure::{Move, Shift};
-use crate::{CellRef, ChartAnchor, Error, MAX_COLS, MAX_INPUT_LEN, MAX_ROWS, Range, Workbook};
+use crate::{CellRef, ChartAnchor, Error, MAX_COLS, MAX_INPUT_LEN, MAX_ROWS, Range, Sheets};
 
 use super::{arm_id, sized, unknown};
 
@@ -34,7 +34,7 @@ pub struct Drawing {
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub lock_aspect: bool,
     /// Its place in the sheet's one stack of charts and drawings (see
-    /// [`Workbook::object_order`]): higher is in front. Set by the workbook, not by `setDrawing`.
+    /// [`Sheets::object_order`]): higher is in front. Set by the workbook, not by `setDrawing`.
     #[serde(default, skip_serializing_if = "crate::insert::is_ground")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub z: u32,
@@ -717,7 +717,7 @@ pub(super) fn clamp_anchor(anchor: &mut ChartAnchor, bounds: Range) {
     anchor.col = anchor.col.min(bounds.end_col);
 }
 
-impl Workbook {
+impl Sheets {
     pub(super) fn move_drawing(
         &mut self,
         sheet: &str,

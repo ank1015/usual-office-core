@@ -95,7 +95,7 @@ pub struct PrototypeLink {
     pub duration: u32,
     /// Only the settings that differ from the defaults.
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "tsify", tsify(optional))]
+    #[cfg_attr(feature = "tsify", tsify(optional, type = "Record<string, unknown>"))]
     pub overlay: Option<serde_json::Map<String, serde_json::Value>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]

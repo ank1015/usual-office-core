@@ -9,11 +9,11 @@ import {
   tableStyleCatalog,
   themeColors,
   translateFormula,
-  Workbook,
+  Sheets,
 } from '../../packages/core/src/sheets.ts';
 
 test('sheets WASM boundary: edits, formulas, formats, objects, undo, and catalogs', () => {
-  using wb = Workbook.create();
+  using wb = Sheets.create();
   const s = wb.sheets()[0]?.id ?? '';
   expect(s).not.toBe('');
 
@@ -46,7 +46,7 @@ test('sheets WASM boundary: edits, formulas, formats, objects, undo, and catalog
 
   // JSON roundtrip & undo restoration.
   const json = wb.toJson();
-  using reopened = Workbook.fromJson(json);
+  using reopened = Sheets.fromJson(json);
   expect(reopened.cell(s, 2, 1)?.display).toBe('$25.00');
 
   wb.apply(applied.reverse);

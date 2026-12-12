@@ -10,9 +10,9 @@ use super::AllowedAction as Action;
 use crate::range::Regions;
 use crate::restore::{Identified, ListRestore, RegionsRestore, put_list, put_regions};
 use crate::sheet::Sheet;
-use crate::{CellFormat, CellRef, Error, Range, SheetParts, Workbook};
+use crate::{CellFormat, CellRef, Error, Range, SheetParts, Sheets};
 
-impl Workbook {
+impl Sheets {
     /// Whether whoever applies it may put these parts back into a protected sheet they have not
     /// unlocked. Each part is allowed as the operations that change it are: cells that can
     /// receive input, formats with Format cells, and so on. A part they may not change is

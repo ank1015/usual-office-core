@@ -30,11 +30,14 @@ pub const CHART_REL: &str =
 /// A chart part: its XML as the file had it or as the engine wrote it, its relationships, and
 /// the data link it follows.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ChartPart {
     pub path: String,
+    /// The `c:chartSpace` element, as XML.
     pub xml: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "schema", schemars(with = "Vec<crate::schema::Rel>"))]
     pub rels: Rels,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link: Option<ChartLink>,
@@ -117,6 +120,7 @@ pub struct ChartView {
     pub categories: Vec<String>,
     pub series: Vec<ChartSeriesView>,
     /// The data as `setChartData` takes it.
+    #[cfg_attr(feature = "tsify", tsify(type = "(string | number | null)[][]"))]
     pub data: Vec<Vec<Value>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub link: Option<ChartLink>,

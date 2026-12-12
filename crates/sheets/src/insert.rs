@@ -14,7 +14,7 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 
 use crate::formula::Place;
-use crate::{CellRef, Change, Error, FormatPatch, Op, Range, Value, Workbook};
+use crate::{CellRef, Change, Error, FormatPatch, Op, Range, Sheets, Value};
 
 pub use chart::{
     BoxSummary, ChartBin, ChartLine, ChartOptions, ChartPreset, HierarchyNode, InsertChartData,
@@ -32,6 +32,7 @@ pub use pivot::{
 };
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct InsertObjects {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -73,7 +74,7 @@ fn checked_cells(ranges: &[Range]) -> Result<BTreeSet<CellRef>, Error> {
     Ok(cells)
 }
 
-impl Workbook {
+impl Sheets {
     pub(crate) fn apply_insert(&mut self, op: Op) -> Result<(), Error> {
         match op {
             Op::SetCheckboxes {
@@ -270,7 +271,7 @@ impl InsertObjects {
     }
 }
 
-impl Workbook {
+impl Sheets {
     pub(crate) fn duplicate_insert_objects(
         &self,
         source: &crate::sheet::Sheet,

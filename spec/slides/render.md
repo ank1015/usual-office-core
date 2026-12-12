@@ -56,7 +56,7 @@ Each line keeps whole runs for the painter, so the browser shapes the glyphs it 
 
 ### SLIDES-RENDER-003: The painter
 
-`paintSlide(context2d, list, { scale })` in `apps/web/src/slides/` draws a display list.
+`paintSlide(context2d, list, { scale })` in `packages/editor/src/slides/` draws a display list.
 Everything it needs is in the list. It draws paths with the 2D canvas's paths, gradients and
 patterns, pictures with their adjustments (through filters or an off-screen pass), and text with
 `fillText` per run at the engine's positions.

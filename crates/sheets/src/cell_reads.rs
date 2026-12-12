@@ -3,7 +3,7 @@
 //! formulas work out (the only ones that can change outside what an edit reports it changed).
 
 use crate::formula::Place;
-use crate::{CellRef, CellView, Error, MAX_COLS, MAX_ROWS, Range, Value, Workbook};
+use crate::{CellRef, CellView, Error, MAX_COLS, MAX_ROWS, Range, Sheets, Value};
 
 /// Formula and spill changes on one sheet since the last drain.
 #[derive(Debug, Default)]
@@ -16,7 +16,7 @@ pub struct RecalcChanges {
     pub spills: Vec<Range>,
 }
 
-impl Workbook {
+impl Sheets {
     /// Turns incremental formula-change logging on or off (for `OpenCells`).
     pub fn track_recalc(&mut self, enabled: bool) {
         self.formulas.track_recalc(enabled);
@@ -171,7 +171,7 @@ impl Workbook {
         buf.push(b']');
         String::from_utf8(buf).expect("compact cell JSON is UTF-8")
     }
-    /// The cells of an area of a sheet as [`Workbook::cells`] gives them: those with an input
+    /// The cells of an area of a sheet as [`Sheets::cells`] gives them: those with an input
     /// and those showing a spilled value, in row and then column order.
     ///
     /// # Errors

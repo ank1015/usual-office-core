@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::format::normalize_color;
 use crate::formula::{Place, evaluate};
 use crate::numfmt::{display, months_after};
-use crate::{CellRef, Error, MAX_INPUT_LEN, Range, SortKey, Value, Workbook, translate_formula};
+use crate::{CellRef, Error, MAX_INPUT_LEN, Range, Sheets, SortKey, Value, translate_formula};
 
 /// A sheet's filter.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -427,7 +427,7 @@ impl FilterCriteria {
     }
 }
 
-impl Workbook {
+impl Sheets {
     /// The filters' custom formulas that `edit` changes, by sheet and column, checked to fit.
     pub(crate) fn filter_formulas_rewritten(
         &self,

@@ -3,7 +3,7 @@
 //! of the reverse (redo) gives back the change.
 
 use serde_json::{Value as Json, json};
-use usual_sheets::{Applied, Op, Range, Workbook, file};
+use usual_sheets::{Applied, Op, Range, Sheets, file};
 
 const S: &str = "sheet-1";
 
@@ -25,7 +25,7 @@ fn r(start_row: u32, start_col: u32, end_row: u32, end_col: u32) -> Json {
     serde_json::to_value(range(start_row, start_col, end_row, end_col)).unwrap()
 }
 
-fn apply_all(workbook: &mut Workbook, ops: Vec<Json>) {
+fn apply_all(workbook: &mut Sheets, ops: Vec<Json>) {
     for value in ops {
         let shown = value.to_string();
         workbook
@@ -38,8 +38,8 @@ fn apply_all(workbook: &mut Workbook, ops: Vec<Json>) {
 /// notes, links, rules, validation, a filter, outlines, drawings, merges, formats,
 /// borders, page layout, frozen panes, and a hidden sheet.
 #[allow(clippy::too_many_lines)]
-fn rich() -> Workbook {
-    let mut workbook = Workbook::new();
+fn rich() -> Sheets {
+    let mut workbook = Sheets::new();
     // A picture names bytes added first (CHANGE-ASSET-001).
     let gif = workbook
         .add_asset(
@@ -139,7 +139,7 @@ fn rich() -> Workbook {
 
 /// Applies a change, then its reverse, then the reverse of that: the file must be as before,
 /// then as after.
-fn check(base: &Workbook, ops: Vec<Op>) -> Applied {
+fn check(base: &Sheets, ops: Vec<Op>) -> Applied {
     let mut workbook = base.clone();
     let before = file::to_json(&workbook);
     let before_values = values(&workbook);
@@ -173,7 +173,7 @@ fn check(base: &Workbook, ops: Vec<Op>) -> Applied {
 
 /// One or more changes of every kind of operation, on [`rich`].
 #[allow(clippy::too_many_lines)]
-fn samples(base: &Workbook) -> Vec<Vec<Op>> {
+fn samples(base: &Sheets) -> Vec<Vec<Op>> {
     let source = base.copy_range(S, range(0, 0, 2, 2)).unwrap();
     let validations = base.copy_range(S, range(1, 3, 2, 3)).unwrap().validations;
     let snapshot = base.copy_sheet("list").unwrap();
@@ -318,7 +318,7 @@ fn samples(base: &Workbook) -> Vec<Vec<Op>> {
         json!({"type": "moveChart", "chart": "ch1", "anchor": anchor, "width": 310, "height": 210}),
         json!({"type": "removeChart", "chart": "ch1"}),
         json!({"type": "deleteRows", "sheet": S, "start": 0, "end": 5}),
-        json!({"type": "replaceWorkbook", "file": file::to_json(&Workbook::new())}),
+        json!({"type": "replaceWorkbook", "file": file::to_json(&Sheets::new())}),
     ];
     let mut samples: Vec<Vec<Op>> = singles.into_iter().map(|value| vec![op(value)]).collect();
     // Checkbox toggling needs checkboxes first; a page setup starts from the sheet's own.
@@ -516,7 +516,7 @@ fn a_refused_restore_changes_nothing() {
 /// back over one: the file could not be read again, so it is refused, as typing there is.
 #[test]
 fn a_restore_leaves_no_input_under_a_merge() {
-    let mut workbook = Workbook::new();
+    let mut workbook = Sheets::new();
     apply_all(
         &mut workbook,
         vec![
@@ -581,7 +581,7 @@ impl Random {
 }
 
 /// A random change to a small workbook, of one of many kinds; it may be refused.
-fn random_op(random: &mut Random, workbook: &Workbook) -> Op {
+fn random_op(random: &mut Random, workbook: &Sheets) -> Op {
     let sheets: Vec<String> = workbook.sheets().into_iter().map(|s| s.id).collect();
     let sheet = random.pick(&sheets).clone();
     let (a, b) = (random.below(8), random.below(8));
@@ -654,7 +654,7 @@ fn random_op(random: &mut Random, workbook: &Workbook) -> Op {
 fn random_changes_are_undone_back_to_the_start() {
     for seed in 1..=12_u64 {
         let mut random = Random(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
-        let mut workbook = Workbook::new();
+        let mut workbook = Sheets::new();
         let start = file::to_json(&workbook);
         let mut undos: Vec<(Vec<Op>, String)> = Vec::new();
         for _ in 0..60 {
@@ -676,7 +676,7 @@ fn random_changes_are_undone_back_to_the_start() {
     }
 }
 
-fn values(workbook: &Workbook) -> Vec<Vec<usual_sheets::CellView>> {
+fn values(workbook: &Sheets) -> Vec<Vec<usual_sheets::CellView>> {
     workbook
         .sheets()
         .iter()

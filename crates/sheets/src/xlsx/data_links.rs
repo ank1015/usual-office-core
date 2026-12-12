@@ -10,7 +10,7 @@ use usual_ooxml::{xml::Writer, zip::Archive};
 
 use super::package::{Relationships, part};
 use crate::formula::Place;
-use crate::{CellRef, DataLink, MAX_INPUT_LEN, Workbook};
+use crate::{CellRef, DataLink, MAX_INPUT_LEN, Sheets};
 
 /// The namespace of the part's root element, by which it is known.
 const NS: &str = "urn:usual-office:data-links";
@@ -43,7 +43,7 @@ const fn one() -> u32 {
 }
 
 /// The part, when the workbook has formulas that name links.
-pub(super) fn write(book: &Workbook) -> Option<Vec<u8>> {
+pub(super) fn write(book: &Sheets) -> Option<Vec<u8>> {
     let mut cells = Vec::new();
     for (place, _) in book.formulas.link_uses() {
         let Some(formula) = book.sheets[place.sheet].cells.get_formula(place.at) else {
@@ -77,7 +77,7 @@ pub(super) fn write(book: &Workbook) -> Option<Vec<u8>> {
 /// the file's sheets by their place in it. A part that is not whole is left out, said in
 /// `omitted`.
 pub(super) fn read(
-    book: &mut Workbook,
+    book: &mut Sheets,
     zip: &Archive<'_>,
     rels: &Relationships,
     sheets: &BTreeMap<usize, String>,
@@ -96,7 +96,7 @@ pub(super) fn read(
     }
 }
 
-fn restore(book: &mut Workbook, json: &str, sheets: &BTreeMap<usize, String>) -> Option<()> {
+fn restore(book: &mut Sheets, json: &str, sheets: &BTreeMap<usize, String>) -> Option<()> {
     let kept: Kept = serde_json::from_str(json).ok()?;
     let mut links = BTreeMap::new();
     for link in kept.links {

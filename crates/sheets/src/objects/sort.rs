@@ -9,8 +9,8 @@ use crate::formula::{Place, translate_sorted};
 use crate::range::{Region, Regions};
 use crate::sheet::Sheet;
 use crate::{
-    CellRef, Change, DataAxis, Error, MAX_INPUT_LEN, NumberFormatKind, Range, RuleIcon, Value,
-    Workbook, translate_formula,
+    CellRef, Change, DataAxis, Error, MAX_INPUT_LEN, NumberFormatKind, Range, RuleIcon, Sheets,
+    Value, translate_formula,
 };
 
 /// One column to sort by. Later keys decide between rows the earlier ones find equal.
@@ -185,7 +185,7 @@ fn compare(a: &Value, b: &Value, ascending: bool, case_sensitive: bool) -> Order
     if ascending { order } else { order.reverse() }
 }
 
-impl Workbook {
+impl Sheets {
     pub(super) fn sort_range(
         &mut self,
         sheet: &str,

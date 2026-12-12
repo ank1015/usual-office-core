@@ -1,0 +1,62 @@
+/* The read-only viewers (ViewRoot.tsx): pages one under the other on the viewer's ground, each
+ * drawn as it prints. A host sizes the viewer; its tokens are `--uo-view-*`
+ * (ui/tokens.css). */
+.uo-view {
+  position: relative;
+  display: block;
+  min-width: 0;
+  background: var(--uo-view-ground);
+}
+
+.uo-view .uo-view-pages {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--uo-view-gap);
+}
+
+/* A page as it prints, scaled by `zoom` so that what is on it is laid out at its own size. */
+.uo-view .uo-view-page {
+  flex: none;
+  overflow: hidden;
+  background: white;
+  box-shadow: var(--uo-view-page-shadow);
+}
+
+.uo-view .uo-view-status {
+  margin: 0;
+  padding: 16px;
+  color: var(--uo-text-muted, #5f6368);
+}
+
+/* What a document viewer measures its pages by: laid out, never seen. */
+.uo-view .uo-view-measure {
+  position: absolute;
+  top: 0;
+  left: -100000px;
+  width: max-content;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.uo-view .uo-view-page :is(.doc-print-page, .print-page) {
+  margin: 0;
+  box-shadow: none;
+}
+
+.uo-view .uo-view-page iframe {
+  display: block;
+  border: 0;
+  transform-origin: 0 0;
+}
+
+.uo-view .uo-view-page svg {
+  display: block;
+}
+
+/* A document's pages (DocumentPaper), straight in the list: each a page of its own size. */
+.uo-view .uo-view-paper > .doc-print-page {
+  flex: none;
+  background: var(--doc-page-color, white);
+  box-shadow: var(--uo-view-page-shadow);
+}

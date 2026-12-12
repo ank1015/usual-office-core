@@ -3,18 +3,12 @@
 // takes back its own, applies the others' and applies its own again.
 import { expect, test } from 'vitest';
 
-import type { WorkbookSession } from '../../packages/core/src/backend.ts';
-import {
-  applyChange,
-  Book,
-  type Change,
-  type Part,
-  type Time,
-} from '../../packages/core/src/book.ts';
-import { type MoveOwn, WorkbookCopy } from '../../packages/core/src/copy.ts';
-import { Document } from '../../packages/core/src/index.ts';
-import { MemoryBackend } from '../../packages/core/src/memoryBackend.ts';
-import { Access, protectionHash, Workbook } from '../../packages/core/src/sheets.ts';
+import type { WorkbookLog } from '../../packages/core/src/backend.ts';
+import { applyChange, Book, type Change, type Part } from '../../packages/core/src/book.ts';
+import { type MoveOwn, WorkbookCopy } from '../../packages/session/src/copy.ts';
+import { Document } from '../../packages/core/src/docs.ts';
+import { MemoryBackend } from '../../packages/session/src/memory.ts';
+import { protectionHash, Sheets } from '../../packages/core/src/sheets.ts';
 
 const ana = { id: 'u1', kind: 'person', name: 'Ana' } as const;
 const time = { unixMs: 1_765_190_400_000, utcOffsetMinutes: 60 };
@@ -43,7 +37,7 @@ const BOOK = {
   timezone: 'Europe/Berlin',
   tabs: [
     { id: 'd1', kind: 'document' as const, name: 'Notes' },
-    { id: 's1', kind: 'sheet' as const, name: 'Sheet1', sheet: 'sheet-1' },
+    { id: 's1', kind: 'sheet' as const, name: 'Sheet1', part: 'sheet-1' },
   ],
 };
 
@@ -51,7 +45,7 @@ async function created() {
   const backend = new MemoryBackend();
   await backend.create(BOOK, [
     { of: 'd1', json: Document.create().toJson() },
-    { of: 'sheets', json: Workbook.create().toJson() },
+    { of: 'sheets', json: Sheets.create().toJson() },
   ]);
   return backend;
 }
@@ -62,36 +56,16 @@ async function open(
   engines: ('d1' | 'sheets')[] = ['d1', 'sheets'],
   move?: MoveOwn,
 ) {
-  const session: WorkbookSession = backend.session('w1');
+  const session: WorkbookLog = backend.open('w1');
   const opened = await session.open();
   const book = Book.from(opened.book);
   let doc: Document | undefined;
-  let grids: Workbook | undefined;
+  let grids: Sheets | undefined;
   const holder = {
     book,
     document: (tab: string) => (tab === 'd1' ? doc : undefined),
-    sheets: () =>
-      grids && {
-        // Others' accepted changes, and reverses, are applied without checking access again.
-        apply: (
-          ops: Parameters<Workbook['apply']>[0],
-          clock: Time,
-          id?: string,
-          accepted?: boolean,
-        ) => {
-          if (!grids) throw new Error('no grids');
-          if (!accepted) return grids.apply(ops, clock, id);
-          const own = grids.swapAccess(Access.accepted());
-          try {
-            return grids.apply(ops, clock, id);
-          } finally {
-            grids.swapAccess(own).free();
-          }
-        },
-        sheets: () => grids?.sheets() ?? [],
-        lastChange: () => grids?.lastChange(),
-        setLastChange: (id: string | undefined) => grids?.setLastChange(id),
-      },
+    // Others' accepted changes, and reverses, are applied without checking access again.
+    sheets: () => grids,
     canvas: () => undefined,
   };
   for (const accepted of opened.changes)
@@ -112,7 +86,7 @@ async function open(
     const content = await session.content(engine);
     if (!content) throw new Error(`no ${engine}`);
     if (engine === 'd1') doc = Document.fromJson(content.json);
-    else grids = Workbook.fromJson(content.json);
+    else grids = Sheets.fromJson(content.json);
     await copy.attach(engine, content.revision);
   };
   for (const engine of engines) await attach(engine);
@@ -271,7 +245,7 @@ test('[CHANGE-LOG-004] [CHANGE-LOG-006] a copy that missed changes reads them; o
   expect(fresh.copy.revision).toBe(2);
   expect(fresh.state()).toEqual(a.state());
   let reopened = false;
-  const older = new WorkbookCopy(backend.session('w1'), stale.copy.holder, 0, {
+  const older = new WorkbookCopy(backend.open('w1'), stale.copy.holder, 0, {
     reopen: () => (reopened = true),
   });
   await older.catchUp();
@@ -321,7 +295,7 @@ test("[CHANGE-LOG-010] an own change that comes back among the others' is not ap
   a.copy.edit(kept);
   await a.copy.flush();
   const accepted: string[] = [];
-  const again = new WorkbookCopy(backend.session('w1'), closed.copy.holder, 0, {
+  const again = new WorkbookCopy(backend.open('w1'), closed.copy.holder, 0, {
     accepted: (changes) => accepted.push(...changes.map((c) => c.id)),
   });
   again.edit(kept);
@@ -329,7 +303,7 @@ test("[CHANGE-LOG-010] an own change that comes back among the others' is not ap
   expect(accepted).toEqual(['k1']);
   expect(again.revision).toBe(1);
   expect(closed.state()).toEqual(a.state());
-  expect(await backend.session('w1').accepted?.(['k1', 'k2'])).toEqual(new Set(['k1']));
+  expect(await backend.open('w1').accepted?.(['k1', 'k2'])).toEqual(new Set(['k1']));
 });
 
 test('[CHANGE-LOG-005] a change an editor applied itself is queued with its reverse', async () => {

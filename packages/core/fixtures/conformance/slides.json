@@ -1,0 +1,808 @@
+{
+  "assets": {
+    "2b1da20a14b97d8f01f0a809d9f7d53eeefc59df6312eaa5a0c8b5c1228d1d7f": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==",
+    "6a8f37923f30dba09bbdc3ea0eeec9fc5dd4988abe5754cb65b381b76ce1c448": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggw=="
+  },
+  "author": {
+    "id": "conformance-author",
+    "kind": "person",
+    "name": "Conformance"
+  },
+  "batches": [
+    {
+      "idsFromChange": false,
+      "name": "add slides on layouts",
+      "ops": [
+        {
+          "id": "s2",
+          "layout": "l2",
+          "type": "addSlide"
+        },
+        {
+          "id": "s3",
+          "layout": "l6",
+          "type": "addSlide"
+        },
+        {
+          "at": 1,
+          "id": "s4",
+          "layout": "l2",
+          "type": "addSlide"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "title text",
+      "ops": [
+        {
+          "at": 0,
+          "target": "s1-1",
+          "text": "Quarterly review",
+          "type": "insertText"
+        },
+        {
+          "at": 0,
+          "target": "s2-1",
+          "text": "Agenda",
+          "type": "insertText"
+        },
+        {
+          "at": 0,
+          "target": "s2-2",
+          "text": "Results\nPlans\nQuestions",
+          "type": "insertText"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "hide and move slides",
+      "ops": [
+        {
+          "set": {
+            "hidden": true
+          },
+          "slide": "s4",
+          "type": "updateSlide"
+        },
+        {
+          "slides": [
+            "s3"
+          ],
+          "to": 1,
+          "type": "moveSlides"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "change a slide's layout",
+      "ops": [
+        {
+          "layout": "l4",
+          "slides": [
+            "s2"
+          ],
+          "type": "setLayout"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "sections",
+      "ops": [
+        {
+          "at": 0,
+          "id": "intro",
+          "name": "Intro",
+          "type": "addSection"
+        },
+        {
+          "at": 2,
+          "id": "body",
+          "name": "Body",
+          "type": "addSection"
+        },
+        {
+          "name": "Main",
+          "section": "body",
+          "type": "renameSection"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "add shapes",
+      "ops": [
+        {
+          "geometry": "rect",
+          "height": 100,
+          "id": "r1",
+          "kind": "shape",
+          "on": "s3",
+          "text": "Box",
+          "type": "addShape",
+          "width": 200,
+          "x": 100,
+          "y": 100
+        },
+        {
+          "fill": {
+            "color": "#2743ee",
+            "type": "solid"
+          },
+          "geometry": "ellipse",
+          "height": 100,
+          "id": "r2",
+          "kind": "shape",
+          "on": "s3",
+          "type": "addShape",
+          "width": 100,
+          "x": 400,
+          "y": 100
+        },
+        {
+          "height": 50,
+          "id": "tb",
+          "kind": "textBox",
+          "on": "s3",
+          "text": "A note",
+          "type": "addShape",
+          "width": 300,
+          "x": 100,
+          "y": 300
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "fill, line, box and rotation",
+      "ops": [
+        {
+          "set": {
+            "fill": {
+              "color": "#ff0000",
+              "type": "solid"
+            },
+            "line": {
+              "dash": "dash",
+              "tail": {
+                "length": "lg",
+                "type": "triangle",
+                "width": "lg"
+              },
+              "width": 2
+            }
+          },
+          "shape": "r1",
+          "type": "updateShape"
+        },
+        {
+          "set": {
+            "flipH": true,
+            "rotation": 30,
+            "x": 420,
+            "y": 120
+          },
+          "shape": "r2",
+          "type": "updateShape"
+        },
+        {
+          "set": {
+            "name": "Named"
+          },
+          "shapes": [
+            "r1",
+            "tb"
+          ],
+          "type": "updateShapes"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "change geometry",
+      "ops": [
+        {
+          "adjust": {
+            "adj": 25000
+          },
+          "geometry": "roundRect",
+          "shape": "r1",
+          "type": "changeShape"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "group and restack",
+      "ops": [
+        {
+          "id": "g1",
+          "shapes": [
+            "r1",
+            "r2"
+          ],
+          "type": "group"
+        },
+        {
+          "shapes": [
+            "g1"
+          ],
+          "to": "back",
+          "type": "restack"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "ungroup",
+      "ops": [
+        {
+          "group": "g1",
+          "type": "ungroup"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "duplicate a shape",
+      "ops": [
+        {
+          "ids": {
+            "r2": "r3"
+          },
+          "offset": {
+            "x": 20,
+            "y": 20
+          },
+          "shapes": [
+            "r2"
+          ],
+          "type": "duplicateShapes"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "text in paragraphs, formatted runs and bullets",
+      "ops": [
+        {
+          "target": "r1",
+          "text": "Hello\nWorld",
+          "type": "setPlainText"
+        },
+        {
+          "from": 6,
+          "set": {
+            "bold": true,
+            "color": "#336699",
+            "size": 24
+          },
+          "target": "r1",
+          "to": 11,
+          "type": "formatText"
+        },
+        {
+          "from": 0,
+          "set": {
+            "align": "left",
+            "bullet": {
+              "char": "•",
+              "type": "char"
+            }
+          },
+          "target": "r1",
+          "to": 0,
+          "type": "formatParagraphs"
+        },
+        {
+          "from": 0,
+          "set": {
+            "bullet": {
+              "scheme": "arabicPeriod",
+              "type": "number"
+            }
+          },
+          "target": "s2-2",
+          "to": 23,
+          "type": "formatParagraphs"
+        },
+        {
+          "set": {
+            "anchor": "bottom",
+            "columns": {
+              "count": 2
+            }
+          },
+          "target": "r1",
+          "type": "setBodyProperties"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "replace, delete and insert text",
+      "ops": [
+        {
+          "from": 4,
+          "target": "r1",
+          "text": "o, w",
+          "to": 7,
+          "type": "replaceText"
+        },
+        {
+          "from": 0,
+          "target": "s1-1",
+          "to": 10,
+          "type": "deleteText"
+        },
+        {
+          "at": 0,
+          "properties": {
+            "italic": true
+          },
+          "target": "s1-1",
+          "text": "Annual ",
+          "type": "insertText"
+        },
+        {
+          "case": "upper",
+          "from": 0,
+          "target": "tb",
+          "to": 6,
+          "type": "changeCase"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "a text link",
+      "ops": [
+        {
+          "from": 0,
+          "link": {
+            "url": "https://example.com/"
+          },
+          "target": "tb",
+          "to": 1,
+          "type": "setLink"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "speaker notes",
+      "ops": [
+        {
+          "at": 0,
+          "target": "s3:notes",
+          "text": "Say hello",
+          "type": "insertText"
+        },
+        {
+          "target": "s1:notes",
+          "text": "Welcome everyone",
+          "type": "setPlainText"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "a picture from the workbook's assets",
+      "ops": [
+        {
+          "bytes": {
+            "asset": "2b1da20a14b97d8f01f0a809d9f7d53eeefc59df6312eaa5a0c8b5c1228d1d7f"
+          },
+          "id": "a1",
+          "mime": "image/png",
+          "type": "addAsset"
+        },
+        {
+          "asset": "a1",
+          "height": 100,
+          "id": "p1",
+          "kind": "picture",
+          "on": "s3",
+          "type": "addShape",
+          "width": 200,
+          "x": 600,
+          "y": 300
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "crop, style and swap a picture",
+      "ops": [
+        {
+          "set": {
+            "altText": {
+              "description": "A dot"
+            },
+            "crop": {
+              "left": 0.1,
+              "right": 0.1
+            }
+          },
+          "shape": "p1",
+          "type": "updateShape"
+        },
+        {
+          "shape": "p1",
+          "style": 3,
+          "type": "setPictureStyle"
+        },
+        {
+          "bytes": {
+            "asset": "6a8f37923f30dba09bbdc3ea0eeec9fc5dd4988abe5754cb65b381b76ce1c448"
+          },
+          "id": "a2",
+          "mime": "image/png",
+          "type": "addAsset"
+        },
+        {
+          "asset": "a2",
+          "shape": "p1",
+          "type": "changePicture"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "a table",
+      "ops": [
+        {
+          "columns": [
+            {
+              "id": "tc1"
+            },
+            {
+              "id": "tc2"
+            },
+            {
+              "id": "tc3"
+            }
+          ],
+          "id": "t1",
+          "kind": "table",
+          "on": "s4",
+          "rows": [
+            {
+              "id": "tr1"
+            },
+            {
+              "id": "tr2"
+            }
+          ],
+          "type": "addShape"
+        },
+        {
+          "at": 0,
+          "target": "t1:tr2:tc3",
+          "text": "Cell",
+          "type": "insertText"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "table rows, columns, merges and cells",
+      "ops": [
+        {
+          "at": 1,
+          "rows": [
+            {
+              "id": "tr9"
+            }
+          ],
+          "table": "t1",
+          "type": "insertRows"
+        },
+        {
+          "at": 3,
+          "columns": [
+            {
+              "id": "tc9",
+              "width": 80
+            }
+          ],
+          "table": "t1",
+          "type": "insertColumns"
+        },
+        {
+          "column": "tc1",
+          "table": "t1",
+          "type": "setColumnWidth",
+          "width": 150
+        },
+        {
+          "height": 60,
+          "row": "tr1",
+          "table": "t1",
+          "type": "setRowHeight"
+        },
+        {
+          "from": "tr1:tc1",
+          "table": "t1",
+          "to": "tr9:tc2",
+          "type": "mergeCells"
+        },
+        {
+          "cells": [
+            "t1:tr1:tc1"
+          ],
+          "set": {
+            "fill": {
+              "color": {
+                "scheme": "accent2"
+              },
+              "type": "solid"
+            }
+          },
+          "type": "updateCells"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "split a cell, delete a row and a column",
+      "ops": [
+        {
+          "cell": "t1:tr1:tc1",
+          "type": "splitCell"
+        },
+        {
+          "rows": [
+            "tr9"
+          ],
+          "table": "t1",
+          "type": "deleteRows"
+        },
+        {
+          "columns": [
+            "tc9"
+          ],
+          "table": "t1",
+          "type": "deleteColumns"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "transitions and animations",
+      "ops": [
+        {
+          "slides": "all",
+          "transition": {
+            "duration": 800,
+            "effect": "push",
+            "options": {
+              "direction": "up"
+            }
+          },
+          "type": "setTransition"
+        },
+        {
+          "class": "entrance",
+          "id": "e1",
+          "preset": "fade",
+          "shape": "r1",
+          "type": "addEffect"
+        },
+        {
+          "class": "entrance",
+          "direction": "fromLeft",
+          "id": "e2",
+          "preset": "flyIn",
+          "shape": "r2",
+          "start": "afterPrevious",
+          "type": "addEffect"
+        },
+        {
+          "effect": "e2",
+          "to": 0,
+          "type": "moveEffect"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "a background",
+      "ops": [
+        {
+          "fill": {
+            "color": "#eeeeee",
+            "type": "solid"
+          },
+          "targets": [
+            "s3"
+          ],
+          "type": "setBackground"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "comments",
+      "ops": [
+        {
+          "id": "c1",
+          "slide": "s3",
+          "text": "Looks good",
+          "type": "addComment"
+        },
+        {
+          "id": "c2",
+          "shape": "tb",
+          "slide": "s3",
+          "text": "Check this",
+          "type": "addComment"
+        }
+      ],
+      "readsTime": true
+    },
+    {
+      "idsFromChange": false,
+      "name": "reply, edit and resolve a comment",
+      "ops": [
+        {
+          "comment": "c1",
+          "id": "c1r",
+          "text": "Thanks",
+          "type": "replyComment"
+        },
+        {
+          "comment": "c2",
+          "text": "Check this again",
+          "type": "editComment"
+        },
+        {
+          "comment": "c1",
+          "resolved": true,
+          "type": "resolveComment"
+        }
+      ],
+      "readsTime": true
+    },
+    {
+      "idsFromChange": false,
+      "name": "delete a comment",
+      "ops": [
+        {
+          "comment": "c2",
+          "type": "deleteComment"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "header and footer with today's date",
+      "ops": [
+        {
+          "date": {
+            "show": true
+          },
+          "footer": {
+            "show": true,
+            "text": "Confidential"
+          },
+          "slideNumber": {
+            "show": true
+          },
+          "slides": "all",
+          "type": "setHeaderFooter"
+        }
+      ],
+      "readsTime": true
+    },
+    {
+      "idsFromChange": false,
+      "name": "duplicate a slide",
+      "ops": [
+        {
+          "ids": {
+            "p1": "p7",
+            "r1": "r7",
+            "r2": "r8",
+            "r3": "r9",
+            "s3": "s7",
+            "s3-1": "s7-1",
+            "s3-10": "s7-10",
+            "s3-8": "s7-8",
+            "s3-9": "s7-9",
+            "tb": "tb7"
+          },
+          "slides": [
+            "s3"
+          ],
+          "type": "duplicateSlides"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "delete shapes and slides",
+      "ops": [
+        {
+          "shapes": [
+            "r3"
+          ],
+          "type": "deleteShapes"
+        },
+        {
+          "slides": [
+            "s4"
+          ],
+          "type": "deleteSlides"
+        },
+        {
+          "section": "intro",
+          "slides": "keep",
+          "type": "deleteSection"
+        }
+      ],
+      "readsTime": false
+    }
+  ],
+  "editMetadata": [
+    "revision",
+    "updatedAt",
+    "updatedBy"
+  ],
+  "kind": "slides",
+  "links": {
+    "notSource": [
+      {
+        "at": {
+          "anchor": "s1-1"
+        },
+        "part": null
+      },
+      {
+        "at": {
+          "range": "A1"
+        },
+        "part": null
+      },
+      {
+        "at": {
+          "anchor": "r1"
+        },
+        "part": "s1"
+      }
+    ]
+  },
+  "start": null,
+  "time": {
+    "startMs": 1765000000000.0,
+    "stepMs": 60000.0,
+    "utcOffsetMinutes": 60.0
+  }
+}

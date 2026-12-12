@@ -1,0 +1,1122 @@
+{
+  "assets": {
+    "ef1955ae757c8b966c83248350331bd3a30f658ced11f387f8ebf05ab3368629": "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
+  },
+  "author": {
+    "id": "conformance-author",
+    "kind": "person",
+    "name": "Conformance"
+  },
+  "batches": [
+    {
+      "idsFromChange": false,
+      "name": "type text",
+      "ops": [
+        {
+          "at": 15,
+          "paragraph": "p1",
+          "text": "!",
+          "type": "insertText"
+        },
+        {
+          "at": 0,
+          "paragraph": "last",
+          "text": "Really 😀 ",
+          "type": "insertText"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "insert text with its own marks",
+      "ops": [
+        {
+          "at": 5,
+          "marks": {
+            "color": "#C00000",
+            "italic": true
+          },
+          "paragraph": "l1",
+          "text": " item",
+          "type": "insertText"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "delete text",
+      "ops": [
+        {
+          "from": 0,
+          "paragraph": "last",
+          "to": 7,
+          "type": "deleteText"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "replace a selection",
+      "ops": [
+        {
+          "from": 0,
+          "paragraph": "h2",
+          "to": 4,
+          "type": "deleteText"
+        },
+        {
+          "at": 0,
+          "paragraph": "h2",
+          "text": "Details",
+          "type": "insertText"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "format text",
+      "ops": [
+        {
+          "from": 0,
+          "marks": {
+            "bold": true,
+            "underline": true
+          },
+          "paragraph": "p1",
+          "to": 5,
+          "type": "formatText"
+        },
+        {
+          "from": 6,
+          "marks": {
+            "bold": null,
+            "font": "Georgia",
+            "size": 14.5
+          },
+          "paragraph": "p1",
+          "to": 11,
+          "type": "formatText"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "split a paragraph",
+      "ops": [
+        {
+          "at": 6,
+          "id": "p1b",
+          "paragraph": "p1",
+          "type": "splitParagraph"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "join paragraphs",
+      "ops": [
+        {
+          "paragraph": "p1",
+          "type": "joinParagraphs"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "paragraph style and settings",
+      "ops": [
+        {
+          "paragraph": "p2",
+          "style": "Heading 3",
+          "type": "setParagraph"
+        },
+        {
+          "paragraph": "last",
+          "settings": {
+            "align": "center",
+            "indentFirst": 18,
+            "lineSpacing": 1.15,
+            "spaceBefore": 12
+          },
+          "type": "setParagraph"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "lists",
+      "ops": [
+        {
+          "paragraph": "l2",
+          "settings": {
+            "list": {
+              "kind": "number",
+              "level": 1
+            }
+          },
+          "type": "setParagraph"
+        },
+        {
+          "paragraph": "last",
+          "settings": {
+            "list": {
+              "kind": "bullet",
+              "level": 0
+            }
+          },
+          "type": "setParagraph"
+        },
+        {
+          "paragraph": "l1",
+          "settings": {
+            "list": null
+          },
+          "type": "setParagraph"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "insert paragraphs",
+      "ops": [
+        {
+          "after": "p2",
+          "paragraphs": [
+            {
+              "id": "i1",
+              "runs": [
+                {
+                  "text": "Pasted heading"
+                }
+              ],
+              "style": "Heading 2"
+            },
+            {
+              "id": "i2",
+              "list": {
+                "kind": "number",
+                "level": 0
+              },
+              "runs": [
+                {
+                  "text": "Pasted item"
+                }
+              ],
+              "style": "Normal"
+            },
+            {
+              "id": "i3",
+              "runs": [
+                {
+                  "text": "Pasted "
+                },
+                {
+                  "bold": true,
+                  "text": "text😀"
+                }
+              ],
+              "style": "Normal"
+            }
+          ],
+          "type": "insertParagraphs"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "remove paragraphs",
+      "ops": [
+        {
+          "paragraphs": [
+            "i1",
+            "i3"
+          ],
+          "type": "removeParagraphs"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "named style",
+      "ops": [
+        {
+          "definition": {
+            "basedOn": "Normal",
+            "name": "Custom",
+            "outlineLevel": 2,
+            "run": {
+              "bold": true
+            }
+          },
+          "key": "Custom",
+          "type": "setStyle"
+        },
+        {
+          "paragraph": "i2",
+          "style": "Custom",
+          "type": "setParagraph"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "insert a table",
+      "ops": [
+        {
+          "after": "last",
+          "table": {
+            "columns": [
+              60,
+              60,
+              60
+            ],
+            "id": "t1",
+            "rows": [
+              {
+                "cells": [
+                  {
+                    "id": "t1-a",
+                    "paragraphs": [
+                      {
+                        "id": "t1-a-p",
+                        "runs": [
+                          {
+                            "text": "A1"
+                          }
+                        ],
+                        "style": "Normal"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "t1-b",
+                    "paragraphs": [
+                      {
+                        "id": "t1-b-p",
+                        "runs": [
+                          {
+                            "text": "B1"
+                          }
+                        ],
+                        "style": "Normal"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "t1-c",
+                    "paragraphs": [
+                      {
+                        "id": "t1-c-p",
+                        "runs": [
+                          {
+                            "text": "C1"
+                          }
+                        ],
+                        "style": "Normal"
+                      }
+                    ]
+                  }
+                ],
+                "id": "t1-r1"
+              },
+              {
+                "cells": [
+                  {
+                    "id": "t1-d",
+                    "paragraphs": [
+                      {
+                        "id": "t1-d-p",
+                        "runs": [
+                          {
+                            "text": "A2"
+                          }
+                        ],
+                        "style": "Normal"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "t1-e",
+                    "paragraphs": [
+                      {
+                        "id": "t1-e-p",
+                        "runs": [
+                          {
+                            "text": "B2"
+                          }
+                        ],
+                        "style": "Normal"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "t1-f",
+                    "paragraphs": [
+                      {
+                        "id": "t1-f-p",
+                        "runs": [
+                          {
+                            "text": "C2"
+                          }
+                        ],
+                        "style": "Normal"
+                      }
+                    ]
+                  }
+                ],
+                "id": "t1-r2"
+              }
+            ]
+          },
+          "type": "insertTable"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "insert and remove table rows",
+      "ops": [
+        {
+          "at": 1,
+          "rows": [
+            {
+              "cells": [
+                {
+                  "id": "t1-g",
+                  "paragraphs": [
+                    {
+                      "id": "t1-g-p",
+                      "runs": [
+                        {
+                          "text": "A3"
+                        }
+                      ],
+                      "style": "Normal"
+                    }
+                  ]
+                },
+                {
+                  "id": "t1-h",
+                  "paragraphs": [
+                    {
+                      "id": "t1-h-p",
+                      "runs": [
+                        {
+                          "text": "B3"
+                        }
+                      ],
+                      "style": "Normal"
+                    }
+                  ]
+                },
+                {
+                  "id": "t1-i",
+                  "paragraphs": [
+                    {
+                      "id": "t1-i-p",
+                      "runs": [
+                        {
+                          "text": "C3"
+                        }
+                      ],
+                      "style": "Normal"
+                    }
+                  ]
+                }
+              ],
+              "id": "t1-r3"
+            }
+          ],
+          "table": "t1",
+          "type": "insertTableRows"
+        },
+        {
+          "rows": [
+            "t1-r2"
+          ],
+          "table": "t1",
+          "type": "removeTableRows"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "insert table columns",
+      "ops": [
+        {
+          "at": 3,
+          "cells": [
+            [
+              {
+                "id": "t1-j",
+                "paragraphs": [
+                  {
+                    "id": "t1-j-p",
+                    "runs": [
+                      {
+                        "text": "D1"
+                      }
+                    ],
+                    "style": "Normal"
+                  }
+                ]
+              }
+            ],
+            [
+              {
+                "id": "t1-k",
+                "paragraphs": [
+                  {
+                    "id": "t1-k-p",
+                    "runs": [
+                      {
+                        "text": "D3"
+                      }
+                    ],
+                    "style": "Normal"
+                  }
+                ]
+              }
+            ]
+          ],
+          "table": "t1",
+          "type": "insertTableColumns",
+          "widths": [
+            40
+          ]
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "remove table columns",
+      "ops": [
+        {
+          "at": 0,
+          "count": 1,
+          "table": "t1",
+          "type": "removeTableColumns"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "merge table cells",
+      "ops": [
+        {
+          "from": "t1-b",
+          "table": "t1",
+          "to": "t1-c",
+          "type": "mergeTableCells"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "split a table cell",
+      "ops": [
+        {
+          "cell": "t1-b",
+          "ids": [
+            {
+              "cell": "t1-m",
+              "paragraph": "t1-m-p"
+            }
+          ],
+          "type": "splitTableCell"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "table and cell settings",
+      "ops": [
+        {
+          "settings": {
+            "align": "center",
+            "columns": [
+              80,
+              50,
+              50
+            ],
+            "indent": 6
+          },
+          "table": "t1",
+          "type": "setTable"
+        },
+        {
+          "cell": "t1-h",
+          "settings": {
+            "shading": "#FFF2CC",
+            "vAlign": "middle"
+          },
+          "type": "setTableCell"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "add, rename and move bookmarks",
+      "ops": [
+        {
+          "bookmark": {
+            "id": "bm2",
+            "name": "intro",
+            "range": {
+              "from": {
+                "at": 0,
+                "paragraph": "h1"
+              },
+              "to": {
+                "at": 5,
+                "paragraph": "h1"
+              }
+            }
+          },
+          "type": "addBookmark"
+        },
+        {
+          "id": "bm1",
+          "name": "spot",
+          "type": "renameBookmark"
+        },
+        {
+          "id": "bm0",
+          "range": {
+            "from": {
+              "at": 0,
+              "paragraph": "p1"
+            },
+            "to": {
+              "at": 11,
+              "paragraph": "p1"
+            }
+          },
+          "type": "setBookmarkRange"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "remove a bookmark",
+      "ops": [
+        {
+          "id": "bm1",
+          "type": "removeBookmark"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "add and reply to comments",
+      "ops": [
+        {
+          "at": 1765000000000.0,
+          "author": "Ann",
+          "from": {
+            "at": 0,
+            "paragraph": "last"
+          },
+          "id": "c2",
+          "text": "Why?",
+          "to": {
+            "at": 3,
+            "paragraph": "last"
+          },
+          "type": "addComment"
+        },
+        {
+          "at": 1765000060000.0,
+          "author": "Ben",
+          "id": "c0-r1",
+          "text": "Agreed",
+          "thread": "c0",
+          "type": "replyComment"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "edit a comment and resolve a thread",
+      "ops": [
+        {
+          "at": 1765000120000.0,
+          "id": "c0-r1",
+          "text": "Agreed, fixed",
+          "type": "editComment"
+        },
+        {
+          "resolved": true,
+          "thread": "c1",
+          "type": "resolveThread"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "delete a reply and a thread",
+      "ops": [
+        {
+          "id": "c0-r1",
+          "type": "deleteComment"
+        },
+        {
+          "id": "c2",
+          "type": "deleteComment"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "suggest an insertion, a deletion and a new paragraph",
+      "ops": [
+        {
+          "at": 0,
+          "marks": {
+            "inserted": {
+              "author": "Ada",
+              "id": "s1",
+              "time": 1765000000000.0
+            }
+          },
+          "paragraph": "p2",
+          "text": "New ",
+          "type": "insertText"
+        },
+        {
+          "from": 0,
+          "marks": {
+            "deleted": {
+              "author": "Ada",
+              "id": "s2",
+              "time": 1765000000000.0
+            }
+          },
+          "paragraph": "l2",
+          "to": 3,
+          "type": "formatText"
+        },
+        {
+          "at": 5,
+          "id": "h1b",
+          "paragraph": "h1",
+          "type": "splitParagraph"
+        },
+        {
+          "paragraph": "h1b",
+          "settings": {
+            "inserted": {
+              "author": "Ada",
+              "id": "s3",
+              "time": 1765000000000.0
+            }
+          },
+          "type": "setParagraph"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "suggest formatting",
+      "ops": [
+        {
+          "from": 0,
+          "marks": {
+            "formatted": [
+              {
+                "after": {
+                  "italic": true
+                },
+                "before": {
+                  "italic": null
+                },
+                "mark": {
+                  "author": "Ada",
+                  "id": "s4",
+                  "time": 1765000000000.0
+                }
+              }
+            ],
+            "italic": true
+          },
+          "paragraph": "ref",
+          "to": 3,
+          "type": "formatText"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "accept suggestions",
+      "ops": [
+        {
+          "ids": [
+            "s1",
+            "s3"
+          ],
+          "type": "acceptSuggestions"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "reject every other suggestion",
+      "ops": [
+        {
+          "type": "rejectSuggestions"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "insert a picture",
+      "ops": [
+        {
+          "at": 0,
+          "marks": {
+            "object": {
+              "asset": "ef1955ae757c8b966c83248350331bd3a30f658ced11f387f8ebf05ab3368629",
+              "format": "gif",
+              "height": 10,
+              "kind": "picture",
+              "width": 10
+            }
+          },
+          "paragraph": "last",
+          "text": "￼",
+          "type": "insertText"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "insert a footnote and an endnote",
+      "ops": [
+        {
+          "at": 2,
+          "note": {
+            "id": "n1",
+            "kind": "foot",
+            "paragraphs": [
+              {
+                "id": "n1-p",
+                "runs": [
+                  {
+                    "text": "Another note"
+                  }
+                ],
+                "style": "Footnote Text"
+              }
+            ]
+          },
+          "paragraph": "l1",
+          "type": "insertNote"
+        },
+        {
+          "at": 3,
+          "note": {
+            "id": "n2",
+            "kind": "end",
+            "paragraphs": [
+              {
+                "id": "n2-p",
+                "runs": [
+                  {
+                    "text": "At the end"
+                  }
+                ],
+                "style": "Endnote Text"
+              }
+            ]
+          },
+          "paragraph": "inside",
+          "type": "insertNote"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "note options",
+      "ops": [
+        {
+          "kind": "foot",
+          "options": {
+            "format": "lowerRoman",
+            "placement": "beneathText",
+            "restart": "eachPage",
+            "start": 3
+          },
+          "type": "setNoteOptions"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "header and footer",
+      "ops": [
+        {
+          "paragraphs": [
+            {
+              "id": "hd1",
+              "runs": [
+                {
+                  "text": "Quarterly report"
+                }
+              ],
+              "style": "Header"
+            }
+          ],
+          "part": "header",
+          "type": "setDocPart"
+        },
+        {
+          "paragraphs": [
+            {
+              "id": "ft1",
+              "runs": [
+                {
+                  "text": "Confidential"
+                }
+              ],
+              "style": "Footer"
+            }
+          ],
+          "part": "footer",
+          "type": "setDocPart"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "page setup",
+      "ops": [
+        {
+          "color": "#FFFFF0",
+          "height": 841.9,
+          "margins": {
+            "bottom": 56.7,
+            "left": 56.7,
+            "right": 56.7,
+            "top": 56.7
+          },
+          "type": "setDocPage",
+          "width": 595.3
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "table of contents levels",
+      "ops": [
+        {
+          "levels": 2,
+          "toc": "contents",
+          "type": "setToc"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "insert a data link",
+      "ops": [
+        {
+          "at": 4,
+          "marks": {
+            "object": {
+              "cached": {
+                "paragraphs": [
+                  {
+                    "text": "Seven"
+                  }
+                ],
+                "type": "text"
+              },
+              "checked": 1.0,
+              "kind": "link",
+              "link": {
+                "at": {
+                  "anchor": "abc"
+                },
+                "file": "source",
+                "shown": "[Source]#Sales"
+              }
+            }
+          },
+          "paragraph": "ref",
+          "text": "￼",
+          "type": "insertText"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "refresh, retarget and break a data link",
+      "ops": [
+        {
+          "cached": {
+            "paragraphs": [
+              {
+                "text": "Eight"
+              }
+            ],
+            "type": "text"
+          },
+          "checked": 2,
+          "object": {
+            "at": 4,
+            "paragraph": "ref"
+          },
+          "type": "refreshLink"
+        },
+        {
+          "link": {
+            "at": {
+              "anchor": "b"
+            },
+            "file": "other",
+            "shown": "[Other]#B"
+          },
+          "object": {
+            "at": 4,
+            "paragraph": "ref"
+          },
+          "type": "setLink"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "break a data link",
+      "ops": [
+        {
+          "object": {
+            "at": 4,
+            "paragraph": "ref"
+          },
+          "type": "breakLink"
+        }
+      ],
+      "readsTime": false
+    },
+    {
+      "idsFromChange": false,
+      "name": "delete the picture",
+      "ops": [
+        {
+          "from": 0,
+          "paragraph": "last",
+          "to": 1,
+          "type": "deleteText"
+        }
+      ],
+      "readsTime": false
+    }
+  ],
+  "editMetadata": [],
+  "kind": "document",
+  "links": {
+    "source": {
+      "missing": [
+        {
+          "at": {
+            "anchor": "bm1"
+          },
+          "part": null
+        },
+        {
+          "at": {
+            "anchor": "i1"
+          },
+          "part": null
+        },
+        {
+          "at": {
+            "range": "A1:B2"
+          },
+          "part": null
+        }
+      ],
+      "part": null,
+      "resolve": [
+        {
+          "at": {
+            "anchor": "bm0"
+          },
+          "part": null
+        },
+        {
+          "at": {
+            "anchor": "bm2"
+          },
+          "part": null
+        },
+        {
+          "at": {
+            "anchor": "t0"
+          },
+          "part": null
+        },
+        {
+          "at": {
+            "anchor": "t1"
+          },
+          "part": null
+        },
+        {
+          "at": {
+            "anchor": "p1"
+          },
+          "part": null
+        },
+        {
+          "at": {
+            "anchor": "inside"
+          },
+          "part": null
+        }
+      ]
+    }
+  },
+  "start": "{\"comments\":[{\"from\":{\"at\":0,\"paragraph\":\"p1\"},\"id\":\"c0\",\"messages\":[{\"at\":1,\"author\":\"Ann\",\"id\":\"c0\",\"text\":\"Look\"}],\"resolved\":false,\"to\":{\"at\":5,\"paragraph\":\"p1\"}},{\"from\":{\"at\":11,\"paragraph\":\"p1\"},\"id\":\"c1\",\"messages\":[{\"at\":1,\"author\":\"Ben\",\"id\":\"c1\",\"text\":\"Span\"}],\"resolved\":false,\"to\":{\"at\":3,\"paragraph\":\"l2\"}}],\"doc\":{\"blocks\":[{\"id\":\"contents\",\"kind\":\"toc\",\"levels\":3},{\"id\":\"h1\",\"kind\":\"paragraph\",\"runs\":[{\"text\":\"Intro😀\"}],\"style\":\"Heading 1\"},{\"id\":\"p1\",\"kind\":\"paragraph\",\"runs\":[{\"text\":\"Hello \"},{\"bold\":true,\"text\":\"world\"},{\"text\":\" a😀b\"}],\"style\":\"Normal\"},{\"id\":\"l1\",\"kind\":\"paragraph\",\"list\":{\"kind\":\"number\",\"level\":0},\"runs\":[{\"text\":\"First\"}],\"style\":\"Normal\"},{\"id\":\"l2\",\"kind\":\"paragraph\",\"list\":{\"kind\":\"number\",\"level\":0},\"runs\":[{\"text\":\"Second\"}],\"style\":\"Normal\"},{\"id\":\"cap\",\"kind\":\"paragraph\",\"runs\":[{\"text\":\"Figure \"},{\"object\":{\"kind\":\"sequence\",\"label\":\"Figure\",\"value\":\"1\"},\"text\":\"￼\"}],\"style\":\"Caption\"},{\"columns\":[60,60],\"id\":\"t0\",\"kind\":\"table\",\"rows\":[{\"cells\":[{\"id\":\"t0-a\",\"paragraphs\":[{\"id\":\"t0-a-p\",\"runs\":[{\"text\":\"Region\"}],\"style\":\"Normal\"}]},{\"id\":\"t0-b\",\"paragraphs\":[{\"id\":\"t0-b-p\",\"runs\":[{\"text\":\"Sales\"}],\"style\":\"Normal\"}]}],\"header\":true,\"id\":\"t0-r\"},{\"cells\":[{\"id\":\"t0-c\",\"paragraphs\":[{\"id\":\"t0-c-p\",\"runs\":[{\"text\":\"North\"}],\"style\":\"Normal\"}]},{\"id\":\"t0-d\",\"paragraphs\":[{\"id\":\"t0-d-p\",\"runs\":[{\"text\":\"7\"}],\"style\":\"Normal\"}]}],\"id\":\"t0-r2\"}]},{\"id\":\"h2\",\"kind\":\"paragraph\",\"runs\":[{\"text\":\"More\"}],\"style\":\"Heading 2\"},{\"id\":\"p2\",\"kind\":\"paragraph\",\"runs\":[{\"text\":\"Tail text \"},{\"object\":{\"kind\":\"note\",\"note\":\"n0\"},\"text\":\"￼\"},{\"text\":\" end\"}],\"style\":\"Normal\"},{\"id\":\"ref\",\"kind\":\"paragraph\",\"runs\":[{\"text\":\"See \"},{\"object\":{\"anchor\":\"bm0\",\"display\":\"text\",\"kind\":\"reference\",\"value\":\"world\"},\"text\":\"￼\"}],\"style\":\"Normal\"},{\"id\":\"host\",\"kind\":\"paragraph\",\"runs\":[{\"text\":\"Box: \"},{\"object\":{\"height\":72,\"kind\":\"shape\",\"preset\":\"rect\",\"story\":{\"id\":\"box\",\"paragraphs\":[{\"id\":\"inside\",\"runs\":[{\"text\":\"Box text\"}],\"style\":\"Normal\"}]},\"width\":144},\"text\":\"￼\"},{\"text\":\" after\"}],\"style\":\"Normal\"},{\"id\":\"last\",\"kind\":\"paragraph\",\"runs\":[{\"text\":\"The end.\"}],\"style\":\"Normal\"}],\"bookmarks\":[{\"id\":\"bm0\",\"name\":\"_Ref1\",\"range\":{\"from\":{\"at\":6,\"paragraph\":\"p1\"},\"to\":{\"at\":11,\"paragraph\":\"p1\"}}},{\"id\":\"bm1\",\"name\":\"point\",\"range\":{\"from\":{\"at\":4,\"paragraph\":\"p2\"},\"to\":{\"at\":4,\"paragraph\":\"p2\"}}}],\"footer\":[],\"header\":[],\"notes\":[{\"id\":\"n0\",\"kind\":\"foot\",\"paragraphs\":[{\"id\":\"n0-p\",\"runs\":[{\"text\":\"Footnote\"}],\"style\":\"Footnote Text\"}]}],\"page\":{\"footerDistance\":36.0,\"headerDistance\":36.0,\"height\":792.0,\"margins\":{\"bottom\":72.0,\"left\":72.0,\"right\":72.0,\"top\":72.0},\"width\":612.0}},\"version\":1}",
+  "time": {
+    "startMs": 1765000000000.0,
+    "stepMs": 60000.0,
+    "utcOffsetMinutes": 60.0
+  }
+}

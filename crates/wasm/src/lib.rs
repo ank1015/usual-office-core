@@ -38,7 +38,7 @@ use checkpoint::{WasmCheckpointDelta, chunk_slice_map};
 #[cfg(feature = "docs")]
 use usual_base::{ChunkedCheckpoint, decode_checkpoint, encode_checkpoint};
 #[cfg(feature = "docs")]
-use usual_core::Op;
+use usual_docs::Op;
 use wasm_bindgen::prelude::*;
 
 // `tsify(type_prefix = "...")` prefixes referenced shared `usual-base` types inside engine structs.
@@ -89,23 +89,11 @@ export type BookAuthor = Author;
 export type BookTime = Time;
 "#;
 
-macro_rules! timed {
-    ($expression:expr) => {{
-        #[cfg(feature = "boundary-perf")]
-        {
-            measure(|| $expression)
-        }
-        #[cfg(not(feature = "boundary-perf"))]
-        {
-            $expression
-        }
-    }};
-}
 #[cfg(feature = "docs")]
 #[wasm_bindgen]
 #[derive(Default, Debug)]
 pub struct Document {
-    inner: usual_core::Document,
+    inner: usual_docs::Document,
     editor: Option<EditorView>,
 }
 #[cfg(feature = "docs")]
@@ -125,7 +113,7 @@ impl Document {
     /// was given are its own too (CHANGE-ASSET-001).
     #[wasm_bindgen(js_name = fromJson)]
     pub fn from_json(json: &str) -> Result<Document, JsError> {
-        let inner = timed!(usual_core::Document::from_json(json)).map_err(error)?;
+        let inner = usual_docs::Document::from_json(json).map_err(error)?;
         Ok(Self {
             inner,
             editor: None,
@@ -139,12 +127,12 @@ impl Document {
     /// Why the tab or the document was refused, or that it is not a document's content.
     #[wasm_bindgen(js_name = fromDoc)]
     pub fn from_doc(json: &str, comments: Option<String>) -> Result<Document, JsError> {
-        let doc: usual_core::Doc = from_json(json)?;
+        let doc: usual_docs::Doc = from_json(json)?;
         let comments = match comments {
             Some(c) => from_json(&c)?,
             None => Vec::new(),
         };
-        let inner = usual_core::Document::from_doc(doc, comments).map_err(error)?;
+        let inner = usual_docs::Document::from_doc(doc, comments).map_err(error)?;
         Ok(Self {
             editor: None,
             inner,
@@ -156,9 +144,9 @@ impl Document {
     #[wasm_bindgen(js_name = toJson)]
     pub fn to_json(&self, with_assets: Option<bool>) -> String {
         if with_assets == Some(true) {
-            timed!(self.inner.to_json_with_assets())
+            self.inner.to_json_with_assets()
         } else {
-            timed!(self.inner.to_json())
+            self.inner.to_json()
         }
     }
 
@@ -176,7 +164,7 @@ impl Document {
     /// Returns `invalid_file` if the checkpoint is corrupt or unsupported.
     #[wasm_bindgen(js_name = fromCheckpointPacked)]
     pub fn from_checkpoint_packed(bytes: &[u8]) -> Result<Document, JsError> {
-        let inner: usual_core::Document = decode_checkpoint(bytes).map_err(wire_error)?;
+        let inner: usual_docs::Document = decode_checkpoint(bytes).map_err(wire_error)?;
         Ok(Self {
             inner,
             editor: None,
@@ -209,7 +197,7 @@ impl Document {
         lengths: Vec<u32>,
     ) -> Result<Document, JsError> {
         let map = chunk_slice_map(&keys, data, &lengths)?;
-        let inner = usual_core::Document::from_checkpoint(manifest, &|k| map.get(k).copied())
+        let inner = usual_docs::Document::from_checkpoint(manifest, &|k| map.get(k).copied())
             .map_err(wire_error)?;
         Ok(Self {
             inner,
@@ -421,7 +409,7 @@ pub(crate) fn wire_code(code: &str, message: &str) -> JsError {
 // By value, as `map_err` passes it.
 #[cfg(feature = "docs")]
 #[allow(clippy::needless_pass_by_value)]
-fn error(e: usual_core::Error) -> JsError {
+fn error(e: usual_docs::Error) -> JsError {
     wire_code(e.code(), &e.to_string())
 }
 
@@ -432,25 +420,10 @@ pub(crate) fn json_error(e: serde_json::Error) -> JsError {
 
 /// Deserializes a JSON string from JavaScript using the single `serde_json` path shared with files.
 fn from_json<T: serde::de::DeserializeOwned>(json: &str) -> Result<T, JsError> {
-    timed!(serde_json::from_str(json)).map_err(json_error)
+    serde_json::from_str(json).map_err(json_error)
 }
 
 /// Serializes a value to JSON using the single `serde_json` path shared with files.
 fn to_json_str<T: serde::Serialize>(value: &T) -> Result<String, JsError> {
-    timed!(serde_json::to_string(value)).map_err(|e| wire_code("invalid_value", &e.to_string()))
-}
-
-#[cfg(feature = "boundary-perf")]
-fn measure<T>(f: impl FnOnce() -> T) -> T {
-    #[wasm_bindgen]
-    extern "C" {
-        #[wasm_bindgen(js_namespace = performance)]
-        fn now() -> f64;
-        #[wasm_bindgen(js_name = boundarySerde)]
-        fn record(ms: f64);
-    }
-    let start = now();
-    let result = f();
-    record(now() - start);
-    result
+    serde_json::to_string(value).map_err(|e| wire_code("invalid_value", &e.to_string()))
 }

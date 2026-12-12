@@ -1,0 +1,83 @@
+.ink-tool {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 31px;
+  height: 30px;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.ink-tool:hover {
+  background: var(--uo-x-hover, #eee);
+}
+.ink-tool[aria-pressed='true'] {
+  border-color: #8c8c8c;
+  background: #f3f3f3;
+}
+.ink-caret {
+  position: absolute;
+  right: 1px;
+  bottom: 1px;
+  font-size: 9px;
+}
+.x-menu.ink-options {
+  min-width: 0;
+  width: 140px;
+  padding: 9px;
+}
+.ink-options label {
+  display: block;
+}
+.ink-options input {
+  display: block;
+  width: 100%;
+  margin: 12px 0;
+  accent-color: var(--uo-x-green, #217346);
+}
+.ink-colors {
+  display: grid;
+  grid-template-columns: repeat(4, 22px);
+  gap: 7px;
+  padding: 9px 0;
+  min-height: 20px;
+}
+.ink-colors[aria-label='Recent Colors'] {
+  border-bottom: 1px solid #ccc;
+}
+.ink-colors button {
+  min-width: 0;
+  min-height: 0;
+  box-sizing: border-box;
+  padding: 0;
+  width: 19px;
+  height: 19px;
+  border: 1px solid #0002;
+  border-radius: 50%;
+  cursor: pointer;
+}
+.ink-colors button:focus-visible,
+.ink-colors button:hover {
+  outline: 1px solid currentColor;
+  outline-offset: 1px;
+}
+.ink-layer {
+  z-index: 2;
+}
+.ink-layer > svg,
+.ink-stroke {
+  display: block;
+  pointer-events: none;
+}
+.insert-drawing[data-kind='ink']:not([data-selected]) {
+  pointer-events: none;
+}
+.insert-drawing[data-erasing] {
+  visibility: hidden;
+}
+.grid[data-direction='rtl'] .ink-layer > svg {
+  scale: -1 1;
+}

@@ -1,0 +1,235 @@
+/* Keyboard Shortcuts (DOCS-HELP-001), as Word's: the groups at the left, the search and the
+   shortcuts at the right, each key in a cap. No footer: the ✕ closes it. */
+.x-dialog.editor-dialog.doc-help-dialog {
+  width: min(640px, calc(100vw - 32px));
+}
+
+.editor .doc-help-dialog .ribbon-dialog-actions {
+  display: none;
+}
+
+.doc-help-dialog .x-dialog-header {
+  margin-bottom: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--uo-x-stroke-soft);
+}
+
+.doc-help-body {
+  display: flex;
+  height: min(400px, 60vh);
+}
+
+.doc-help-groups {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 2px;
+  width: 152px;
+  padding-right: 12px;
+  border-right: 1px solid var(--uo-x-stroke-soft);
+}
+
+.doc-help-groups button {
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: none;
+  color: var(--uo-x-text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+}
+
+.doc-help-groups button:hover {
+  background: var(--uo-x-hover);
+}
+
+.doc-help-groups button[aria-selected='true'] {
+  border-color: var(--uo-x-text);
+  background: none;
+  color: #0f6cbd;
+  font-weight: 600;
+}
+
+.doc-help-main {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  padding-left: 16px;
+}
+
+.doc-help-search {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  margin-bottom: 4px;
+  padding: 0 10px;
+  border: 1px solid var(--uo-x-stroke);
+  border-radius: 4px;
+  color: var(--uo-x-icon);
+}
+
+.doc-help-search:focus-within {
+  border-bottom-color: #0f6cbd;
+  box-shadow: inset 0 -1px 0 #0f6cbd;
+}
+
+.editor .doc-help-search input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  font-size: 13px;
+}
+
+.doc-help-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding-right: 4px;
+  scrollbar-width: thin;
+}
+
+.doc-help-shortcuts {
+  margin: 0;
+}
+
+.doc-help-shortcuts > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  min-height: 44px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--uo-x-stroke-soft);
+}
+
+.doc-help-shortcuts > div:last-child {
+  border-bottom: 0;
+}
+
+.doc-help-shortcuts dt {
+  min-width: 0;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.doc-help-shortcuts dd {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  margin: 0;
+}
+
+.doc-help-chord,
+.doc-help-chord > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.doc-help-shortcuts kbd {
+  display: inline-grid;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 7px;
+  place-items: center;
+  border-radius: 4px;
+  background: #f0f0f0;
+  color: var(--uo-x-text);
+  font: 600 11px var(--uo-x-font);
+}
+
+.doc-help-or,
+.doc-help-plus {
+  color: var(--uo-x-icon);
+  font-size: 11px;
+}
+
+.doc-help-or {
+  margin-right: 2px;
+}
+
+.doc-help-empty {
+  margin: 16px 0;
+  color: var(--uo-text-muted);
+  font-size: 13px;
+}
+
+/* What's New (DOCS-HELP-002): each change a card, newest first, its date above its title and
+   its points in short lines with a dot. */
+.doc-whats-new {
+  display: grid;
+  gap: 16px;
+  padding: 4px 0 16px;
+}
+
+.doc-whats-new section {
+  display: grid;
+  gap: 12px;
+}
+
+.doc-whats-new-card {
+  padding: 16px;
+  border-radius: 8px;
+  background: var(--uo-x-surface, #fff);
+  box-shadow:
+    0 0 2px rgb(0 0 0 / 12%),
+    0 1px 2px rgb(0 0 0 / 10%);
+}
+
+.doc-whats-new-when {
+  justify-self: start;
+  margin: 0;
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: #ebf3fc;
+  color: #0f6cbd;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+.doc-whats-new-card h3 {
+  margin: 0 0 10px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.doc-whats-new-card ul {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.doc-whats-new-card li {
+  position: relative;
+  padding-left: 14px;
+  color: var(--uo-x-text);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.doc-whats-new-card li::before {
+  position: absolute;
+  top: 7px;
+  left: 0;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #0f6cbd;
+  content: '';
+}

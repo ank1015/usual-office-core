@@ -25,12 +25,13 @@
     "packages/core/wasm-canvas/**",
     "packages/core/wasm-slides/**",
     "packages/core/wasm-io/**",
-    "packages/core/wasm-worker/**",
+    "packages/core/wasm-server/**",
+    "examples/*/pkg/**",
     "dist/**"
   ],
   "overrides": [
     {
-      "files": ["scripts/**"],
+      "files": ["scripts/**", "examples/**"],
       "rules": {
         "no-console": "off"
       }

@@ -1,4 +1,5 @@
-import { Workbook, loadCoreNode } from '../../packages/core/src/node.ts';
+import { load } from '../../packages/core/src/index.ts';
+import { Sheets } from '../../packages/core/src/sheets.ts';
 import { newSheetWorkbook, openSheetFixture } from './sheet-fixtures.ts';
 // The acceptance tests of spec/sheets/formulas.md that use the browser.
 
@@ -97,8 +98,8 @@ test('[SHEETS-FORMULA-008] an unsuccessful edit leaves the previously saved form
 test('[SHEETS-FORMULA-008] opening stored inputs calculates their formula values', async ({
   page,
 }) => {
-  loadCoreNode();
-  using book = Workbook.create();
+  await load();
+  using book = Sheets.create();
   const sheet = book.sheets()[0]?.id ?? '';
   book.apply([
     { type: 'setCell', sheet, row: 0, col: 0, input: '4' },

@@ -8,7 +8,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, Workbook};
+use crate::{Error, Sheets};
 
 /// The kinds of object in a sheet's stack.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -37,7 +37,7 @@ pub(crate) fn is_ground(z: &u32) -> bool {
     *z == 0
 }
 
-impl Workbook {
+impl Sheets {
     /// The floating objects of a sheet, bottom to top: by `z`, then charts under drawings, each
     /// in its list's order.
     ///

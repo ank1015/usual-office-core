@@ -1,6 +1,6 @@
 import { newSheetWorkbook } from '../../../spec/acceptance/sheet-fixtures.ts';
 // Two tabs of one browser with the same spreadsheet open edit it live: one holds the order of
-// its changes, the other is a device of it (apps/web/src/sync/tabs.ts).
+// its changes, the other is a device of it (packages/session/src/indexeddb).
 
 import { type BrowserContext, expect, type Page, test } from '@playwright/test';
 

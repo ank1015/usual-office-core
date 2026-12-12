@@ -1,0 +1,58 @@
+// The harnesses' workbooks: opened from the app's IndexedDB database, as the app opens them, for
+// as long as what shows them is on the page.
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+
+import type { Backend } from '@usual-office/core/backend';
+import { openWorkbook, type OpenWorkbookOptions, type Session } from '@usual-office/session';
+import { indexedDbBackend } from '@usual-office/session/indexeddb';
+
+/** The app's database: the harnesses open what its pages made. */
+export const backend: Backend = indexedDbBackend({ name: 'usual-office-documents' });
+
+/** This page's person. */
+export const author = () => ({ id: 'harness', kind: 'person' as const, name: 'You' });
+
+/** `book` open while the component is shown; undefined until it is. */
+export function useOpened(
+  book: string,
+  more: Partial<OpenWorkbookOptions> = {},
+): Session | undefined {
+  const [session, setSession] = useState<Session>();
+  // Fixed for a harness's component: read when it opens.
+  const options = useRef(more);
+  useEffect(() => {
+    let live = true;
+    let opened: Session | undefined;
+    void openWorkbook({
+      backend,
+      id: book,
+      author: author(),
+      lazy: true,
+      ...options.current,
+    }).then((next) => {
+      if (!live) return void next.close();
+      opened = next;
+      setSession(next);
+    });
+    return () => {
+      live = false;
+      setSession(undefined);
+      void opened?.close().catch(() => undefined);
+    };
+  }, [book]);
+  return session;
+}
+
+/** Renders `children` with `book` open. */
+export function Opened({
+  book,
+  more,
+  children,
+}: {
+  book: string;
+  more?: Partial<OpenWorkbookOptions>;
+  children: (session: Session) => ReactNode;
+}) {
+  const session = useOpened(book, more);
+  return session ? children(session) : <p>Opening…</p>;
+}

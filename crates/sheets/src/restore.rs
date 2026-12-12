@@ -20,7 +20,7 @@ use crate::sheet::Sheet;
 use crate::{
     Border, CalculationMode, CellFormat, CellRef, Chart, CommentThread, ConditionalRule,
     DataValidation, DefinedName, Drawing, Error, Filter, MAX_INPUT_LEN, OutlineGroup, PageLayout,
-    PivotTable, Range, Slicer, Table, Workbook,
+    PivotTable, Range, Sheets, Slicer, Table,
 };
 
 /// What undo puts back: sheets a change added go, sheets it removed come back, parts of sheets
@@ -360,7 +360,7 @@ impl SheetParts {
             view.check()?;
         }
         if let Some(name) = &self.name {
-            crate::workbook::check_sheet_name_syntax(name)?;
+            crate::sheets::check_sheet_name_syntax(name)?;
         }
         if let Some(Some(color)) = &self.color {
             let mut normalized = color.clone();
@@ -706,7 +706,7 @@ pub(crate) fn put_list<T: Identified + Clone>(
         .collect();
 }
 
-impl Workbook {
+impl Sheets {
     /// Makes a file the workbook, keeping the time its formulas see.
     #[cfg(feature = "json-snapshots")]
     pub(crate) fn replace_with(&mut self, file: &str) -> Result<(), Error> {
@@ -889,7 +889,7 @@ impl Workbook {
         ids.retain(|id| !dropped.contains(id));
         let empty = Sheet::new(String::new(), String::new());
         for put in &restore.put {
-            crate::workbook::check_sheet_id(&put.id)?;
+            crate::sheets::check_sheet_id(&put.id)?;
             if ids.contains(&put.id.as_str()) {
                 return Err(Error::DuplicateSheetId(put.id.clone()));
             }

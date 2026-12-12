@@ -1,0 +1,167 @@
+.linked-inline {
+  background: #ededed;
+  white-space: pre-wrap;
+  cursor: default;
+}
+.linked-block {
+  margin: 6pt 0;
+  cursor: default;
+}
+.linked-block table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.linked-block th,
+.linked-block td {
+  border: 1px solid #888;
+  padding: 3pt 6pt;
+  text-align: start;
+}
+.linked-block th {
+  background: #eef2f7;
+}
+[data-data-link][data-selected] {
+  outline: 1px solid #527bbb;
+}
+.link-warning {
+  color: #935600;
+  padding-inline-start: 0.3em;
+}
+.link-preview {
+  white-space: pre-wrap;
+  padding: 8px;
+  border: 1px solid #ccc;
+  max-height: 12em;
+  overflow: auto;
+}
+/* Over the sheet's and the document's own dialog widths. */
+dialog.x-dialog.ribbon-dialog.link-edit-dialog {
+  width: min(640px, calc(100vw - 32px));
+}
+.link-edit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 128px;
+  gap: 12px;
+  font-size: 13px;
+}
+.link-edit-frame {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--uo-x-stroke);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.link-edit-head,
+.link-edit-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 48px 72px 148px;
+  gap: 8px;
+  align-items: center;
+  height: 28px;
+  padding: 0 8px;
+}
+.link-edit-head {
+  border-bottom: 1px solid var(--uo-x-stroke-soft);
+  color: var(--uo-x-text-2);
+  font-weight: 600;
+}
+.link-edit-box {
+  height: calc(5 * 28px);
+  overflow-y: auto;
+  outline: none;
+}
+.link-edit-row {
+  color: var(--uo-x-text);
+  cursor: default;
+}
+.link-edit-head > span,
+.link-edit-row > span,
+.link-edit-status > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.link-edit-row:hover {
+  background: var(--uo-x-hover);
+}
+.link-edit-row[aria-selected='true'] {
+  background: #cfe4fa;
+}
+.sheet-active .link-edit-row[aria-selected='true'] {
+  background: var(--uo-x-green-soft);
+}
+.link-edit-box:focus-visible .link-edit-row[data-active] {
+  outline: 1px dashed var(--uo-x-text-3);
+  outline-offset: -2px;
+}
+.link-edit-status {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.link-edit-status[data-broken] {
+  color: var(--uo-x-red);
+}
+.link-edit-status .x-icon {
+  flex: none;
+}
+.link-edit-actions {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+}
+/* As the dialog's own footer buttons, in the document and the sheet alike. */
+dialog.link-edit-dialog .link-edit-actions button {
+  width: 100%;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--uo-x-stroke);
+  border-radius: 4px;
+  background: var(--uo-x-surface);
+  color: var(--uo-x-text);
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+}
+dialog.link-edit-dialog .link-edit-actions button:hover:not(:disabled) {
+  border-color: #c7c7c7;
+  background: var(--uo-x-hover);
+}
+dialog.link-edit-dialog .link-edit-actions button:disabled {
+  color: var(--uo-x-disabled);
+  opacity: 1;
+}
+@media print {
+  .linked-inline {
+    background: transparent;
+  }
+  [data-data-link][data-selected] {
+    outline: none;
+  }
+}
+
+@media screen {
+  .link-warning {
+    position: relative;
+  }
+  [data-data-link]:is(:hover, :focus, [data-selected]) .link-warning::after {
+    content: attr(aria-label);
+    position: absolute;
+    top: 100%;
+    left: 0;
+    z-index: 2;
+    width: max-content;
+    max-width: 22em;
+    padding: 4px 8px;
+    border: 1px solid #ccc;
+    border-radius: 3px;
+    background: white;
+    color: #222;
+    font:
+      13px/1.4 system-ui,
+      sans-serif;
+    white-space: normal;
+  }
+}

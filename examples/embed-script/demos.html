@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Usual Office embed: demos</title>
+    <link rel="stylesheet" href="./demos.css" />
+  </head>
+  <body>
+    <main class="hub">
+      <h1>The embed, layer 5</h1>
+      <p class="lead">
+        Every page here loads one script, <code>/vendor/usual-office/embed.js</code>, which defines
+        <code>UsualOffice</code> and <code>&lt;usual-office-workbook&gt;</code>. No React, no build
+        step, and a strict Content Security Policy on every page.
+      </p>
+
+      <h2>Try it</h2>
+      <div class="cards">
+        <a class="card" href="./playground.html">
+          <strong>Playground</strong>
+          <span>
+            Every option and every call of the handle, for each of the three ways in. It shows the
+            code for what you chose, and the events the editor sends.
+          </span>
+        </a>
+        <a class="card" href="./together.html">
+          <strong>Two editors, one workbook</strong>
+          <span>
+            Two editors on one page over <code>storage: 'indexeddb'</code>, each a different person.
+            What one types the other shows, and a reload keeps it.
+          </span>
+        </a>
+        <a class="card" href="./extension.html">
+          <strong>Your own buttons, and an extension</strong>
+          <span>
+            The page drives the editor with <code>run(command)</code>, adds a ribbon group, a
+            context menu item and a shortcut, remaps Bold, and follows the selection.
+          </span>
+        </a>
+      </div>
+
+      <h2>The three ways in, as small as they get</h2>
+      <div class="cards">
+        <a class="card" href="./index.html">
+          <strong><code>UsualOffice.mount</code></strong>
+          <span>The editor in a div of the page, opening a Word file, with a download button.</span>
+        </a>
+        <a class="card" href="./element.html">
+          <strong><code>&lt;usual-office-workbook&gt;</code></strong>
+          <span>
+            An element, configured by attributes, in Shadow DOM. Add <code>?loud</code> to its
+            address: the page's own rules do not reach the editor.
+          </span>
+        </a>
+        <a class="card" href="./frame.html">
+          <strong><code>UsualOffice.frame</code></strong>
+          <span>The editor in an iframe, driven over a message port with the same calls.</span>
+        </a>
+      </div>
+    </main>
+  </body>
+</html>

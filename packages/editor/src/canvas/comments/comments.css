@@ -1,0 +1,338 @@
+/* Comments: the stage's pins, composer and thread popover (CANVAS-COMMENT-008, -009), the
+   Comments pane (-010), and the player's layer (-011). */
+
+.cm-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.cm-capture {
+  position: absolute;
+  inset: 0;
+  pointer-events: auto;
+}
+
+.cm-pin {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 2px solid #fff;
+  border-radius: 14px 14px 14px 2px;
+  background: var(--uo-cv-accent, #7719aa);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.25);
+  color: #fff;
+  font: 600 11px/1 var(--cv-font, system-ui, sans-serif);
+  cursor: pointer;
+  pointer-events: auto;
+  user-select: none;
+  touch-action: none;
+}
+
+.cm-pin[aria-expanded='true'],
+.cm-pin:hover {
+  box-shadow:
+    0 0 0 2px var(--uo-cv-accent, #7719aa),
+    0 2px 8px rgb(0 0 0 / 0.25);
+}
+
+.cm-pin[data-resolved] {
+  opacity: 0.55;
+}
+
+.cm-pin[data-dragging] {
+  cursor: grabbing;
+  opacity: 0.85;
+}
+
+.cm-pin:focus-visible {
+  outline: 2px solid var(--uo-cv-accent, #7719aa);
+  outline-offset: 2px;
+}
+
+/* The composer: the new pin, then the box beside it. */
+.cm-composer {
+  position: absolute;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.cm-composer .cm-pin-new {
+  position: static;
+  cursor: default;
+}
+
+.cm-composer-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 260px;
+  padding: 8px;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 0.06),
+    0 4px 16px rgb(0 0 0 / 0.16);
+}
+
+.cm-composer-box textarea,
+.cm-reply textarea,
+.cm-edit {
+  flex: 1;
+  min-width: 0;
+  min-height: 24px;
+  max-height: 160px;
+  padding: 4px 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: #1e1e1e;
+  font: 12px/16px var(--cv-font, system-ui, sans-serif);
+  field-sizing: content;
+  resize: none;
+}
+
+.cm-popover {
+  position: absolute;
+  width: 300px;
+  pointer-events: auto;
+}
+
+/* A thread's card. */
+.cm-card {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  max-height: 420px;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 0.06),
+    0 4px 16px rgb(0 0 0 / 0.16);
+  color: #1e1e1e;
+  font-size: 12px;
+}
+
+.cm-card-head {
+  display: flex;
+  justify-content: flex-end;
+  gap: 2px;
+  padding: 6px 6px 0;
+}
+
+.cm-messages {
+  margin: 0;
+  padding: 0 12px;
+  overflow: auto;
+  list-style: none;
+}
+
+.cm-message {
+  padding: 8px 0;
+}
+
+.cm-message + .cm-message {
+  border-top: 1px solid #f0f0f0;
+}
+
+.cm-message-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+}
+
+.cm-more {
+  margin-left: auto;
+  opacity: 0;
+}
+
+.cm-message:hover .cm-more,
+.cm-more:focus-visible,
+.cm-more[aria-expanded='true'] {
+  opacity: 1;
+}
+
+.cm-avatar {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.cm-byline {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.cm-name {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cm-agent {
+  display: inline-grid;
+  align-self: center;
+  color: var(--uo-text-muted);
+}
+
+.cm-time {
+  flex: none;
+  color: var(--uo-text-muted);
+  font-size: 11px;
+}
+
+.cm-text {
+  margin: 4px 0 0 32px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.cm-edited {
+  color: var(--uo-text-muted);
+}
+
+.cm-edit {
+  width: calc(100% - 32px);
+  margin: 4px 0 0 32px;
+  padding: 4px 8px;
+  border-radius: 5px;
+  background: #f5f5f5;
+}
+
+.cm-resolved {
+  margin: 4px 12px 0;
+  color: var(--uo-text-muted);
+  font-size: 11px;
+}
+
+.cm-reply {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  margin: 4px 8px 8px;
+  padding: 2px 4px 2px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: #f5f5f5;
+}
+
+.cm-reply:focus-within {
+  border-color: var(--uo-cv-accent, #7719aa);
+  background: #fff;
+}
+
+.cm-send {
+  color: var(--uo-cv-accent, #7719aa);
+}
+
+/* The pane. */
+.cm-pane {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+}
+
+.cm-rows {
+  flex: 1;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+  contain: layout style;
+  scrollbar-width: thin;
+  scrollbar-color: var(--uo-border) transparent;
+}
+
+.cm-row {
+  position: relative;
+  border-top: 1px solid #f0f0f0;
+}
+
+.cm-row-main {
+  padding: 10px 56px 10px 16px;
+  cursor: pointer;
+}
+
+.cm-row:hover,
+.cm-row[aria-current='true'] {
+  background: #f9f5fb;
+}
+
+.cm-row-main:focus-visible {
+  outline: 2px solid var(--uo-cv-accent, #7719aa);
+  outline-offset: -2px;
+}
+
+.cm-row-text {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.cm-row-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 6px 0 0 32px;
+  color: var(--uo-text-muted);
+  font-size: 11px;
+}
+
+.cm-snippet {
+  overflow: hidden;
+  max-width: 140px;
+  font-family: ui-monospace, monospace;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cm-row .cm-resolved {
+  margin: 4px 0 0 32px;
+}
+
+.cm-row-actions {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  gap: 2px;
+}
+
+.cm-row .cm-reply {
+  margin: 0 16px 10px 48px;
+}
+
+.cm-pane-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 8px 8px 16px;
+}
+
+.cm-pane-head .cv-ui-select {
+  flex: 1;
+}
+
+/* The player's layer (CANVAS-COMMENT-011), over its screens and overlays. */
+.cm-player {
+  position: absolute;
+  inset: 0;
+  z-index: 100;
+  overflow: hidden;
+  pointer-events: none;
+}

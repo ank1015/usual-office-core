@@ -4,7 +4,7 @@ use super::common::{
     DIV0, FIRST, NA, NAME, NUM, VALUE, b, book, close, each, each_with, eval, n, set, set_on, t,
     value, value_on,
 };
-use usual_sheets::{CellRef, FormulaError, Op, Value, Workbook};
+use usual_sheets::{CellRef, FormulaError, Op, Sheets, Value};
 
 #[test]
 fn core_math_logic_text_and_stats_functions() {
@@ -108,7 +108,7 @@ fn dynamic_arrays_spills_and_lambdas() {
 
 #[test]
 fn dependency_graph_cycles_open_ranges_and_sheet_rewrites() {
-    let mut wb = Workbook::new();
+    let mut wb = Sheets::new();
     set(&mut wb, "A1", "=B1");
     set(&mut wb, "B1", "=A1");
     assert!(wb.circular_reference(FIRST).unwrap().is_some());
@@ -138,7 +138,7 @@ fn dependency_graph_cycles_open_ranges_and_sheet_rewrites() {
     assert_eq!(value_on(&wb, FIRST, "D1"), n(30.0));
 
     // Deep chain without stack overflow.
-    let mut chain = Workbook::new();
+    let mut chain = Sheets::new();
     set(&mut chain, "A500", "1");
     let ops: Vec<Op> = (0..499)
         .rev()

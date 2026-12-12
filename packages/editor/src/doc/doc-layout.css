@@ -1,0 +1,201 @@
+/* Keep the Page Setup and Page Background groups on the single-row ribbon. */
+.x-ribbon-row[aria-label='Layout'] .x-group {
+  gap: 2px;
+}
+
+.x-ribbon-row[aria-label='Layout'] .x-btn {
+  padding-inline: 3px;
+}
+
+.doc-layout-paragraph {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 2px;
+}
+
+.doc-layout-icon {
+  display: flex;
+  color: var(--uo-x-text-2);
+}
+
+.doc-layout-icon[data-mirrored] {
+  transform: scaleX(-1);
+}
+
+.doc-layout-measure {
+  position: relative;
+  font-size: 12px;
+}
+
+.doc-layout-measure > label {
+  display: grid;
+  grid-template-columns: auto 64px;
+  align-items: center;
+  gap: 4px;
+}
+
+.doc-layout-number {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  height: 28px;
+  padding-inline: 5px 13px;
+  border: 1px solid var(--uo-x-stroke);
+  border-radius: 4px;
+}
+
+.doc-layout-number:focus-within {
+  outline: 1px solid #0f6cbd;
+}
+
+.doc-layout-number > input {
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  appearance: textfield;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.doc-layout-number > input::-webkit-inner-spin-button {
+  appearance: none;
+}
+
+.doc-layout-stepper {
+  position: absolute;
+  inset: 2px 2px 2px auto;
+  display: grid;
+  width: 11px;
+}
+
+.doc-layout-stepper > button {
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  padding: 0;
+  border: none;
+  border-radius: 2px;
+  background: transparent;
+  color: inherit;
+}
+
+.doc-layout-stepper > button:hover:not(:disabled) {
+  background: var(--uo-x-hover);
+}
+
+.doc-layout-stepper > button > span {
+  width: 4px;
+  height: 4px;
+  border: solid currentColor;
+  border-width: 0 1px 1px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
+
+.doc-layout-stepper > button > span[data-up='true'] {
+  transform: translateY(1px) rotate(225deg);
+}
+
+.doc-layout-dialog .ribbon-field {
+  display: grid;
+  grid-template-columns: 62px minmax(0, 1fr) 18px;
+  align-items: center;
+  gap: 6px;
+}
+
+.doc-layout-dialog .ribbon-field > input {
+  min-width: 0;
+}
+
+.doc-layout-dialog .ribbon-field > :is(input[type='color'], .x-select) {
+  grid-column: 2 / -1;
+}
+
+.doc-page-border-setting {
+  display: flex;
+  gap: 16px;
+  padding: 6px 10px;
+  border: 1px solid var(--uo-x-stroke);
+  accent-color: #0f6cbd;
+}
+
+.editor .doc-layout-dialog .ribbon-dialog-actions .primary:enabled {
+  background: #0f6cbd;
+  border-color: #0f6cbd;
+}
+
+.doc-columns-dialog .ribbon-field {
+  grid-template-columns: 125px minmax(0, 1fr) 18px;
+}
+.doc-columns-dialog .ribbon-dialog-fields {
+  max-height: 65vh;
+  overflow-y: auto;
+}
+
+.doc-layout-error {
+  position: fixed;
+  z-index: 10;
+  top: 112px;
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--uo-x-stroke);
+  border-radius: 4px;
+  box-shadow: var(--uo-x-shadow-card);
+  background: var(--uo-x-surface);
+  color: var(--uo-x-red);
+}
+
+.doc-page-border-dialog .ribbon-dialog-fields {
+  max-height: 65vh;
+  overflow-y: auto;
+}
+
+.doc-page-border-dialog .ribbon-field {
+  grid-template-columns: 105px minmax(0, 1fr) 18px;
+}
+
+.doc-page-border-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 110px;
+  align-items: center;
+  gap: 20px;
+}
+
+.doc-page-border-fields .ribbon-field {
+  grid-template-columns: 55px minmax(0, 1fr) 18px;
+}
+
+.doc-page-border-sample {
+  height: 125px;
+  padding: 10px;
+  border: 1px solid var(--uo-x-stroke);
+  background: white;
+}
+
+.doc-page-border-sample > div {
+  height: 100%;
+}
+
+.doc-page-border-options {
+  border: 1px solid var(--uo-x-stroke);
+}
+
+/* Page Borders' edges, as Word's: the box and each edge in a row, pressed when drawn. */
+.doc-border-edges {
+  display: flex;
+  gap: 4px;
+  padding: 2px 8px 6px;
+}
+
+.doc-border-edges .x-btn {
+  width: 36px;
+  height: 32px;
+  justify-content: center;
+}
+
+.doc-border-edges .x-btn[aria-pressed='true'] {
+  background: var(--uo-x-checked);
+}

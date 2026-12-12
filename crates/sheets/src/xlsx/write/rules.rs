@@ -1,8 +1,8 @@
 use super::{Catalog, Xml, bit, styles::argb};
 use crate::{
     Border, BorderPatch, CellFormat, Change, Condition, ConditionalEffect as E, FormatPatch,
-    Threshold, ValidationAlertStyle, ValidationBound, ValidationCriteria as V, ValidationList,
-    ValidationMessage, ValidationOperator, Workbook, range_a1,
+    Sheets, Threshold, ValidationAlertStyle, ValidationBound, ValidationCriteria as V,
+    ValidationList, ValidationMessage, ValidationOperator, range_a1,
     sheet::Sheet,
     xlsx::{
         Omissions,
@@ -47,7 +47,7 @@ fn point(w: &mut Writer, t: &Threshold) {
 }
 pub(super) fn write(
     w: &mut Writer,
-    book: &Workbook,
+    book: &Sheets,
     s: &Sheet,
     sheet_index: usize,
     catalog: &mut Catalog,
@@ -182,7 +182,7 @@ pub(super) fn bar_extensions(w: &mut Writer, sheet: &Sheet, sheet_index: usize) 
     w.close("extLst");
 }
 
-fn validations(w: &mut Writer, book: &Workbook, s: &Sheet) {
+fn validations(w: &mut Writer, book: &Sheets, s: &Sheet) {
     if s.validation.is_empty() {
         return;
     }

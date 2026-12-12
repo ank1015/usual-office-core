@@ -1,6 +1,6 @@
 use super::{Package, Relations, Xml, bit};
 use crate::{
-    Error, TableStyleFamily, Workbook, range_a1,
+    Error, Sheets, TableStyleFamily, range_a1,
     sheet::Sheet,
     xlsx::{NS, Omissions},
 };
@@ -21,7 +21,7 @@ pub(super) fn links(xml: &mut Writer, sheet: &Sheet, rels: &mut Relations) {
     }
     xml.close("hyperlinks");
 }
-pub(super) fn filter(xml: &mut Writer, book: &Workbook, sheet: &Sheet, omitted: &mut Omissions) {
+pub(super) fn filter(xml: &mut Writer, book: &Sheets, sheet: &Sheet, omitted: &mut Omissions) {
     let Some(f) = &sheet.objects.filter else {
         return;
     };
@@ -36,7 +36,7 @@ pub(super) fn filter(xml: &mut Writer, book: &Workbook, sheet: &Sheet, omitted: 
 }
 fn filter_body(
     xml: &mut Writer,
-    book: &Workbook,
+    book: &Sheets,
     sheet: &Sheet,
     f: &crate::Filter,
     omitted: &mut Omissions,
@@ -118,7 +118,7 @@ fn filter_body(
 }
 pub(super) fn tables(
     xml: &mut Writer,
-    book: &Workbook,
+    book: &Sheets,
     sheet: &Sheet,
     package: &mut Package,
     rels: &mut Relations,

@@ -1,0 +1,508 @@
+@layer editor {
+  @scope (.uo-editor.sheet-active) {
+    /* Formulas: what is its own beyond the ribbon's building blocks (excel.css). Sizes are read from
+   spec/reference/excel 13, 14, 51, 52, 63 and 64 (the last four at 0.8 scale). */
+
+    /* ─── The ribbon ─────────────────────────────────────────────────────────────────────────── */
+
+    /* Calculation Options' label before its box: text, not a button. */
+    .x-calculation-label {
+      display: flex;
+      flex: none;
+      align-items: center;
+      gap: 4px;
+      height: 32px;
+      padding: 0 6px;
+      color: var(--uo-x-text);
+      white-space: nowrap;
+    }
+
+    .x-calculation-label .x-icon {
+      color: var(--uo-x-icon);
+    }
+
+    /* In the ⋯ overflow menu, the box's item is named Calculation Options already. */
+    .x-menu .x-calculation-label {
+      display: none;
+    }
+
+    /* A category's functions, by name only, scrolling (63). */
+    .x-functions-menu {
+      min-width: 176px;
+    }
+
+    .x-functions-menu .x-menu-item {
+      padding-left: 12px;
+    }
+
+    /* Automatic, Automatic Except for Data Tables, Manual (64): no icons, the current one shaded. */
+    .x-calculation-menu {
+      min-width: 265px;
+    }
+
+    .x-calculation-menu .x-menu-icon {
+      display: none;
+    }
+
+    .x-calculation-menu .x-menu-item {
+      padding-left: 16px;
+    }
+
+    /* ─── Insert function (51) ───────────────────────────────────────────────────────────────── */
+
+    .editor .x-insert-function.sheet-dialog {
+      width: min(494px, calc(100vw - 32px));
+      box-sizing: border-box;
+      padding: 20px 26px 30px;
+    }
+
+    .x-insert-function .ribbon-dialog-fields {
+      display: grid;
+      gap: 0;
+    }
+
+    .x-function-search {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      height: 32px;
+      margin-bottom: 20px;
+      padding: 0 10px;
+      border: 1px solid var(--uo-x-stroke);
+      border-radius: 4px;
+      background: var(--uo-x-surface);
+    }
+
+    .x-function-search:focus-within {
+      border: 2px solid var(--uo-x-green);
+      padding: 0 9px;
+    }
+
+    .x-function-search .x-icon {
+      flex: none;
+      color: var(--uo-x-text-2);
+    }
+
+    .editor .x-function-search input[type='search'] {
+      flex: 1;
+      min-width: 0;
+      min-height: 0;
+      height: 100%;
+      padding: 0;
+      border: 0;
+      outline: none;
+      background: transparent;
+      color: var(--uo-x-text);
+      font: inherit;
+    }
+
+    .x-function-search input::-webkit-search-cancel-button {
+      display: none;
+    }
+
+    .x-function-category {
+      display: grid;
+      gap: 6px;
+      margin-bottom: 20px;
+    }
+
+    .x-function-category > span {
+      font-weight: 600;
+    }
+
+    .x-function-list {
+      height: 168px;
+      overflow-y: auto;
+      padding: 1px 0;
+      border: 1px solid var(--uo-x-stroke);
+      border-radius: 2px;
+      outline: none;
+      font-size: 12px;
+    }
+
+    .x-function-list:focus-visible {
+      border-color: var(--uo-x-green);
+    }
+
+    .x-function-list [role='option'] {
+      display: flex;
+      align-items: center;
+      height: 32px;
+      padding: 0 12px;
+      cursor: default;
+      user-select: none;
+    }
+
+    .x-function-list [role='option']:hover {
+      background: var(--uo-x-hover);
+    }
+
+    .x-function-list [role='option'][aria-selected='true'] {
+      background: var(--uo-x-pressed);
+    }
+
+    .x-function-none {
+      margin: 0;
+      padding: 8px 12px;
+      color: var(--uo-x-text-3);
+    }
+
+    .x-function-about {
+      min-height: 106px;
+      padding-top: 26px;
+    }
+
+    .x-function-about strong {
+      font-weight: 600;
+    }
+
+    .x-function-about p {
+      margin: 4px 0 0;
+      line-height: 20px;
+    }
+
+    .x-function-about a,
+    .x-arguments-help {
+      color: var(--uo-x-green-text);
+      text-decoration: none;
+    }
+
+    .x-function-about a:hover,
+    .x-arguments-help:hover {
+      text-decoration: underline;
+    }
+
+    .x-function-feedback {
+      margin-inline-end: auto;
+      align-self: center;
+      color: var(--uo-x-green-text);
+    }
+
+    .x-function-preview {
+      order: 1;
+    }
+
+    /* ─── Function Arguments ─────────────────────────────────────────────────────────────────── */
+
+    .editor .x-function-arguments.sheet-dialog {
+      box-sizing: border-box;
+      width: min(560px, calc(100vw - 32px));
+    }
+
+    .x-function-arguments > form {
+      display: grid;
+      grid-template-rows: auto minmax(0, 1fr) auto;
+      max-height: min(676px, calc(100dvh - 92px));
+    }
+
+    /* Header and buttons stay; the arguments between scroll when the window is too short for them
+     all, each row its full height. */
+    .x-function-arguments .ribbon-dialog-fields {
+      grid-auto-rows: max-content;
+      align-content: start;
+      gap: 8px;
+      overflow-y: auto;
+    }
+
+    .x-function-arguments .x-function-about {
+      min-height: 0;
+      padding-top: 0;
+    }
+
+    .x-arguments-name {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 600;
+    }
+
+    .x-arguments {
+      display: grid;
+      gap: 8px;
+      padding: 2px;
+    }
+
+    .x-argument {
+      display: grid;
+      grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+      align-items: center;
+      gap: 4px 10px;
+    }
+
+    .x-argument > label {
+      grid-column: 1 / -1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .x-argument > label[data-required]::after {
+      content: ' *';
+    }
+
+    .editor .x-argument input {
+      min-height: 32px;
+      padding: 0 8px;
+      border: 1px solid var(--uo-x-stroke);
+      border-bottom-color: var(--uo-x-text-3);
+      border-radius: 4px;
+      background: var(--uo-x-surface);
+      color: var(--uo-x-text);
+      font: inherit;
+    }
+
+    .editor .x-argument input:focus {
+      outline: none;
+      border-bottom: 2px solid var(--uo-x-green);
+    }
+
+    .x-argument-entry {
+      position: relative;
+      min-width: 0;
+    }
+
+    .editor .x-argument-entry input {
+      box-sizing: border-box;
+      width: 100%;
+      padding-inline-end: 34px;
+    }
+
+    .x-argument-pick {
+      position: absolute;
+      inset-block: 2px;
+      inset-inline-end: 2px;
+      display: grid;
+      place-items: center;
+      width: 28px;
+      border: 0;
+      border-radius: 3px;
+      background: none;
+      color: var(--uo-x-text);
+    }
+
+    .x-argument-pick:hover,
+    .x-argument-pick[aria-pressed='true'] {
+      background: var(--uo-x-hover);
+    }
+
+    .x-argument-add {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      margin-block-start: 8px;
+      padding: 2px;
+      border: 0;
+      background: transparent;
+      color: var(--uo-x-green-text);
+      font: inherit;
+    }
+
+    .x-argument output {
+      overflow: hidden;
+      color: var(--uo-x-text-2);
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .x-arguments-description {
+      margin: 16px 0 8px;
+      padding: 8px;
+      background: var(--uo-x-hover);
+      line-height: 20px;
+    }
+
+    .x-arguments-result {
+      margin: 0 0 8px;
+    }
+
+    /* ─── Name Manager (52) ──────────────────────────────────────────────────────────────────── */
+
+    .x-names-empty {
+      display: grid;
+      justify-items: center;
+      gap: 16px;
+      padding: 100px 12px 0;
+      text-align: center;
+    }
+
+    .x-names-empty strong {
+      font-size: 14px;
+      font-weight: 600;
+    }
+
+    .x-names-empty p {
+      margin: 0;
+      color: var(--uo-x-text);
+      font-size: 12px;
+      line-height: 16px;
+    }
+
+    .x-names-empty .x-pane-primary {
+      min-width: 136px;
+    }
+
+    .x-names {
+      display: grid;
+      gap: 8px;
+      min-height: 100%;
+      align-content: start;
+      grid-template-rows: auto auto 1fr auto;
+    }
+
+    .x-names-new {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      width: max-content;
+      height: 32px;
+      padding: 0 8px 0 6px;
+      border: 1px solid var(--uo-x-stroke);
+      border-radius: 4px;
+      background: var(--uo-x-surface);
+      color: var(--uo-x-text);
+      font: inherit;
+      justify-self: end;
+    }
+
+    .x-names-new:hover {
+      background: var(--uo-x-hover);
+    }
+
+    .x-names-new .x-icon {
+      color: var(--uo-x-green);
+    }
+
+    .x-names-list {
+      display: grid;
+      align-content: start;
+      gap: 8px;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .x-name-card {
+      display: flex;
+      align-items: flex-start;
+      gap: 2px;
+      padding: 4px;
+      border: 1px solid transparent;
+      border-radius: 4px;
+      background: var(--uo-x-surface);
+      box-shadow: var(--uo-x-shadow-card);
+    }
+
+    .x-name-card:hover {
+      border-color: var(--uo-x-stroke);
+    }
+
+    .x-name-select {
+      display: flex;
+      flex: 1;
+      align-items: flex-start;
+      gap: 6px;
+      min-width: 0;
+      padding: 6px;
+      border: 0;
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      text-align: start;
+    }
+
+    .x-name-select span {
+      display: grid;
+      gap: 4px;
+      min-width: 0;
+    }
+
+    .x-name-select :is(strong, small) {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .x-name-select small {
+      width: fit-content;
+      max-width: 100%;
+      padding: 2px 6px;
+      border-radius: 4px;
+      background: var(--uo-x-hover);
+      color: var(--uo-x-text-2);
+    }
+
+    .x-name-card > .x-pane-button {
+      opacity: 0;
+    }
+
+    .x-name-card:hover .x-pane-button,
+    .x-name-card:focus-within .x-pane-button {
+      opacity: 1;
+    }
+
+    .x-names-search {
+      margin: 0;
+    }
+
+    .x-names-feedback {
+      align-self: end;
+      margin-block: 8px 0;
+    }
+
+    .x-name-box-empty {
+      width: 245px;
+      padding: 8px 12px;
+      white-space: normal;
+    }
+
+    .x-define-name {
+      min-height: 100%;
+      grid-template-rows: auto auto auto 1fr auto;
+    }
+
+    .x-name-error {
+      color: var(--uo-x-red);
+    }
+
+    :scope .editor .x-define-name input[aria-invalid='true'] {
+      border-color: var(--uo-x-red);
+    }
+
+    .x-name-scope {
+      display: flex;
+      align-items: flex-start;
+      gap: 6px;
+      margin: 0;
+      color: var(--uo-x-text-2);
+    }
+
+    .x-name-scope .x-icon {
+      flex: none;
+    }
+
+    .x-define-name textarea {
+      min-height: 64px;
+      padding: 6px 8px;
+      border: 1px solid var(--uo-x-stroke);
+      border-bottom-color: var(--uo-x-text-3);
+      border-radius: 4px;
+      background: var(--uo-x-surface);
+      color: var(--uo-x-text);
+      font: inherit;
+      resize: vertical;
+    }
+
+    .x-define-name textarea:focus {
+      outline: none;
+      border-bottom: 2px solid var(--uo-x-green);
+    }
+
+    .x-define-name-buttons {
+      justify-content: flex-end;
+      margin-top: auto;
+    }
+
+    .x-define-name-buttons button {
+      min-width: 80px;
+    }
+  }
+}

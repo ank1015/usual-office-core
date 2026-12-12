@@ -1,0 +1,495 @@
+.doc-link {
+  cursor: text;
+  text-decoration: none;
+}
+
+.doc-emoji-picker .x-tile {
+  justify-content: center;
+  min-width: 32px;
+  width: 32px;
+  height: 30px;
+  padding: 0;
+  font-size: 17px;
+}
+
+.doc-emoji-picker {
+  padding: 4px;
+}
+
+/* The Symbol and Emoji menus' tiles, as Word's: as large as an icon row, spaced as a grid of buttons. */
+.doc-symbol-tiles,
+.doc-emoji-tiles {
+  gap: 6px;
+  padding: 8px 10px 6px;
+}
+
+.doc-symbol-tiles .x-tile,
+.doc-emoji-tiles .x-tile {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  font-size: 24px;
+  line-height: 1;
+}
+
+.doc-emoji-picker input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 5px 8px;
+  border: 1px solid var(--uo-x-stroke);
+  border-radius: 4px;
+  font: inherit;
+}
+
+.doc-emoji-results {
+  width: 250px;
+  max-height: min(330px, 55vh);
+  overflow: auto;
+}
+
+.doc-emoji-results .x-tiles {
+  justify-content: start;
+}
+
+.doc-link-card {
+  position: fixed;
+  z-index: 20;
+  box-sizing: border-box;
+  width: min(280px, calc(100vw - 8px));
+  padding: 9px 12px;
+  border: 1px solid #ccc;
+  border-radius: 5px;
+  background: white;
+  color: #242424;
+  box-shadow: 0 3px 12px #0002;
+  font: 13px/1.5 var(--uo-x-font, sans-serif);
+}
+.doc-link-address {
+  display: block;
+  max-height: 3em;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.doc-link-card > div {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  margin-top: 4px;
+}
+.doc-link-card :is(a, button) {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: #185abd;
+  cursor: pointer;
+  font: inherit;
+  text-decoration: underline;
+}
+.doc-link-card :disabled,
+.doc-link-card [aria-disabled] {
+  color: #777;
+  cursor: default;
+}
+@media print {
+  .doc-link-card {
+    display: none;
+  }
+}
+.equation-preview {
+  min-height: 3em;
+  display: grid;
+  place-content: center;
+  padding: 12px;
+  border: 1px solid #ccc;
+  margin-block: 8px;
+  font-size: 1.4em;
+}
+.equation-symbols {
+  display: flex;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+.equation-symbols button {
+  min-width: 2em;
+  font-size: 1.1em;
+}
+.symbol-filters,
+.symbol-recent,
+.emoji-categories {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.symbol-dialog .symbol-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(1.7em, 1fr));
+  max-height: 190px;
+  overflow: auto;
+  border: 1px solid #ccc;
+  margin-block: 12px;
+}
+.symbol-grid button,
+.symbol-recent button {
+  font: inherit;
+  font-size: 19px;
+  background: white;
+  border: 1px solid #ddd;
+  min-height: 28px;
+}
+.symbol-grid button[aria-pressed='true'],
+.emoji-categories button[aria-pressed='true'] {
+  background: #deecff;
+  outline: 1px solid #185abd;
+}
+.symbol-recent {
+  min-height: 30px;
+  margin: 5px 0 12px;
+}
+.emoji-categories {
+  margin: 8px 0;
+  max-width: 400px;
+}
+.doc-emoji-results {
+  width: auto;
+}
+.doc-attachment {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+  border: 1px solid #bcbcbc;
+  border-radius: 3px;
+  padding: 2px 6px;
+  vertical-align: middle;
+}
+.doc-attachment img {
+  max-width: 8em;
+  max-height: 3em;
+  object-fit: contain;
+}
+
+/* Symbols are letters: a little smaller than the faces, still well above the menu's text. */
+.doc-symbol-tiles .x-tile {
+  font-size: 20px;
+}
+
+/* Equation Tools, as Word's: the box white on the pane's grey, Insert on page in blue, then
+   Recent, Symbols and Structures; Structures has its kinds in a rail and their tiles beside. */
+.doc-eq {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 100%;
+}
+
+.doc-eq-box {
+  border: 1px solid var(--uo-x-stroke-soft);
+  border-radius: 6px;
+  background: var(--uo-x-surface);
+}
+
+.doc-eq-box:focus-within {
+  border-color: #0f6cbd;
+  box-shadow: 0 0 0 1px #0f6cbd;
+}
+
+.editor .x-pane .doc-eq-box textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 40px;
+  padding: 10px 12px 4px;
+  border: 0;
+  outline: none;
+  background: none;
+  font: 14px/20px var(--uo-x-font);
+  resize: none;
+  field-sizing: content;
+}
+
+.doc-eq-preview {
+  min-height: 44px;
+  padding: 4px 12px 10px;
+  overflow-x: auto;
+  font-size: 22px;
+}
+
+/* A fraction drawn at full size, as Word's preview and rail draw it, not shrunk to script size. */
+:is(.doc-eq-preview, .doc-eq-rail) math {
+  math-style: normal;
+}
+
+.doc-eq-preview small {
+  color: var(--uo-danger);
+  font-size: 12px;
+}
+
+.doc-eq-insert {
+  align-self: flex-start;
+  height: 32px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 4px;
+  background: #0f6cbd;
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+}
+
+.doc-eq-insert:hover:not(:disabled) {
+  background: #115ea3;
+}
+
+.doc-eq-insert:disabled {
+  background: #e0e0e0;
+  color: var(--uo-x-disabled);
+}
+
+.doc-eq-tabs {
+  display: flex;
+  gap: 4px;
+  margin: 8px 0 0 -8px;
+}
+
+.doc-eq-tabs button {
+  padding: 6px 8px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--uo-x-text);
+  font: inherit;
+  font-size: 15px;
+}
+
+.doc-eq-tabs button[aria-selected='true'] {
+  border-bottom-color: #0f6cbd;
+  font-weight: 600;
+}
+
+.doc-eq-panel {
+  flex: 1;
+  min-height: 240px;
+  border-radius: 6px;
+  background: var(--uo-x-surface);
+  box-shadow:
+    0 0 2px rgb(0 0 0 / 12%),
+    0 1px 2px rgb(0 0 0 / 14%);
+}
+
+.doc-eq-section {
+  flex: 1;
+  min-width: 0;
+  padding: 12px;
+}
+
+.doc-eq-section h3 {
+  margin: 4px 0 8px;
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.doc-eq-section h3:not(:first-child) {
+  margin-top: 16px;
+}
+
+.doc-eq-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+  gap: 4px;
+}
+
+.doc-eq-tiles[data-wide] {
+  grid-template-columns: 1fr;
+}
+
+.doc-eq-tile {
+  display: grid;
+  place-items: center;
+  min-height: 64px;
+  padding: 4px;
+  overflow: hidden;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: #f5f5f5;
+  font-size: 16px;
+}
+
+.doc-eq-tiles[data-wide] .doc-eq-tile {
+  min-height: 48px;
+}
+
+.doc-eq-tile:hover,
+.doc-eq-tile:focus-visible {
+  border-color: var(--uo-x-stroke);
+  background: var(--uo-x-hover);
+}
+
+.doc-eq-structures {
+  display: flex;
+  min-height: 100%;
+}
+
+.doc-eq-rail {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 64px;
+  border-right: 1px solid var(--uo-x-stroke-soft);
+}
+
+.doc-eq-rail button {
+  display: grid;
+  place-items: center;
+  height: 56px;
+  padding: 0;
+  border: 0;
+  border-left: 3px solid transparent;
+  background: none;
+  font-size: 17px;
+}
+
+.doc-eq-rail button:hover {
+  background: var(--uo-x-hover);
+}
+
+.doc-eq-rail button[aria-selected='true'] {
+  border-left-color: #0f6cbd;
+  background: #f5f5f5;
+}
+
+.doc-eq-symbols {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(32px, 1fr));
+  gap: 2px;
+  margin-top: 10px;
+}
+
+.doc-eq-symbols button {
+  height: 32px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: none;
+  font-size: 17px;
+}
+
+.doc-eq-symbols button:hover {
+  border-color: var(--uo-x-stroke);
+  background: var(--uo-x-hover);
+}
+
+/* Page Numbers, as Word's: a page for each place, "1" where the number goes; then Include
+   Page Count, a box to tick. */
+.doc-page-number-places {
+  display: flex;
+  gap: 8px;
+  padding: 2px 12px 8px;
+}
+
+.doc-page-number-places button {
+  display: grid;
+  place-items: center;
+  width: 66px;
+  height: 70px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: none;
+  color: var(--uo-x-text);
+}
+
+.doc-page-number-places button:is(:hover, :focus-visible) {
+  border-color: var(--uo-x-stroke);
+  background: var(--uo-x-hover);
+  outline: none;
+}
+
+.doc-page-number-check {
+  display: inline-grid;
+  width: 14px;
+  height: 14px;
+  margin-inline: 3px 9px;
+  place-items: center;
+  border: 1px solid var(--uo-x-icon);
+  border-radius: 2px;
+}
+
+[aria-checked='true'] > .doc-page-number-check {
+  border-color: #0f6cbd;
+  background: #0f6cbd;
+  color: #fff;
+}
+
+.doc-page-number-check svg {
+  width: 12px;
+  height: 12px;
+}
+
+/* Page Number Settings: Start at with its number beside it, as Word's. */
+.doc-number-start {
+  display: grid;
+  gap: 8px;
+}
+
+.doc-number-start > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.doc-number-start input[type='number'] {
+  width: 72px;
+}
+
+/* Word's Insert tab draws no lines between its groups, unlike Home's: one row of commands. */
+[role='toolbar'][aria-label='Insert'] .x-group ~ .x-group {
+  padding-left: 4px;
+}
+
+[role='toolbar'][aria-label='Insert'] .x-group ~ .x-group::before {
+  content: none;
+}
+
+/* Shapes, as Word's gallery: each kind under its heading, drawn in a row of tiles. */
+.doc-shape-gallery {
+  padding-bottom: 6px;
+}
+
+.doc-shape-tiles {
+  display: flex;
+  gap: 2px;
+  padding: 0 10px 4px;
+}
+
+.doc-shape-tiles button {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: none;
+  color: var(--uo-x-icon);
+}
+
+.doc-shape-tiles button:is(:hover, :focus-visible) {
+  border-color: var(--uo-x-stroke);
+  background: var(--uo-x-hover);
+  outline: none;
+}
+
+/* As Word's ribbon narrows it drops labels before it hides commands: below 1400 pixels Table of
+   Contents and Header & Footer show their icons only (their names in their tooltips), so that
+   Equation, Symbol and Emoji stay on the row at 1280. */
+@media (width < 1400px) {
+  [role='toolbar'][aria-label='Insert']
+    :is([aria-label='Table of Contents'], [aria-label='Header & Footer'])
+    .x-btn-text {
+    display: none;
+  }
+
+  [role='toolbar'][aria-label='Insert']
+    :is([aria-label='Table of Contents'], [aria-label='Header & Footer']) {
+    padding: 0 6px;
+  }
+}

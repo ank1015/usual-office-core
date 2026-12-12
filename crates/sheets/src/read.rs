@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::formula::Place;
 use crate::{
-    CellFormat, CellRef, ChartKind, DrawingContent, DrawingPlacement, Error, Range, Value, Workbook,
+    CellFormat, CellRef, ChartKind, DrawingContent, DrawingPlacement, Error, Range, Sheets, Value,
 };
 
 /// The most cells one read gives: a larger range is refused (read it in parts).
@@ -145,7 +145,7 @@ pub struct CircularReference {
 
 pub use crate::range::{parse_range, range_a1};
 
-impl Workbook {
+impl Sheets {
     /// A spill result's anchor formula and outline, including blocked arrays at their anchor.
     ///
     /// # Errors

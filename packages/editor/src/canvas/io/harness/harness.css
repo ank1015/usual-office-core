@@ -1,0 +1,33 @@
+/* The harness page: the editor's look, with the canvas's accent (CANVAS-STAGE-001). */
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+.harness-page {
+  --uo-x-green: var(--uo-accent);
+  --uo-x-green-hover: var(--uo-accent-hover);
+  --uo-x-green-text: var(--uo-accent-text);
+  --uo-x-green-soft: #efe0f7;
+  --uo-x-green-line: #d3b0e6;
+  height: 100%;
+  display: flex;
+}
+
+/* A sidebar's pane, at a sidebar's width. */
+.harness-part:not([data-part='present-window'], [data-part='stage-overlay']) {
+  width: 260px;
+  background: #fff;
+  height: 100%;
+  overflow: auto;
+  border-right: 1px solid var(--uo-x-stroke);
+}
+
+/* The stage's overlay, over a stage the size of the page. */
+.harness-part[data-part='stage-overlay'] {
+  position: relative;
+  flex: 1;
+  height: 100%;
+}

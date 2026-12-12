@@ -17,29 +17,53 @@ use crate::util::{base64_decode, base64_encode, check_id, check_name, colour_rgb
 pub const FORMAT: &str = "usual-office/canvas";
 pub const VERSION: u64 = 1;
 
+/// An asset: a picture, video or font file the canvas uses. Its bytes are in `data`, or kept
+/// apart from the content and named by `asset`.
 #[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct FileAsset {
+pub(crate) struct FileAsset {
     id: String,
     name: String,
     mime: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     font: Option<FontFace>,
+    /// The bytes, as base64, when written with them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     data: Option<String>,
+    /// The SHA-256 of the bytes, written when `data` is left out: bytes kept apart from the
+    /// content are found by it (decision 0037).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    asset: Option<String>,
 }
 
+/// The Storybook sources imported into the canvas (CANVAS-IO-018).
 #[derive(Debug, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
-struct Storybook {
+pub(crate) struct Storybook {
     #[serde(default)]
+    #[cfg_attr(
+        feature = "schema",
+        schemars(with = "Vec<crate::schema::StorybookSource>")
+    )]
     sources: Vec<serde_json::Value>,
 }
 
+/// A canvas's native file, `usual-office/canvas` version 1 (CANVAS-MODEL-002), as `to_json`
+/// writes it and `from_json` reads it. A canvas tab's file and an HTML tab's page canvas
+/// (`kind: "html"`) are both one.
 #[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "schema",
+    derive(schemars::JsonSchema),
+    schemars(rename = "CanvasFile")
+)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct CanvasFile {
+pub(crate) struct CanvasFile {
+    #[cfg_attr(feature = "schema", schemars(extend("const" = "usual-office/canvas")))]
     format: String,
+    #[cfg_attr(feature = "schema", schemars(extend("const" = 1)))]
     version: u64,
     #[serde(default)]
     kind: Kind,
@@ -83,6 +107,8 @@ struct FileAssetRef<'a> {
     font: Option<&'a FontFace>,
     #[serde(skip_serializing_if = "Option::is_none")]
     data: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    asset: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -218,6 +244,9 @@ pub fn to_json(state: &State, asset_data: bool) -> String {
                 mime: &a.mime,
                 font: a.font.as_ref(),
                 data: asset_data.then(|| base64_encode(&a.bytes)),
+                // A loading video has no bytes yet, so no SHA-256 to name.
+                asset: (!asset_data && !a.bytes.is_empty())
+                    .then(|| usual_base::asset::id(&a.bytes)),
             })
             .collect(),
         components: &state.components.components,
@@ -425,8 +454,25 @@ fn read(
                 base64_decode(data)
                     .ok_or_else(|| bad(format!("asset {:?}: its data is not base64", asset.id)))?,
             ),
-            None => asset_data.and_then(|map| map.get(&asset.id)).cloned(),
+            // Bytes kept apart are given by their SHA-256, or by the asset's ID in the canvas.
+            None => asset_data
+                .and_then(|map| {
+                    asset
+                        .asset
+                        .as_ref()
+                        .and_then(|sha| map.get(sha))
+                        .or_else(|| map.get(&asset.id))
+                })
+                .cloned(),
         };
+        if let (Some(sha), Some(bytes)) = (&asset.asset, &given)
+            && usual_base::asset::id(bytes) != *sha
+        {
+            return Err(bad(format!(
+                "asset {:?}: its bytes are not the ones its SHA-256 names",
+                asset.id
+            )));
+        }
         crate::util::check_text_len(&asset.name, 255, "file name")
             .map_err(|e| bad(format!("asset {:?}: {}", asset.id, e.message())))?;
         // A video may be taken loading: no bytes until they are filled in. Every asset's bytes

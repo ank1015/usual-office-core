@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { newDocument, newTab, text } from '../../../spec/acceptance/doc-fixtures.ts';
-import { readAllRecords } from '../../../spec/acceptance/idb-v2.ts';
+import { readAllRecords } from '../../../spec/acceptance/idb.ts';
 
 test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
 // One after another: on a Mac every browser shares the system clipboard.
@@ -146,7 +146,7 @@ test('[DOCS-BOOK-009] Excel of the ticked sheets saves formulas reading sheets l
   const download = await downloading;
   expect(download.suggestedFilename()).toBe('Sheet2.xlsx');
   // Opened again, the sheet left out is gone, A1 is its value and A2 keeps its formula.
-  await page.getByRole('link', { name: 'Back to the workspace' }).click();
+  await page.getByRole('button', { name: 'Back to the workspace' }).click();
   await page.getByLabel('Import Word document or Excel workbook').setInputFiles({
     name: 'Sheet2.xlsx',
     mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -224,7 +224,7 @@ test('[DOCS-BOOK-010] Download a copy writes the workbook file, and it opens as 
     ['sheet', 'Sheet1', '#0070c0'],
   ]);
   const before = new Set((await records(page)).map((r) => r.book));
-  await page.getByRole('link', { name: 'Back to the workspace' }).click();
+  await page.getByRole('button', { name: 'Back to the workspace' }).click();
   await page.getByLabel('Import Word document or Excel workbook').setInputFiles({
     name: 'Field book.uoffice',
     mimeType: 'application/json',
@@ -239,7 +239,7 @@ test('[DOCS-BOOK-010] Download a copy writes the workbook file, and it opens as 
   await tab(page, 'Sheet1').click();
   await expect(cell(page, 'A1')).toHaveText('42');
   // A file that is not a workbook is refused and makes nothing.
-  await page.getByRole('link', { name: 'Back to the workspace' }).click();
+  await page.getByRole('button', { name: 'Back to the workspace' }).click();
   await page.getByLabel('Import Word document or Excel workbook').setInputFiles({
     name: 'Broken.uoffice',
     mimeType: 'application/json',
@@ -274,7 +274,7 @@ test('[DOCS-BOOK-010] links between tabs keep working in the opened workbook', a
   await fileMenu(page, 'Create a Copy', 'Download a copy');
   const download = await downloading;
   const before = new Set((await records(page)).map((r) => r.book));
-  await page.getByRole('link', { name: 'Back to the workspace' }).click();
+  await page.getByRole('button', { name: 'Back to the workspace' }).click();
   await page.getByLabel('Import Word document or Excel workbook').setInputFiles({
     name: 'Linked.uoffice',
     mimeType: 'application/json',
@@ -335,7 +335,7 @@ test('[DOCS-BOOK-010] some tabs as a workbook file: chosen in Export, or the tab
   expect(single.name).toBe('Sheet2');
   expect(single.tabs.map((t) => t.name)).toEqual(['Sheet2']);
 
-  await page.getByRole('link', { name: 'Back to the workspace' }).click();
+  await page.getByRole('button', { name: 'Back to the workspace' }).click();
   await page.getByLabel('Import Word document or Excel workbook').setInputFiles({
     name: 'Untitled workbook.uoffice',
     mimeType: 'application/json',

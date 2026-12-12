@@ -4,9 +4,9 @@
 use super::check_url;
 use super::{CellLink, Chart, Comment};
 use crate::structure::Move;
-use crate::{CellRef, Error, MergeHow, Op, Range, Workbook};
+use crate::{CellRef, Error, MergeHow, Op, Range, Sheets};
 
-impl Workbook {
+impl Sheets {
     /// Applies an operation on links, comments, filters, sorting, tables or charts.
     pub(crate) fn apply_object(&mut self, op: Op) -> Result<(), Error> {
         match op {
