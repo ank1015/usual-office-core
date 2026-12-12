@@ -149,6 +149,59 @@ test("a host's move that throws is told, and own changes are applied again uncha
   expect(grid(a)).toEqual(grid(b));
 });
 
+test("a catch-up with own changes pending waits for the host's ready; nothing else does", async () => {
+  const backend = await created();
+  let asked = 0;
+  let loaded!: () => void;
+  const ready = new Promise<void>((resolve) => (loaded = resolve));
+  // A promise that counts each time something waits for it (as a host loads `move` on use).
+  const watched: PromiseLike<void> = {
+    then(onFulfilled, onRejected) {
+      asked++;
+      return ready.then(onFulfilled, onRejected);
+    },
+  };
+  const moved: number[] = [];
+  const rows = (x: Session) =>
+    [0, 1, 2].map((row) => x.workbook.engine<Sheets>('sheets')?.cell('sheet-1', row, 0)?.input);
+  await using a = await openWorkbook({ backend, id: 'w1', author: ana });
+  await using b = await openWorkbook({
+    backend,
+    id: 'w1',
+    author: ben,
+    // b's edits wait to be committed, so others' changes come while one is pending.
+    batch: { wait: 5000, max: 5000 },
+    ready: watched,
+    move: (_holder, own) => {
+      moved.push(own.length);
+      return own.map((change) => ({ change }));
+    },
+  });
+  // Others' changes with nothing of b's pending: b follows them without waiting.
+  a.edit(a.change().sheets({ type: 'setCell', sheet: 'sheet-1', row: 0, col: 0, input: 'A' }));
+  await a.flush();
+  await settle();
+  expect(rows(b)).toEqual(['A', undefined, undefined]);
+  expect(asked).toBe(0);
+
+  // Others' changes while b's own edit is pending: following them waits for ready, then moves.
+  b.edit(b.change().sheets({ type: 'setCell', sheet: 'sheet-1', row: 2, col: 0, input: 'C' }));
+  a.edit(a.change().sheets({ type: 'setCell', sheet: 'sheet-1', row: 1, col: 0, input: 'B' }));
+  await a.flush();
+  await settle();
+  expect(asked).toBeGreaterThan(0);
+  expect(moved).toEqual([]);
+  expect(rows(b)).toEqual(['A', undefined, 'C']);
+  loaded();
+  await settle();
+  await b.flush();
+  await settle();
+  expect(moved.length).toBeGreaterThan(0);
+  expect(rows(b)).toEqual(['A', 'B', 'C']);
+  await settle();
+  expect(rows(a)).toEqual(rows(b));
+});
+
 test('a change that does not apply throws and changes nothing', async () => {
   const backend = await created();
   await using a = await openWorkbook({ backend, id: 'w1', author: ana });

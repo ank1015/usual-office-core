@@ -95,6 +95,9 @@ export type OpenWorkbookOptions = {
   /** Moves own changes past others' when this copy was behind (CHANGE-LOG-003); without it,
    * they are applied again unchanged. */
   move?: MoveOwn;
+  /** Done once `move` can run, for a host that loads it later: a catch-up past others' changes
+   * waits for it while own changes are pending, and nothing else does. */
+  ready?: PromiseLike<unknown>;
   /** Opens an engine from its content; the built-in engines are opened when it answers none. */
   engines?: OpenEngine;
   /** How this copy's presence reaches others, and theirs this copy. */
@@ -1103,9 +1106,13 @@ async function fetchAssets(log: WorkbookLog, store: AssetStore, ids: readonly st
 /**
  * The log as this copy commits to it and follows it: the asset bytes a change names are given
  * to the log before the change (CHANGE-ASSET-001), and others' changes are told once the bytes
- * they name are in the store.
+ * they name are in the store, and once `beforeMove` is done (a host's `move` loading).
  */
-function withAssets(log: WorkbookLog, store: AssetStore): WorkbookLog {
+function withAssets(
+  log: WorkbookLog,
+  store: AssetStore,
+  beforeMove: () => PromiseLike<unknown> | undefined,
+): WorkbookLog {
   const given = new Set<string>();
   let chain = Promise.resolve();
   const { accepted, fold, foldCheckpoints, versions, saveVersion } = log;
@@ -1125,12 +1132,17 @@ function withAssets(log: WorkbookLog, store: AssetStore): WorkbookLog {
         }
       }
       const result = await log.commit(revision, changes, notes);
-      if ('behind' in result) await fetchAssets(log, store, named(JSON.stringify(result.behind)));
+      if ('behind' in result)
+        await Promise.all([
+          fetchAssets(log, store, named(JSON.stringify(result.behind))),
+          beforeMove(),
+        ]);
       return result;
     },
     async changesAfter(revision) {
       const after = await log.changesAfter(revision);
       if (after) await fetchAssets(log, store, named(JSON.stringify(after)));
+      if (after?.length) await beforeMove();
       return after;
     },
     ...(accepted && { accepted: (ids: readonly string[]) => accepted.call(log, ids) }),
@@ -1138,6 +1150,7 @@ function withAssets(log: WorkbookLog, store: AssetStore): WorkbookLog {
       log.follow((all) => {
         chain = chain
           .then(() => fetchAssets(log, store, named(JSON.stringify(all))))
+          .then(() => beforeMove())
           .then(
             () => listener(all),
             () => listener(all),
@@ -1168,7 +1181,10 @@ const targetOf = (tab: Tab): string => (tab.kind === 'sheet' ? 'sheets' : tab.id
 export async function openWorkbook(options: OpenWorkbookOptions): Promise<Session> {
   const raw = options.backend.open(options.id);
   const assets = new AssetStore();
-  const log = withAssets(raw, assets);
+  // A move is needed only while own changes wait to be accepted.
+  let pending = () => false;
+  const { ready } = options;
+  const log = withAssets(raw, assets, () => (ready && pending() ? ready : undefined));
   try {
     const opened = await log.open();
     await fetchAssets(log, assets, named(JSON.stringify(opened.changes)));
@@ -1176,6 +1192,7 @@ export async function openWorkbook(options: OpenWorkbookOptions): Promise<Sessio
     for (const accepted of opened.changes)
       for (const part of accepted.change.parts) if (part.kind === 'book') book.apply(part.ops);
     const session = new Session(log, new Workbook(book), assets, opened.revision, options);
+    pending = () => !session.saved;
     if (!options.lazy) {
       for (const target of new Set(book.value.tabs.map(targetOf))) await session.open(target);
     }
