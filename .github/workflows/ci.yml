@@ -108,6 +108,12 @@ jobs:
             packages/core/wasm-io/
             packages/core/wasm-server/
           retention-days: 7
+      # The embed's site, which scripts/serve-embed.ts serves to its browser tests.
+      - uses: actions/upload-artifact@v5
+        with:
+          name: embed
+          path: packages/embed/dist/
+          retention-days: 7
 
   browser:
     name: Browser tests (${{ matrix.shard }}/6)
@@ -137,6 +143,10 @@ jobs:
         with:
           name: engine
           path: packages/core/
+      - uses: actions/download-artifact@v6
+        with:
+          name: embed
+          path: packages/embed/dist/
       # Each test as it runs, so that a slow one shows where.
       - run: pnpm exec playwright test --shard ${{ matrix.shard }}/6
       - uses: actions/upload-artifact@v5
